@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(plasma-ambient LANGUAGES CXX)
+
+# The release version is stamped in by the release build; it is never committed.
+set(AMBIENT_VERSION "0.0.0-dev" CACHE STRING "Version stamped into the binaries")
+
+option(AMBIENT_TESTS "Build the tests" ON)
+option(AMBIENT_COVERAGE "Instrument our own code for line coverage" OFF)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
+qt_standard_project_setup(REQUIRES 6.8)
+
+# Warnings are errors on our own code. Generated code (moc, the Wayland scanner) is built in
+# targets that use ambient_strict_sources only on the files we wrote.
+function(ambient_strict target)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+    if(AMBIENT_COVERAGE)
+        target_compile_options(${target} PRIVATE --coverage -O0 -fno-inline)
+        target_link_options(${target} PRIVATE --coverage)
+    endif()
+endfunction()
+
+if(AMBIENT_COVERAGE)
+    add_link_options(--coverage)
+endif()
+
+add_compile_definitions(
+    AMBIENT_VERSION="${AMBIENT_VERSION}"
+    QT_NO_KEYWORDS
+    QT_NO_CAST_FROM_ASCII
+    QT_NO_URL_CAST_FROM_STRING
+)
+
+add_subdirectory(src/core)
+
+if(AMBIENT_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
