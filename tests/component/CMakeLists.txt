@@ -1,7 +1,7 @@
-ambient_test(test_dbusinhibitions component BUS
-    SOURCES test_dbusinhibitions.cpp LIBS ambient_service)
-ambient_test(test_servicecli component
-    SOURCES test_servicecli.cpp)
+foreach(test dbusinhibitions dbusendpoint idleprobe servicecli)
+    ambient_test(test_${test} component BUS SOURCES test_${test}.cpp LIBS ambient_service)
+endforeach()
+foreach(test settingsstore controller)
+    ambient_test(test_${test} component SOURCES test_${test}.cpp LIBS ambient_service)
+endforeach()
 add_dependencies(test_servicecli plasma-ambient-service)
-ambient_test(test_idleprobe component BUS
-    SOURCES test_idleprobe.cpp LIBS ambient_service)

@@ -1,8 +1,12 @@
 # The service: everything that touches the session (Wayland, D-Bus, network, the window).
 add_library(ambient_service STATIC
+    app.cpp
+    controller.cpp
+    dbusendpoint.cpp
     dbusinhibitions.cpp
     idleprobe.cpp
     ports.h
+    settingsstore.cpp
     waylandidlenotifier.cpp
 )
 ambient_strict(ambient_service)

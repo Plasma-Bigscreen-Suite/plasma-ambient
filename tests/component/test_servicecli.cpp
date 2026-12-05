@@ -1,6 +1,13 @@
-// The service binary's own command line, run as a child process.
+// The service binary as a child process on the test's private bus, with a private home.
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QtTest>
+
+#include <csignal>
+
+using namespace Qt::StringLiterals;
 
 namespace {
 
@@ -10,11 +17,24 @@ struct Run {
     QString err;
 };
 
+const QString binary = QStringLiteral(AMBIENT_BINARY_DIR "/src/service/plasma-ambient-service");
+
+void privateHome(QProcess &process, const QTemporaryDir &home)
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(u"HOME"_s, home.path());
+    env.insert(u"XDG_CONFIG_HOME"_s, home.filePath(u"config"_s));
+    env.insert(u"XDG_CACHE_HOME"_s, home.filePath(u"cache"_s));
+    env.insert(u"XDG_STATE_HOME"_s, home.filePath(u"state"_s));
+    process.setProcessEnvironment(env);
+}
+
 Run service(const QStringList &arguments)
 {
+    QTemporaryDir home;
     QProcess process;
-    process.start(
-        QStringLiteral(AMBIENT_BINARY_DIR "/src/service/plasma-ambient-service"), arguments);
+    privateHome(process, home);
+    process.start(binary, arguments);
     process.waitForFinished(30000);
     return { process.exitCode(), QString::fromUtf8(process.readAllStandardOutput()),
         QString::fromUtf8(process.readAllStandardError()) };
@@ -27,37 +47,64 @@ class TestServiceCli : public QObject {
 private Q_SLOTS:
     void printsTheVersion()
     {
-        const Run run = service({ QStringLiteral("--version") });
+        const Run run = service({ u"--version"_s });
         QCOMPARE(run.code, 0);
         QCOMPARE(run.out, QStringLiteral("plasma-ambient-service " AMBIENT_VERSION "\n"));
     }
 
+    void selfCheckPasses()
+    {
+        const Run run = service({ u"--self-check"_s });
+        QCOMPARE(run.code, 0);
+        QVERIFY2(
+            run.out.startsWith(QStringLiteral("plasma-ambient-service " AMBIENT_VERSION ", Qt ")),
+            qPrintable(run.out));
+    }
+
     void probeNeedsWayland()
     {
-        const Run run = service({ QStringLiteral("--probe-idle"), QStringLiteral("2") });
+        const Run run = service({ u"--probe-idle"_s, u"2"_s });
         QCOMPARE(run.code, 1);
-        QCOMPARE(run.out,
-            QStringLiteral("probe-idle: needs a Wayland session, platform is offscreen\n"));
+        QCOMPARE(run.out, u"probe-idle: needs a Wayland session, platform is offscreen\n"_s);
     }
 
     void badArgumentsAreUsage_data()
     {
         QTest::addColumn<QStringList>("arguments");
-        QTest::newRow("none") << QStringList { };
-        QTest::newRow("unknown") << QStringList { QStringLiteral("--nope") };
-        QTest::newRow("not a number")
-            << QStringList { QStringLiteral("--probe-idle"), QStringLiteral("x") };
-        QTest::newRow("zero") << QStringList { QStringLiteral("--probe-idle"),
-            QStringLiteral("0") };
-        QTest::newRow("too long") << QStringList { QStringLiteral("--probe-idle"),
-            QStringLiteral("3601") };
+        QTest::newRow("unknown") << QStringList { u"--nope"_s };
+        QTest::newRow("two") << QStringList { u"--version"_s, u"x"_s };
+        QTest::newRow("not a number") << QStringList { u"--probe-idle"_s, u"x"_s };
+        QTest::newRow("zero") << QStringList { u"--probe-idle"_s, u"0"_s };
+        QTest::newRow("too long") << QStringList { u"--probe-idle"_s, u"3601"_s };
     }
     void badArgumentsAreUsage()
     {
         QFETCH(QStringList, arguments);
         const Run run = service(arguments);
         QCOMPARE(run.code, 2);
-        QVERIFY(run.err.startsWith(QStringLiteral("usage: plasma-ambient-service")));
+        QVERIFY(run.err.startsWith(u"usage: plasma-ambient-service"_s));
+    }
+
+    void sigtermExitsCleanly()
+    {
+        QTemporaryDir home;
+        QProcess process;
+        privateHome(process, home);
+        process.start(binary, { });
+        QVERIFY(process.waitForStarted());
+        auto *bus = QDBusConnection::sessionBus().interface();
+        QTRY_VERIFY_WITH_TIMEOUT(bus->isServiceRegistered(u"org.bigscreen.Ambient"_s), 10000);
+
+        // A second copy finds the name taken.
+        const Run second = service({ });
+        QCOMPARE(second.code, 3);
+        QVERIFY(second.err.contains(u"already owned"_s));
+
+        ::kill(static_cast<pid_t>(process.processId()), SIGTERM);
+        QVERIFY(process.waitForFinished(10000));
+        QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(process.exitCode(), 0);
+        QVERIFY(!bus->isServiceRegistered(u"org.bigscreen.Ambient"_s));
     }
 };
 

@@ -17,7 +17,7 @@ enum class KeyType {
     Int,
     Choice,
     Collection, // the id of a scenic collection
-    Ids, // a list of Immich ids (UUIDs)
+    Ids, // a list of ids of the suite-wide shape (Immich uses UUIDs)
     Date, // an ISO date, or null for none
     Names, // a list of short strings; only read from the settings file
 };
