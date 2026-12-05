@@ -1,4 +1,4 @@
 foreach(test protocol settings policy playlist motion cacheindex licence nowplaying
-             drift commands cliargs media immich)
+             drift commands cliargs media immich scenic endpoints)
     ambient_test(unit_${test} unit SOURCES test_${test}.cpp LIBS ambient_core)
 endforeach()

@@ -4,6 +4,7 @@ add_library(ambient_core STATIC
     cliargs.cpp
     commands.cpp
     drift.cpp
+    endpoints.cpp
     immich.cpp
     licence.cpp
     media.cpp
@@ -12,6 +13,7 @@ add_library(ambient_core STATIC
     playlist.cpp
     policy.cpp
     protocol.cpp
+    scenic.cpp
     settings.cpp
 )
 target_include_directories(ambient_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

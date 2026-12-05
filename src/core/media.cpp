@@ -20,6 +20,7 @@ QJsonObject MediaItem::details() const
     details.insert(u"width"_s, size.width());
     details.insert(u"height"_s, size.height());
     details.insert(u"faces"_s, boxes);
+    details.insert(u"source_url"_s, sourceUrl.toString());
     return details;
 }
 
@@ -29,6 +30,7 @@ MediaItem MediaItem::fromDetails(const QString &key, const QJsonObject &details)
     item.key = key;
     item.sourceId = details.value("source_id"_L1).toString();
     item.kind = details.value("kind"_L1).toString() == "video"_L1 ? u"video"_s : u"image"_s;
+    item.sourceUrl = QUrl(details.value("source_url"_L1).toString());
     item.title = details.value("title"_L1).toString();
     item.region = details.value("region"_L1).toString();
     item.attribution = details.value("attribution"_L1).toString();

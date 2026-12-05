@@ -18,6 +18,7 @@ private Q_SLOTS:
         item.kind = u"video"_s;
         item.url = QUrl(u"https://example.org/a.mp4"_s);
         item.title = u"Earth"_s;
+        item.sourceUrl = QUrl(u"https://images.nasa.gov/details/iss1"_s);
         item.region = u"Orbit"_s;
         item.attribution = u"NASA"_s;
         item.size = QSize(1920, 1080);
@@ -29,6 +30,7 @@ private Q_SLOTS:
         QCOMPARE(back.sourceId, item.sourceId);
         QCOMPARE(back.kind, u"video"_s);
         QCOMPARE(back.title, item.title);
+        QCOMPARE(back.sourceUrl, item.sourceUrl);
         QCOMPARE(back.region, item.region);
         QCOMPARE(back.attribution, item.attribution);
         QCOMPARE(back.size, item.size);
