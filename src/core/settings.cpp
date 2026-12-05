@@ -73,8 +73,9 @@ Checked checkList(const KeySpec &spec, const QJsonValue &value, const QRegularEx
 
 Checked check(const KeySpec &spec, const QJsonValue &value, const QStringList &collections)
 {
-    static const QRegularExpression uuid(QStringLiteral(
-        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
+    // The suite-wide id shape (contracts section 1). Ambient is never stricter than it: an
+    // id of that shape that names nothing is not_found, or simply matches no photo.
+    static const QRegularExpression id(QStringLiteral("^[A-Za-z0-9_.:-]{1,128}$"));
     static const QRegularExpression shortName(QStringLiteral("^[A-Za-z0-9 _.-]{1,64}$"));
     static const QRegularExpression isoDate(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$"));
     const QString name = QLatin1String(spec.name);
@@ -102,13 +103,13 @@ Checked check(const KeySpec &spec, const QJsonValue &value, const QStringList &c
         return { };
     }
     case KeyType::Collection:
-        if (!value.isString())
+        if (!value.isString() || !id.match(value.toString()).hasMatch())
             return refuse(name + QStringLiteral(" must be a collection id"));
         if (!collections.contains(value.toString()))
             return refuse(QStringLiteral("there is no such collection"), Error::NotFound);
         return { };
     case KeyType::Ids:
-        return checkList(spec, value, uuid);
+        return checkList(spec, value, id);
     case KeyType::Names:
         return checkList(spec, value, shortName);
     case KeyType::Date:

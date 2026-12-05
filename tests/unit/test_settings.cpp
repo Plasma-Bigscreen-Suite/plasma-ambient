@@ -120,6 +120,15 @@ private Q_SLOTS:
         QVERIFY(cleared.settings.takenAfter().isEmpty());
     }
 
+    void idsTakeTheSuiteShapeNotOnlyUuids()
+    {
+        const QStringList ids = { u"bob"_s, u"a:b.c-d_1"_s, QString(128, u'z') };
+        const ConfigureResult result = configure(
+            Settings(), { { u"tags"_s, QJsonArray::fromStringList(ids) } }, collections);
+        QVERIFY(result.ok);
+        QCOMPARE(result.settings.tags(), ids);
+    }
+
     void configureRefusesWithoutApplyingAnything_data()
     {
         QTest::addColumn<QJsonObject>("arguments");
@@ -146,12 +155,16 @@ private Q_SLOTS:
             << QJsonObject { { u"media"_s, 1 } } << invalid << u"must be one of"_s;
         QTest::newRow("collection type")
             << QJsonObject { { u"collection"_s, 3 } } << invalid << u"collection id"_s;
+        QTest::newRow("collection shape") << QJsonObject { { u"collection"_s, u"my mountains"_s } }
+                                          << invalid << u"collection id"_s;
         QTest::newRow("no collection") << QJsonObject { { u"collection"_s, u"deserts"_s } }
                                        << static_cast<int>(Error::NotFound) << u"no such"_s;
         QTest::newRow("ids not list")
             << QJsonObject { { u"albums"_s, uuid1 } } << invalid << u"must be a list"_s;
-        QTest::newRow("bad id") << QJsonObject { { u"people"_s, QJsonArray { u"bob"_s } } }
+        QTest::newRow("bad id") << QJsonObject { { u"people"_s, QJsonArray { u"bo b"_s } } }
                                 << invalid << u"not valid"_s;
+        QTest::newRow("long id") << QJsonObject { { u"tags"_s, QJsonArray { QString(129, u'a') } } }
+                                 << invalid << u"not valid"_s;
         QTest::newRow("id not string")
             << QJsonObject { { u"people"_s, QJsonArray { 1 } } } << invalid << u"not valid"_s;
         QTest::newRow("twice") << QJsonObject { { u"people"_s, QJsonArray { uuid1, uuid1 } } }
