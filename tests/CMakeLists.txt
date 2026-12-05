@@ -27,3 +27,5 @@ function(ambient_test name level)
 endfunction()
 
 add_subdirectory(unit)
+
+add_subdirectory(component)

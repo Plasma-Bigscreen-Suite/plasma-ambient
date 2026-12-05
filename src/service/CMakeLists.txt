@@ -1,0 +1,23 @@
+# The service: everything that touches the session (Wayland, D-Bus, network, the window).
+add_library(ambient_service STATIC
+    dbusinhibitions.cpp
+    idleprobe.cpp
+    ports.h
+    waylandidlenotifier.cpp
+)
+ambient_strict(ambient_service)
+# The protocol code the scanner generates is not ours: it is compiled in its own target without
+# our warning flags or instrumentation.
+add_library(ambient_wayland_protocols STATIC)
+qt_generate_wayland_protocol_client_sources(ambient_wayland_protocols
+    FILES ${PROJECT_SOURCE_DIR}/protocols/ext-idle-notify-v1.xml)
+target_link_libraries(ambient_wayland_protocols PUBLIC Qt6::WaylandClient)
+target_include_directories(ambient_wayland_protocols PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+
+target_include_directories(ambient_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ambient_service PUBLIC
+    ambient_core ambient_wayland_protocols Qt6::Gui Qt6::DBus Qt6::WaylandClient)
+
+qt_add_executable(plasma-ambient-service main.cpp)
+target_link_libraries(plasma-ambient-service PRIVATE ambient_service)
+ambient_strict(plasma-ambient-service)

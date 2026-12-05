@@ -1,19 +1,20 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(plasma-ambient LANGUAGES CXX)
+project(plasma-ambient LANGUAGES C CXX)
 
 # The release version is stamped in by the release build; it is never committed.
 set(AMBIENT_VERSION "0.0.0-dev" CACHE STRING "Version stamped into the binaries")
 
 option(AMBIENT_TESTS "Build the tests" ON)
 option(AMBIENT_COVERAGE "Instrument our own code for line coverage" OFF)
+option(AMBIENT_TEST_HOOKS "Build the hooks the integration tests drive (never in releases)" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus WaylandClient)
 qt_standard_project_setup(REQUIRES 6.8)
 
 # Warnings are errors on our own code. Generated code (moc, the Wayland scanner) is built in
@@ -21,13 +22,17 @@ qt_standard_project_setup(REQUIRES 6.8)
 function(ambient_strict target)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
     if(AMBIENT_COVERAGE)
-        target_compile_options(${target} PRIVATE --coverage -O0 -fno-inline)
+        target_compile_options(${target} PRIVATE --coverage -O0 -fno-inline -fprofile-update=atomic)
         target_link_options(${target} PRIVATE --coverage)
     endif()
 endfunction()
 
 if(AMBIENT_COVERAGE)
     add_link_options(--coverage)
+endif()
+
+if(AMBIENT_TEST_HOOKS)
+    add_compile_definitions(AMBIENT_TEST_HOOKS)
 endif()
 
 add_compile_definitions(
@@ -38,6 +43,7 @@ add_compile_definitions(
 )
 
 add_subdirectory(src/core)
+add_subdirectory(src/service)
 
 if(AMBIENT_TESTS)
     enable_testing()
