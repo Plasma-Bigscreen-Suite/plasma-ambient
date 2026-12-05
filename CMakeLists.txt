@@ -17,8 +17,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus Qml Quick WaylandClient)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus Network Qml Quick WaylandClient)
 qt_standard_project_setup(REQUIRES 6.8)
+if(QT_KNOWN_POLICY_QTP0006)
+    qt_policy(SET QTP0006 NEW)
+endif()
 
 # Our own code is warning-free. Generated code (moc, the Wayland scanner, QML) is built without
 # these flags.

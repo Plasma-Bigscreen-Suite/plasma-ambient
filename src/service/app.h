@@ -1,6 +1,8 @@
 // The service process: wires the parts together and runs until SIGTERM or SIGINT.
 #pragma once
 
+#include "endpoints.h"
+
 #include <QDBusConnection>
 #include <QObject>
 #include <QString>
@@ -10,6 +12,10 @@
 namespace ambient {
 
 class AmbientWindow;
+class HttpClient;
+class MediaCache;
+class ScenicClient;
+class Slideshow;
 class Controller;
 class DBusEndpoint;
 class SettingsStore;
@@ -24,7 +30,8 @@ inline constexpr int kExitAlreadyRunning = 3;
 class App : public QObject {
     Q_OBJECT
 public:
-    App(const QString &configDirectory, QDBusConnection bus, QObject *parent = nullptr);
+    App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
+        QObject *parent = nullptr);
     ~App() override;
 
     // Brings the service up. Returns kExitOk, or the exit code when it cannot run.
@@ -34,6 +41,7 @@ public:
     DBusEndpoint &endpoint() const { return *m_endpoint; }
     ViewBridge &bridge() const { return *m_bridge; }
     AmbientWindow &window() const { return *m_window; }
+    Slideshow &slideshow() const { return *m_slideshow; }
 
 private:
     std::unique_ptr<SettingsStore> m_store;
@@ -42,7 +50,15 @@ private:
     std::unique_ptr<SystemClock> m_clock;
     std::unique_ptr<ViewBridge> m_bridge;
     std::unique_ptr<AmbientWindow> m_window;
+    std::unique_ptr<HttpClient> m_http;
+    std::unique_ptr<MediaCache> m_cache;
+    std::unique_ptr<ScenicClient> m_scenic;
+    std::unique_ptr<Slideshow> m_slideshow;
 };
+
+// The endpoints, or the override file PLASMA_AMBIENT_ENDPOINTS names. A file that cannot be read
+// or is not valid leaves the defaults.
+Endpoints endpointsFromEnvironment();
 
 // The whole process: command line, application object, signals, event loop.
 int run(int argc, char **argv);

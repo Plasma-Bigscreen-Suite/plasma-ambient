@@ -17,7 +17,7 @@ private Q_SLOTS:
 
     void readsTheShellEntries()
     {
-        test::FakePolicyAgent agent;
+        fake::FakePolicyAgent agent;
         agent.entries = {
             { QStringLiteral("sleep"), QStringLiteral("org.kde.plasmashell"),
                 QStringLiteral("Plasma Bigscreen has enabled system-wide inhibition"),
@@ -45,7 +45,7 @@ private Q_SLOTS:
 
     void emptyListIsPresent()
     {
-        test::FakePolicyAgent agent;
+        fake::FakePolicyAgent agent;
         QVERIFY(agent.publish());
         bool present = false;
         QVERIFY(readActiveInhibitions(QDBusConnection::sessionBus(), &present).isEmpty());
@@ -55,14 +55,14 @@ private Q_SLOTS:
 
     void wrongTypeIsEmpty()
     {
-        test::FakePolicyAgent agent;
+        fake::FakePolicyAgent agent;
         agent.replacement = QVariant::fromValue(QStringList { QStringLiteral("idle") });
         QVERIFY(agent.publish());
         bool present = false;
         QVERIFY(readActiveInhibitions(QDBusConnection::sessionBus(), &present).isEmpty());
         QVERIFY(present);
         // A single entry instead of an array arrives as a QDBusArgument of the wrong signature.
-        agent.replacement = QVariant::fromValue(test::FakeInhibition { QStringLiteral("idle"),
+        agent.replacement = QVariant::fromValue(fake::FakeInhibition { QStringLiteral("idle"),
             QStringLiteral("app"), QStringLiteral("why"), QStringLiteral("block"), 1 });
         present = false;
         QVERIFY(readActiveInhibitions(QDBusConnection::sessionBus(), &present).isEmpty());

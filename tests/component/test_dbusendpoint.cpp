@@ -64,12 +64,12 @@ private Q_SLOTS:
     void ownsNameAndSecondInstanceExits()
     {
         QTemporaryDir temp;
-        App first(temp.path(), QDBusConnection::sessionBus());
+        App first(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
         QCOMPARE(first.start(), kExitOk);
         QVERIFY(client().interface()->isServiceRegistered(service));
         QDBusConnection other
             = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"second"_s);
-        App second(temp.path(), other);
+        App second(temp.path(), temp.filePath(u"cache"_s), other);
         QCOMPARE(second.start(), kExitAlreadyRunning);
         QDBusConnection::disconnectFromBus(u"second"_s);
     }
@@ -79,7 +79,7 @@ private Q_SLOTS:
         QTemporaryDir temp;
         QObject squatter;
         QVERIFY(QDBusConnection::sessionBus().registerObject(path, &squatter));
-        App app(temp.path(), QDBusConnection::sessionBus());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
         QCOMPARE(app.start(), kExitAlreadyRunning);
         QDBusConnection::sessionBus().unregisterObject(path);
     }
@@ -87,7 +87,7 @@ private Q_SLOTS:
     void propertiesProtocolVersionState()
     {
         QTemporaryDir temp;
-        App app(temp.path(), QDBusConnection::sessionBus());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
         QCOMPARE(app.start(), kExitOk);
         QCOMPARE(busProperty(u"Protocol"_s).toUInt(), 1u);
         QCOMPARE(busProperty(u"Version"_s).toString(), QStringLiteral(AMBIENT_VERSION));
@@ -97,7 +97,7 @@ private Q_SLOTS:
     void propertiesChangedOnStateChange()
     {
         QTemporaryDir temp;
-        App app(temp.path(), QDBusConnection::sessionBus());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
         QCOMPARE(app.start(), kExitOk);
         PropertiesWatcher watcher;
         QVERIFY(client().connect(service, path, u"org.freedesktop.DBus.Properties"_s,
@@ -117,7 +117,7 @@ private Q_SLOTS:
     void executeOverTheBus()
     {
         QTemporaryDir temp;
-        App app(temp.path(), QDBusConnection::sessionBus());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
         QCOMPARE(app.start(), kExitOk);
         const QJsonObject reply = execute(u"{\"id\":\"s1\",\"command\":\"get_state\"}"_s);
         QCOMPARE(reply.value(u"id"_s).toString(), u"s1"_s);
@@ -129,7 +129,7 @@ private Q_SLOTS:
     void openSettingsIsOnTheLocalInterfaceOnly()
     {
         QTemporaryDir temp;
-        App app(temp.path(), QDBusConnection::sessionBus());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
         QCOMPARE(app.start(), kExitOk);
         QSignalSpy open(&app.endpoint(), &DBusEndpoint::openSettingsRequested);
         // Qt warns three times about a call to a member the interface does not have.

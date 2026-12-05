@@ -3,10 +3,15 @@
 #include "ambientwindow.h"
 #include "controller.h"
 #include "dbusendpoint.h"
+#include "httpclient.h"
 #include "idleprobe.h"
+#include "mediacache.h"
+#include "scenicclient.h"
 #include "settingsstore.h"
+#include "slideshow.h"
 #include "viewbridge.h"
 
+#include <QFile>
 #include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QSocketNotifier>
@@ -62,17 +67,52 @@ int usage()
 
 } // namespace
 
-App::App(const QString &configDirectory, QDBusConnection bus, QObject *parent)
+Endpoints endpointsFromEnvironment()
+{
+    const QString path = qEnvironmentVariable("PLASMA_AMBIENT_ENDPOINTS");
+    if (path.isEmpty())
+        return { };
+    QFile file(path);
+    QString problem = QStringLiteral("cannot be read");
+    const std::optional<Endpoints> endpoints
+        = file.open(QIODevice::ReadOnly) ? parseEndpoints(file.readAll(), &problem) : std::nullopt;
+    if (!endpoints) {
+        qCWarning(lcService).noquote()
+            << "PLASMA_AMBIENT_ENDPOINTS" << problem << "; the defaults are used";
+        return { };
+    }
+    qCWarning(lcService) << "using the endpoints of PLASMA_AMBIENT_ENDPOINTS";
+    return *endpoints;
+}
+
+App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
+    QObject *parent)
     : QObject(parent), m_store(std::make_unique<SettingsStore>(configDirectory)),
       m_controller(std::make_unique<Controller>(*m_store, QStringLiteral(AMBIENT_VERSION))),
       m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus)),
       m_clock(std::make_unique<SystemClock>()),
       m_bridge(std::make_unique<ViewBridge>(*m_clock, systemRandom)),
-      m_window(std::make_unique<AmbientWindow>(*m_controller, *m_bridge))
+      m_window(std::make_unique<AmbientWindow>(*m_controller, *m_bridge)),
+      m_http(std::make_unique<HttpClient>()),
+      m_cache(std::make_unique<MediaCache>(cacheDirectory, *m_clock)),
+      m_scenic(std::make_unique<ScenicClient>(*m_http, endpointsFromEnvironment())),
+      m_slideshow(std::make_unique<Slideshow>(
+          *m_cache, *m_scenic, *m_bridge, *m_controller, *m_clock, systemRandom))
 {
-    m_bridge->setSettings(m_controller->settings());
-    connect(m_controller.get(), &Controller::settingsChanged, m_bridge.get(),
-        [this] { m_bridge->setSettings(m_controller->settings()); });
+    m_cache->load();
+    const auto applySettings = [this] {
+        m_bridge->setSettings(m_controller->settings());
+        m_slideshow->setSettings(m_controller->settings());
+    };
+    applySettings();
+    connect(m_controller.get(), &Controller::settingsChanged, this, applySettings);
+    connect(m_controller.get(), &Controller::sessionChanged, this,
+        [this](Session session) { m_slideshow->setActive(session != Session::None); });
+    connect(m_controller.get(), &Controller::nextRequested, this, [this] { m_slideshow->next(); });
+    connect(m_window.get(), &AmbientWindow::exposedChanged, this,
+        [this](bool exposed) { m_slideshow->setExposed(exposed); });
+    connect(
+        m_bridge.get(), &ViewBridge::pictureFailed, this, [this] { m_slideshow->pictureFailed(); });
 }
 
 App::~App() = default;
@@ -118,7 +158,8 @@ int run(int argc, char **argv)
     }
     app.setQuitOnLastWindowClosed(false);
     quitOnSignals(app);
-    App service(SettingsStore::defaultDirectory(), QDBusConnection::sessionBus());
+    App service(SettingsStore::defaultDirectory(), MediaCache::defaultDirectory(),
+        QDBusConnection::sessionBus());
     const int code = service.start();
     if (code != kExitOk)
         return code;

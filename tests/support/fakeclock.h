@@ -3,7 +3,7 @@
 
 #include "ports.h"
 
-namespace test {
+namespace fake {
 
 class FakeClock : public ambient::Clock {
 public:
@@ -19,4 +19,4 @@ public:
     }
 };
 
-} // namespace test
+} // namespace fake

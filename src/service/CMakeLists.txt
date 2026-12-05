@@ -5,9 +5,13 @@ add_library(ambient_service STATIC
     controller.cpp
     dbusendpoint.cpp
     dbusinhibitions.cpp
+    httpclient.cpp
     idleprobe.cpp
+    mediacache.cpp
     ports.cpp
+    scenicclient.cpp
     settingsstore.cpp
+    slideshow.cpp
     viewbridge.cpp
     waylandidlenotifier.cpp
 )
@@ -22,7 +26,7 @@ target_include_directories(ambient_wayland_protocols PUBLIC ${CMAKE_CURRENT_BINA
 
 target_include_directories(ambient_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ambient_service PUBLIC
-    ambient_core ambient_wayland_protocols ambient_viewsplugin Qt6::Gui Qt6::DBus Qt6::Quick
+    ambient_core ambient_wayland_protocols ambient_viewsplugin Qt6::Gui Qt6::DBus Qt6::Network Qt6::Quick
     Qt6::WaylandClient)
 
 qt_add_executable(plasma-ambient-service main.cpp)

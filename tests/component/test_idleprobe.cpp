@@ -15,8 +15,8 @@ class TestIdleProbe : public QObject {
 private Q_SLOTS:
     void unavailableSourcesFail()
     {
-        test::FakeIdleSource honour;
-        test::FakeIdleSource inputOnly;
+        fake::FakeIdleSource honour;
+        fake::FakeIdleSource inputOnly;
         inputOnly.isAvailable = false;
         QString text;
         QTextStream out(&text);
@@ -27,12 +27,12 @@ private Q_SLOTS:
 
     void reportsEventsAndInhibitions()
     {
-        test::FakePolicyAgent agent;
+        fake::FakePolicyAgent agent;
         agent.entries = { { u"idle"_s, u"org.kde.plasmashell"_s, u"shell"_s, u"block"_s, 3 },
             { u"idle"_s, u"org.example.Player"_s, u"video"_s, u"block"_s, 1 } };
         QVERIFY(agent.publish());
-        test::FakeIdleSource honour;
-        test::FakeIdleSource inputOnly;
+        fake::FakeIdleSource honour;
+        fake::FakeIdleSource inputOnly;
         QTimer::singleShot(300, &honour, [&] { honour.setIdle(true); });
         QTimer::singleShot(400, &inputOnly, [&] { inputOnly.setIdle(true); });
         QTimer::singleShot(500, &honour, [&] { honour.setIdle(false); });

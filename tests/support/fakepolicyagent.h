@@ -7,7 +7,7 @@
 #include <QDBusMetaType>
 #include <QDBusVirtualObject>
 
-namespace test {
+namespace fake {
 
 struct FakeInhibition {
     QString what;
@@ -33,11 +33,11 @@ inline const QDBusArgument &operator>>(const QDBusArgument &argument, FakeInhibi
     return argument;
 }
 
-} // namespace test
+} // namespace fake
 
-Q_DECLARE_METATYPE(test::FakeInhibition)
+Q_DECLARE_METATYPE(fake::FakeInhibition)
 
-namespace test {
+namespace fake {
 
 class FakePolicyAgent : public QDBusVirtualObject {
 public:
@@ -74,4 +74,4 @@ public:
     }
 };
 
-} // namespace test
+} // namespace fake

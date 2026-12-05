@@ -1,4 +1,4 @@
-find_package(Qt6 REQUIRED COMPONENTS Test)
+find_package(Qt6 REQUIRED COMPONENTS Test Network)
 
 set(AMBIENT_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -14,7 +14,8 @@ function(ambient_test name level)
         AMBIENT_FIXTURES="${AMBIENT_TESTS_DIR}/fixtures"
         AMBIENT_BINARY_DIR="${PROJECT_BINARY_DIR}"
         AMBIENT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-    target_compile_options(${name} PRIVATE -Wall -Wextra)
+    # Tests build requests and responses as partial aggregates.
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
     if(AMBIENT_WERROR)
         target_compile_options(${name} PRIVATE -Werror)
     endif()
@@ -26,8 +27,15 @@ function(ambient_test name level)
     set_tests_properties(${name} PROPERTIES
         LABELS ${level}
         TIMEOUT 300
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_LOGGING_RULES=*.debug=false;LC_ALL=C.UTF-8")
+        # No test reaches the internet: every endpoint points at a closed local port unless the
+        # test sets its own.
+        ENVIRONMENT "PLASMA_AMBIENT_ENDPOINTS=${AMBIENT_TESTS_DIR}/fixtures/endpoints-offline.json;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_LOGGING_RULES=*.debug=false;LC_ALL=C.UTF-8")
 endfunction()
+
+# Fakes shared by the component and integration tests.
+add_library(ambient_testsupport STATIC support/fakehttp.cpp)
+target_include_directories(ambient_testsupport PUBLIC support)
+target_link_libraries(ambient_testsupport PUBLIC Qt6::Network)
 
 add_subdirectory(unit)
 

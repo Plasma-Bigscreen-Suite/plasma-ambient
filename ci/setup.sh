@@ -12,7 +12,7 @@ printf 'Types: deb\nURIs: http://archive.neon.kde.org/user\nSuites: noble\nCompo
 packages="build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev qt6-wayland-dev libwayland-dev dbus-daemon dbus-bin python3-venv"
 for profile in "$@"; do
     case "$profile" in
-        test) packages="$packages qt6-wayland libgl1-mesa-dri" ;;
+        test) packages="$packages qt6-wayland libgl1-mesa-dri openssl ca-certificates" ;;
         lint) packages="$packages shellcheck" ;;
         kwin) packages="$packages kwin-wayland libegl-mesa0" ;;
         *) echo "unknown profile: $profile" >&2; exit 2 ;;

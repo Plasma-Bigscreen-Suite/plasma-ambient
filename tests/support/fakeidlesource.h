@@ -3,7 +3,7 @@
 
 #include "ports.h"
 
-namespace test {
+namespace fake {
 
 class FakeIdleSource : public ambient::IdleSource {
 public:
@@ -37,4 +37,4 @@ public:
     }
 };
 
-} // namespace test
+} // namespace fake

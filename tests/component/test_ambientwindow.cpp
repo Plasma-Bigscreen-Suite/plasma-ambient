@@ -29,7 +29,7 @@ struct Fixture {
     QTemporaryDir temp;
     SettingsStore store { temp.path() };
     Controller controller { store, u"1.0.0"_s };
-    ::test::FakeClock clock;
+    fake::FakeClock clock;
     ViewBridge bridge { clock, ambient::test::fixed(0.5) };
     AmbientWindow window { controller, bridge };
 
@@ -208,7 +208,7 @@ private Q_SLOTS:
 
     void bridgeExposesClockAndDrift()
     {
-        ::test::FakeClock clock;
+        fake::FakeClock clock;
         ViewBridge bridge(clock, ambient::test::fixed(0.5));
         QSignalSpy changed(&bridge, &ViewBridge::clockChanged);
         QVERIFY(!bridge.clock().isEmpty());
@@ -232,7 +232,7 @@ private Q_SLOTS:
 
     void clockTimerFiresAtTheMinute()
     {
-        ::test::FakeClock clock;
+        fake::FakeClock clock;
         clock.wall = QDateTime(QDate(2026, 12, 5), QTime(7, 4, 59, 900));
         ViewBridge bridge(clock, ambient::test::fixed(0.5));
         QSignalSpy changed(&bridge, &ViewBridge::clockChanged);
@@ -244,7 +244,7 @@ private Q_SLOTS:
 
     void settingsReachTheView()
     {
-        ::test::FakeClock clock;
+        fake::FakeClock clock;
         ViewBridge bridge(clock, ambient::test::fixed(0.5));
         QVERIFY(bridge.showClock());
         QVERIFY(bridge.showDate());
@@ -260,7 +260,7 @@ private Q_SLOTS:
 
     void pictureCarriesItsTexts()
     {
-        ::test::FakeClock clock;
+        fake::FakeClock clock;
         ViewBridge bridge(clock, ambient::test::fixed(0.5));
         QSignalSpy slide(&bridge, &ViewBridge::slideChanged);
         QVERIFY(!bridge.hasPicture());
@@ -283,7 +283,7 @@ private Q_SLOTS:
 
     void motionNoneGivesIdenticalFromAndTo()
     {
-        ::test::FakeClock clock;
+        fake::FakeClock clock;
         ViewBridge bridge(clock, ambient::test::fixed(0.5));
         bridge.setSettings(
             configure(Settings(), { { u"motion"_s, u"none"_s } }, { u"all"_s }).settings);
@@ -297,7 +297,7 @@ private Q_SLOTS:
 
     void overscanMarginScalesFrom1080p()
     {
-        ::test::FakeClock clock;
+        fake::FakeClock clock;
         ViewBridge bridge(clock, ambient::test::fixed(0.5));
         QSignalSpy layout(&bridge, &ViewBridge::layoutChanged);
         QCOMPARE(bridge.marginX(), 96.0);

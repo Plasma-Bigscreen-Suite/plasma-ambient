@@ -1,0 +1,6 @@
+{
+    "commons": "http://127.0.0.1:9/w/api.php",
+    "nasa": "http://127.0.0.1:9/nasa",
+    "releases": "http://127.0.0.1:9/releases",
+    "download_origins": ["http://127.0.0.1:9"]
+}
