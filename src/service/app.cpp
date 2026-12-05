@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include "activation.h"
 #include "ambientwindow.h"
 #include "controller.h"
 #include "dbusendpoint.h"
@@ -10,6 +11,7 @@
 #include "settingsstore.h"
 #include "slideshow.h"
 #include "viewbridge.h"
+#include "waylandidlenotifier.h"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -97,7 +99,9 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_cache(std::make_unique<MediaCache>(cacheDirectory, *m_clock)),
       m_scenic(std::make_unique<ScenicClient>(*m_http, endpointsFromEnvironment())),
       m_slideshow(std::make_unique<Slideshow>(
-          *m_cache, *m_scenic, *m_bridge, *m_controller, *m_clock, systemRandom))
+          *m_cache, *m_scenic, *m_bridge, *m_controller, *m_clock, systemRandom)),
+      m_idle(std::make_unique<WaylandIdleNotifier>()),
+      m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus))
 {
     m_cache->load();
     const auto applySettings = [this] {

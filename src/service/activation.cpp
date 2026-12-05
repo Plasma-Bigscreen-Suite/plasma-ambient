@@ -1,0 +1,87 @@
+#include "activation.h"
+
+#include "controller.h"
+#include "inhibitionwatcher.h"
+#include "lockwatcher.h"
+#include "mpriswatcher.h"
+#include "peerwatcher.h"
+
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(lcActivation, "ambient.activation")
+
+namespace ambient {
+
+Activation::Activation(Controller &controller, IdleSource &idle, const Clock &clock,
+    QDBusConnection bus, QObject *parent)
+    : QObject(parent), m_controller(controller), m_idle(idle),
+      m_lock(std::make_unique<LockWatcher>(bus)),
+      m_inhibitions(std::make_unique<InhibitionWatcher>(bus)),
+      m_glance(std::make_unique<PeerWatcher>(QStringLiteral("org.bigscreen.Glance"), bus)),
+      m_assist(std::make_unique<PeerWatcher>(QStringLiteral("org.bigscreen.Assist"), bus)),
+      m_players(std::make_unique<MprisWatcher>(bus, clock))
+{
+    m_recheck.setSingleShot(true);
+    connect(&m_recheck, &QTimer::timeout, this, &Activation::refreshPlayers);
+    connect(&m_idle, &IdleSource::idleChanged, this, [this](bool idle) {
+        m_controller.updateInputs([idle](PolicyInputs &inputs) { inputs.idle = idle; });
+    });
+    connect(m_lock.get(), &LockWatcher::lockedChanged, this, [this](bool locked) {
+        m_controller.updateInputs([locked](PolicyInputs &inputs) { inputs.locked = locked; });
+    });
+    connect(m_inhibitions.get(), &InhibitionWatcher::inhibitedChanged, this, [this](bool on) {
+        m_controller.updateInputs([on](PolicyInputs &inputs) { inputs.inhibited = on; });
+    });
+    connect(m_glance.get(), &PeerWatcher::stateChanged, this, [this](const QString &state) {
+        m_controller.updateInputs([&state](PolicyInputs &inputs) { inputs.glanceState = state; });
+    });
+    connect(m_assist.get(), &PeerWatcher::stateChanged, this, [this](const QString &state) {
+        m_controller.updateInputs([&state](PolicyInputs &inputs) { inputs.assistState = state; });
+    });
+    connect(m_players.get(), &MprisWatcher::changed, this, &Activation::refreshPlayers);
+    connect(&m_controller, &Controller::settingsChanged, this, &Activation::applySettings);
+    applySettings();
+}
+
+Activation::~Activation() = default;
+
+void Activation::applySettings()
+{
+    const Settings &settings = m_controller.settings();
+    m_inhibitions->setIgnored(settings.ignoredInhibitors());
+    m_players->setMusicPlayers(settings.musicPlayers());
+    const std::chrono::milliseconds timeout = std::chrono::seconds(settings.idleTimeout());
+    const IdleMode mode = settings.idleSource() == QLatin1String("input_only")
+        ? IdleMode::InputOnly
+        : IdleMode::HonourInhibitors;
+    if (timeout == m_watchedTimeout && mode == m_watchedMode)
+        return;
+    m_watchedTimeout = timeout;
+    m_watchedMode = mode;
+    if (!m_idle.available())
+        qCWarning(lcActivation)
+            << "the compositor offers no idle notifications; only manual starts";
+    m_idle.watch(timeout, mode);
+    // A new watch starts with the user present.
+    m_controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = false; });
+}
+
+void Activation::refreshPlayers()
+{
+    const QList<PlayerSnapshot> players = m_players->snapshots();
+    m_controller.updateInputs([&players](PolicyInputs &inputs) { inputs.players = players; });
+    scheduleRecheck();
+}
+
+void Activation::scheduleRecheck()
+{
+    const int seconds = secondsUntilRecheck(m_controller.inputs());
+    if (seconds < 0) {
+        m_recheck.stop();
+        return;
+    }
+    // One second late, so the paused time has passed the timeout when it is read again.
+    m_recheck.start(std::chrono::seconds(seconds + 1));
+}
+
+} // namespace ambient

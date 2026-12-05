@@ -11,6 +11,7 @@
 
 namespace ambient {
 
+class Activation;
 class AmbientWindow;
 class HttpClient;
 class MediaCache;
@@ -21,6 +22,7 @@ class DBusEndpoint;
 class SettingsStore;
 class SystemClock;
 class ViewBridge;
+class WaylandIdleNotifier;
 
 inline constexpr int kExitOk = 0;
 inline constexpr int kExitFailure = 1;
@@ -42,6 +44,7 @@ public:
     ViewBridge &bridge() const { return *m_bridge; }
     AmbientWindow &window() const { return *m_window; }
     Slideshow &slideshow() const { return *m_slideshow; }
+    Activation &activation() const { return *m_activation; }
 
 private:
     std::unique_ptr<SettingsStore> m_store;
@@ -54,6 +57,8 @@ private:
     std::unique_ptr<MediaCache> m_cache;
     std::unique_ptr<ScenicClient> m_scenic;
     std::unique_ptr<Slideshow> m_slideshow;
+    std::unique_ptr<WaylandIdleNotifier> m_idle;
+    std::unique_ptr<Activation> m_activation;
 };
 
 // The endpoints, or the override file PLASMA_AMBIENT_ENDPOINTS names. A file that cannot be read

@@ -1,4 +1,5 @@
-foreach(test dbusinhibitions dbusendpoint idleprobe servicecli)
+foreach(test dbusinhibitions dbusendpoint idleprobe servicecli lockwatcher inhibitionwatcher
+        peerwatcher mpriswatcher activation)
     ambient_test(test_${test} component BUS SOURCES test_${test}.cpp LIBS ambient_service)
 endforeach()
 foreach(test settingsstore controller)

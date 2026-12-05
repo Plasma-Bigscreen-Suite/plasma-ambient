@@ -1,5 +1,6 @@
 # The service: everything that touches the session (Wayland, D-Bus, network, the window).
 add_library(ambient_service STATIC
+    activation.cpp
     ambientwindow.cpp
     app.cpp
     controller.cpp
@@ -7,7 +8,11 @@ add_library(ambient_service STATIC
     dbusinhibitions.cpp
     httpclient.cpp
     idleprobe.cpp
+    inhibitionwatcher.cpp
+    lockwatcher.cpp
     mediacache.cpp
+    mpriswatcher.cpp
+    peerwatcher.cpp
     ports.cpp
     scenicclient.cpp
     settingsstore.cpp
