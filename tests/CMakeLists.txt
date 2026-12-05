@@ -33,9 +33,9 @@ function(ambient_test name level)
 endfunction()
 
 # Fakes shared by the component and integration tests.
-add_library(ambient_testsupport STATIC support/fakehttp.cpp)
+add_library(ambient_testsupport STATIC support/fakehttp.cpp support/fakeimmich.cpp)
 target_include_directories(ambient_testsupport PUBLIC support)
-target_link_libraries(ambient_testsupport PUBLIC Qt6::Network)
+target_link_libraries(ambient_testsupport PUBLIC Qt6::Network Qt6::Gui)
 
 add_subdirectory(unit)
 

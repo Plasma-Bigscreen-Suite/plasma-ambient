@@ -49,8 +49,13 @@ struct ImmichFilters {
     QString takenAfter; // ISO date, inclusive, or empty
     QString takenBefore; // ISO date, inclusive, or empty
     QString media = QStringLiteral("photos"); // photos, videos, both
+    // A list asked for ids of which none is an Immich id: nothing can match, so nothing is asked.
+    bool matchesNothing = false;
 };
 
+// The settings accept ids of the suite-wide shape; Immich takes UUIDs only (anything else is a
+// 400), so other ids are left out. A list left empty that way matches nothing rather than
+// everything.
 ImmichFilters filtersFrom(const Settings &settings);
 
 // The bodies of POST /api/search/random for one refill of about `size` assets.

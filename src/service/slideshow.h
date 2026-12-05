@@ -1,5 +1,6 @@
 // What is on screen during a session: a shuffled walk through the cached items of the chosen
-// collection, one new item fetched and downloaded per step, the gradient when nothing is cached.
+// source (a scenic collection, or the Immich photos the filters choose), one new item fetched and
+// downloaded per step, the gradient when nothing is cached.
 // Network failures only mean "nothing new this round": the cache keeps playing, and requests
 // back off (30 s, 2 min, then every 10 min).
 #pragma once
@@ -15,6 +16,7 @@
 namespace ambient {
 
 class Controller;
+class ImmichClient;
 class MediaCache;
 class ScenicClient;
 class ViewBridge;
@@ -22,10 +24,13 @@ class ViewBridge;
 class Slideshow : public QObject {
     Q_OBJECT
 public:
-    Slideshow(MediaCache &cache, ScenicClient &scenic, ViewBridge &bridge, Controller &controller,
-        const Clock &clock, Random random, QObject *parent = nullptr);
+    Slideshow(MediaCache &cache, ScenicClient &scenic, ImmichClient &immich, ViewBridge &bridge,
+        Controller &controller, const Clock &clock, Random random, QObject *parent = nullptr);
 
     void setSettings(const Settings &settings);
+    // The Immich server in use; empty when none is set up. Cached Immich items of another server
+    // or another filter set leave the cache.
+    void setImmichServer(const QUrl &server);
     void setActive(bool active);
     void setExposed(bool exposed);
     void setVideoSupported(bool supported);
@@ -44,7 +49,13 @@ public:
     qint64 retryAtMs() const { return m_retryAt; }
 
 private:
+    bool immich() const;
+    QByteArray immichIdentity() const;
+    void restart();
+    void purgeOtherImmichItems();
     void rebuildPlaylist();
+    void fetched(bool ok, const QList<MediaItem> &items);
+    void store(const MediaItem &item, const QString &collection);
     void refill();
     void download();
     void failed();
@@ -54,11 +65,15 @@ private:
 
     MediaCache &m_cache;
     ScenicClient &m_scenic;
+    ImmichClient &m_immich;
     ViewBridge &m_bridge;
     Controller &m_controller;
     const Clock &m_clock;
     Playlist m_playlist;
     Settings m_settings;
+    QUrl m_immichServer;
+    bool m_settingsKnown = false;
+    bool m_serverKnown = false;
     QTimer m_timer;
     QList<MediaItem> m_candidates;
     QString m_current;
@@ -70,7 +85,7 @@ private:
     bool m_showingFallback = false;
     int m_failures = 0;
     qint64 m_retryAt = 0;
-    int m_generation = 0; // bumped when the collection changes; stale replies are dropped
+    int m_generation = 0; // bumped when the source changes; stale replies are dropped
 };
 
 } // namespace ambient

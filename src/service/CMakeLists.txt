@@ -8,6 +8,7 @@ add_library(ambient_service STATIC
     dbusinhibitions.cpp
     httpclient.cpp
     idleprobe.cpp
+    immichclient.cpp
     inhibitionwatcher.cpp
     lockwatcher.cpp
     mediacache.cpp

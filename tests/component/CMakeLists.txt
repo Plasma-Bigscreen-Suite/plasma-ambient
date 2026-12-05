@@ -1,6 +1,6 @@
 foreach(test dbusinhibitions dbusendpoint idleprobe servicecli lockwatcher inhibitionwatcher
         peerwatcher mpriswatcher activation)
-    ambient_test(test_${test} component BUS SOURCES test_${test}.cpp LIBS ambient_service)
+    ambient_test(test_${test} component BUS SOURCES test_${test}.cpp LIBS ambient_service ambient_testsupport)
 endforeach()
 foreach(test settingsstore controller)
     ambient_test(test_${test} component SOURCES test_${test}.cpp LIBS ambient_service)
@@ -12,3 +12,4 @@ foreach(test mediacache scenicclient)
     ambient_test(test_${test} component SOURCES test_${test}.cpp LIBS ambient_service ambient_testsupport)
 endforeach()
 ambient_test(test_slideshow component SOURCES test_slideshow.cpp LIBS ambient_service ambient_testsupport)
+ambient_test(test_immichclient component SOURCES test_immichclient.cpp LIBS ambient_service ambient_testsupport)

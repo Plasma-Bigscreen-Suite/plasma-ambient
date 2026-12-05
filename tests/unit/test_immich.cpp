@@ -95,6 +95,36 @@ private Q_SLOTS:
         QCOMPARE(filters.takenBefore, u"2021-12-31"_s);
         QCOMPARE(filters.media, u"both"_s);
         QVERIFY(!filtersFrom(Settings()).allPeople);
+        QVERIFY(!filters.matchesNothing);
+        QVERIFY(!filtersFrom(Settings()).matchesNothing);
+    }
+
+    void idsThatAreNotUuidsAreLeftOut_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::newRow("albums") << u"albums"_s;
+        QTest::newRow("people") << u"people"_s;
+        QTest::newRow("tags") << u"tags"_s;
+    }
+
+    void idsThatAreNotUuidsAreLeftOut()
+    {
+        QFETCH(QString, key);
+        const ConfigureResult mixed = configure(
+            Settings(), { { key, QJsonArray { u"holiday:2024"_s, A1 } } }, { u"all"_s });
+        QVERIFY(mixed.ok);
+        ImmichFilters filters = filtersFrom(mixed.settings);
+        const QStringList kept = key == u"albums"_s ? filters.albums
+            : key == u"people"_s                    ? filters.people
+                                                    : filters.tags;
+        QCOMPARE(kept, QStringList { A1 });
+        QVERIFY(!filters.matchesNothing);
+        // None left: the list matches nothing instead of everything.
+        const ConfigureResult none
+            = configure(Settings(), { { key, QJsonArray { u"holiday:2024"_s } } }, { u"all"_s });
+        QVERIFY(none.ok);
+        filters = filtersFrom(none.settings);
+        QVERIFY(filters.matchesNothing);
     }
 
     void filterBodyAlwaysLimitsToTimelineAndNotTrashed()

@@ -31,13 +31,29 @@ SearchShape shapeFor(const ServerVersion &version)
     return SearchShape::Flat;
 }
 
+namespace {
+
+QStringList immichIds(const QStringList &ids, bool *matchesNothing)
+{
+    QStringList kept;
+    for (const QString &id : ids) {
+        if (isImmichId(id))
+            kept.append(id);
+    }
+    if (!ids.isEmpty() && kept.isEmpty())
+        *matchesNothing = true;
+    return kept;
+}
+
+} // namespace
+
 ImmichFilters filtersFrom(const Settings &settings)
 {
     ImmichFilters filters;
-    filters.albums = settings.albums();
-    filters.people = settings.people();
+    filters.albums = immichIds(settings.albums(), &filters.matchesNothing);
+    filters.people = immichIds(settings.people(), &filters.matchesNothing);
     filters.allPeople = settings.peopleMatch() == "all"_L1;
-    filters.tags = settings.tags();
+    filters.tags = immichIds(settings.tags(), &filters.matchesNothing);
     filters.favorites = settings.favorites();
     filters.takenAfter = settings.takenAfter();
     filters.takenBefore = settings.takenBefore();

@@ -1,6 +1,9 @@
 #include "app.h"
 #include "controller.h"
 #include "dbusendpoint.h"
+#include "fakeimmich.h"
+#include "immichclient.h"
+#include "settingsstore.h"
 
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -124,6 +127,35 @@ private Q_SLOTS:
         QCOMPARE(
             reply.value(u"result"_s).toObject().value(u"component"_s).toString(), u"ambient"_s);
         QCOMPARE(app.controller().state(), u"idle"_s);
+    }
+
+    void immichSecretsReachTheClient()
+    {
+        QTemporaryDir temp;
+        fake::FakeImmich server;
+        SettingsStore store(temp.path());
+        QVERIFY(store.saveSecrets({ server.base().toString() + u"/api/"_s, server.key }));
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QVERIFY(app.immich().configured());
+        const auto immich
+            = [&app] { return app.controller().getState().value(u"immich"_s).toObject(); };
+        QCOMPARE(immich().value(u"configured"_s), true);
+        QCOMPARE(immich().value(u"connected"_s), false);
+        bool listed = false;
+        app.immich().albums([&](ImmichResult, const QList<NamedId> &) { listed = true; });
+        QTRY_VERIFY(listed);
+        QCOMPARE(immich().value(u"connected"_s), true);
+        // The address went through the same normalisation as on entry.
+        QCOMPARE(server.server.requests.last().path(), QByteArray("/api/albums"));
+
+        QTest::ignoreMessage(QtWarningMsg,
+            QRegularExpression(u"the stored Immich address is not usable: the address must"_s));
+        app.applySecrets({ u"ftp://example.org"_s, u"k"_s });
+        QVERIFY(!app.immich().configured());
+        QCOMPARE(immich().value(u"configured"_s), false);
+        QCOMPARE(immich().value(u"connected"_s), false);
+        app.applySecrets({ });
+        QVERIFY(!app.immich().configured());
     }
 
     void openSettingsIsOnTheLocalInterfaceOnly()

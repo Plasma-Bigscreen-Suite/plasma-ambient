@@ -14,12 +14,14 @@ namespace ambient {
 class Activation;
 class AmbientWindow;
 class HttpClient;
+class ImmichClient;
 class MediaCache;
 class ScenicClient;
 class Slideshow;
 class Controller;
 class DBusEndpoint;
 class SettingsStore;
+struct Secrets;
 class SystemClock;
 class ViewBridge;
 class WaylandIdleNotifier;
@@ -45,6 +47,10 @@ public:
     AmbientWindow &window() const { return *m_window; }
     Slideshow &slideshow() const { return *m_slideshow; }
     Activation &activation() const { return *m_activation; }
+    ImmichClient &immich() const { return *m_immich; }
+
+    // A new Immich server and key (or none): the client and the slideshow follow.
+    void applySecrets(const Secrets &secrets);
 
 private:
     std::unique_ptr<SettingsStore> m_store;
@@ -56,6 +62,7 @@ private:
     std::unique_ptr<HttpClient> m_http;
     std::unique_ptr<MediaCache> m_cache;
     std::unique_ptr<ScenicClient> m_scenic;
+    std::unique_ptr<ImmichClient> m_immich;
     std::unique_ptr<Slideshow> m_slideshow;
     std::unique_ptr<WaylandIdleNotifier> m_idle;
     std::unique_ptr<Activation> m_activation;

@@ -6,6 +6,8 @@
 #include "dbusendpoint.h"
 #include "httpclient.h"
 #include "idleprobe.h"
+#include "immich.h"
+#include "immichclient.h"
 #include "mediacache.h"
 #include "mpriswatcher.h"
 #include "scenicclient.h"
@@ -99,8 +101,9 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_http(std::make_unique<HttpClient>()),
       m_cache(std::make_unique<MediaCache>(cacheDirectory, *m_clock)),
       m_scenic(std::make_unique<ScenicClient>(*m_http, endpointsFromEnvironment())),
+      m_immich(std::make_unique<ImmichClient>(*m_http, systemRandom)),
       m_slideshow(std::make_unique<Slideshow>(
-          *m_cache, *m_scenic, *m_bridge, *m_controller, *m_clock, systemRandom)),
+          *m_cache, *m_scenic, *m_immich, *m_bridge, *m_controller, *m_clock, systemRandom)),
       m_idle(std::make_unique<WaylandIdleNotifier>()),
       m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus))
 {
@@ -111,6 +114,10 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
     };
     applySettings();
     connect(m_controller.get(), &Controller::settingsChanged, this, applySettings);
+    connect(m_immich.get(), &ImmichClient::connectedChanged, this, [this](bool connected) {
+        m_controller->setImmichStatus(m_immich->configured(), connected);
+    });
+    applySecrets(m_store->loadSecrets());
     connect(m_controller.get(), &Controller::sessionChanged, this,
         [this](Session session) { m_slideshow->setActive(session != Session::None); });
     connect(m_controller.get(), &Controller::nextRequested, this, [this] { m_slideshow->next(); });
@@ -123,6 +130,18 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
 }
 
 App::~App() = default;
+
+void App::applySecrets(const Secrets &secrets)
+{
+    QString problem;
+    const QUrl server
+        = secrets.configured() ? normaliseServerUrl(secrets.immichUrl, &problem) : QUrl();
+    if (!problem.isEmpty())
+        qCWarning(lcService).noquote() << "the stored Immich address is not usable:" << problem;
+    m_immich->setServer(server, server.isEmpty() ? QString() : secrets.immichApiKey);
+    m_slideshow->setImmichServer(server);
+    m_controller->setImmichStatus(m_immich->configured(), m_immich->connected());
+}
 
 int App::start()
 {
