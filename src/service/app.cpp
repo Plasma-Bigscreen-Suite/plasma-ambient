@@ -1,9 +1,11 @@
 #include "app.h"
 
+#include "ambientwindow.h"
 #include "controller.h"
 #include "dbusendpoint.h"
 #include "idleprobe.h"
 #include "settingsstore.h"
+#include "viewbridge.h"
 
 #include <QGuiApplication>
 #include <QLoggingCategory>
@@ -63,8 +65,14 @@ int usage()
 App::App(const QString &configDirectory, QDBusConnection bus, QObject *parent)
     : QObject(parent), m_store(std::make_unique<SettingsStore>(configDirectory)),
       m_controller(std::make_unique<Controller>(*m_store, QStringLiteral(AMBIENT_VERSION))),
-      m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus))
+      m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus)),
+      m_clock(std::make_unique<SystemClock>()),
+      m_bridge(std::make_unique<ViewBridge>(*m_clock, systemRandom)),
+      m_window(std::make_unique<AmbientWindow>(*m_controller, *m_bridge))
 {
+    m_bridge->setSettings(m_controller->settings());
+    connect(m_controller.get(), &Controller::settingsChanged, m_bridge.get(),
+        [this] { m_bridge->setSettings(m_controller->settings()); });
 }
 
 App::~App() = default;
@@ -103,8 +111,10 @@ int run(int argc, char **argv)
     if (seconds > 0)
         return runIdleProbe(seconds, out);
     if (first == QLatin1String("--self-check")) {
-        out << "plasma-ambient-service " << AMBIENT_VERSION << ", Qt " << qVersion() << '\n';
-        return kExitOk;
+        const QString problem = AmbientWindow::checkView();
+        out << "plasma-ambient-service " << AMBIENT_VERSION << ", Qt " << qVersion() << ", view "
+            << (problem.isEmpty() ? QStringLiteral("loads") : problem) << '\n';
+        return problem.isEmpty() ? kExitOk : kExitFailure;
     }
     app.setQuitOnLastWindowClosed(false);
     quitOnSignals(app);

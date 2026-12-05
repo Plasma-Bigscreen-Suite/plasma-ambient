@@ -33,4 +33,13 @@ public:
     virtual QDateTime now() const = 0;
 };
 
+class SystemClock : public Clock {
+public:
+    qint64 monotonicMs() const override;
+    QDateTime now() const override;
+};
+
+// Draws from the system's random generator.
+quint32 systemRandom(quint32 bound);
+
 } // namespace ambient

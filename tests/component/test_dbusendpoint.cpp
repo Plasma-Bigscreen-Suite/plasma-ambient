@@ -148,5 +148,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(TestDBusEndpoint)
+QTEST_MAIN(TestDBusEndpoint)
 #include "test_dbusendpoint.moc"

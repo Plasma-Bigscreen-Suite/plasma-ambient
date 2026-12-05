@@ -1,12 +1,14 @@
 # The service: everything that touches the session (Wayland, D-Bus, network, the window).
 add_library(ambient_service STATIC
+    ambientwindow.cpp
     app.cpp
     controller.cpp
     dbusendpoint.cpp
     dbusinhibitions.cpp
     idleprobe.cpp
-    ports.h
+    ports.cpp
     settingsstore.cpp
+    viewbridge.cpp
     waylandidlenotifier.cpp
 )
 ambient_strict(ambient_service)
@@ -20,7 +22,8 @@ target_include_directories(ambient_wayland_protocols PUBLIC ${CMAKE_CURRENT_BINA
 
 target_include_directories(ambient_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ambient_service PUBLIC
-    ambient_core ambient_wayland_protocols Qt6::Gui Qt6::DBus Qt6::WaylandClient)
+    ambient_core ambient_wayland_protocols ambient_viewsplugin Qt6::Gui Qt6::DBus Qt6::Quick
+    Qt6::WaylandClient)
 
 qt_add_executable(plasma-ambient-service main.cpp)
 target_link_libraries(plasma-ambient-service PRIVATE ambient_service)

@@ -42,6 +42,7 @@ jobs:
           checks: |
             clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
             shellcheck: git ls-files '*.sh' | xargs shellcheck
+            qmllint: sh ci/qmllint.sh
 
   unit:
     runs-on: ubuntu-latest

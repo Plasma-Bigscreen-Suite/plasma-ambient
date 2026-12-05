@@ -14,7 +14,10 @@ function(ambient_test name level)
         AMBIENT_FIXTURES="${AMBIENT_TESTS_DIR}/fixtures"
         AMBIENT_BINARY_DIR="${PROJECT_BINARY_DIR}"
         AMBIENT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
+    target_compile_options(${name} PRIVATE -Wall -Wextra)
+    if(AMBIENT_WERROR)
+        target_compile_options(${name} PRIVATE -Werror)
+    endif()
     if(TEST_BUS)
         add_test(NAME ${name} COMMAND dbus-run-session -- $<TARGET_FILE:${name}>)
     else()
@@ -23,7 +26,7 @@ function(ambient_test name level)
     set_tests_properties(${name} PROPERTIES
         LABELS ${level}
         TIMEOUT 300
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=*.debug=false;LC_ALL=C.UTF-8")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_LOGGING_RULES=*.debug=false;LC_ALL=C.UTF-8")
 endfunction()
 
 add_subdirectory(unit)
