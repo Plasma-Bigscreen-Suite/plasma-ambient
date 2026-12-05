@@ -10,12 +10,18 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/run" "$work/home"
 chmod 700 "$work/run"
 
+# Everything below runs with only these variables: no desktop runtime directory, display or bus.
+# The inner script is single-quoted on purpose: it expands inside the private session.
+# shellcheck disable=SC2016
 env -i PATH="$PATH" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" \
     XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" \
     XDG_CACHE_HOME="$work/home/.cache" GCOV_PREFIX="${GCOV_PREFIX:-}" \
-    # The inner script is single-quoted on purpose: it expands inside the private session.
-    # shellcheck disable=SC2016
     dbus-run-session -- bash -c '
+    # Refuse to start a compositor anywhere but in the private directories.
+    case "$HOME:$XDG_RUNTIME_DIR:$XDG_CONFIG_HOME" in
+        "$0/home:$0/run:$0/home/.config") ;;
+        *) echo "REFUSED: not in the private directories" >"$0/probe.log"; exit 1 ;;
+    esac
     kwin_wayland --virtual --socket ambient-test --width 640 --height 480 >"$0/kwin.log" 2>&1 &
     kwin=$!
     for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/ambient-test" ] && break; sleep 0.1; done
