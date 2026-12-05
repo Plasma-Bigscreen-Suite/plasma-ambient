@@ -3,7 +3,7 @@
 import QtQuick
 
 Item {
-    id: layer
+    id: pictureLayer
 
     property bool running: true
     property int pendingFade: 0
@@ -26,24 +26,24 @@ Item {
         moveX.duration = duration;
         moveY.duration = duration;
         moveScale.duration = duration;
-        layer.pendingFade = fade;
+        pictureLayer.pendingFade = fade;
         image.source = source;
         if (image.status === Image.Ready)
-            layer.begin();
+            pictureLayer.begin();
     }
 
     function begin() {
-        fadeIn.duration = layer.pendingFade;
-        layer.pendingFade = 0;
-        layer.z = 1;
+        fadeIn.duration = pictureLayer.pendingFade;
+        pictureLayer.pendingFade = 0;
+        pictureLayer.z = 1;
         move.start();
         fadeOut.stop();
         fadeIn.start();
     }
 
     function hide(fade) {
-        layer.z = 0;
-        layer.pendingFade = 0;
+        pictureLayer.z = 0;
+        pictureLayer.pendingFade = 0;
         fadeIn.stop();
         fadeOut.duration = fade;
         fadeOut.start();
@@ -60,21 +60,21 @@ Item {
         smooth: true
         mipmap: true
         transformOrigin: Item.TopLeft
-        sourceSize.width: layer.width * 1.25
-        sourceSize.height: layer.height * 1.25
+        sourceSize.width: pictureLayer.width * 1.25
+        sourceSize.height: pictureLayer.height * 1.25
         fillMode: Image.Stretch
         onStatusChanged: {
-            if (image.status === Image.Ready && layer.pendingFade > 0)
-                layer.begin();
+            if (image.status === Image.Ready && pictureLayer.pendingFade > 0)
+                pictureLayer.begin();
             else if (image.status === Image.Error)
-                layer.failed();
+                pictureLayer.failed();
         }
     }
 
     ParallelAnimation {
         id: move
 
-        paused: move.running && !layer.running
+        paused: move.running && !pictureLayer.running
 
         NumberAnimation {
             id: moveX
@@ -101,7 +101,7 @@ Item {
     NumberAnimation {
         id: fadeIn
 
-        target: layer
+        target: pictureLayer
         property: "opacity"
         to: 1
         easing.type: Easing.InOutQuad
@@ -110,7 +110,7 @@ Item {
     NumberAnimation {
         id: fadeOut
 
-        target: layer
+        target: pictureLayer
         property: "opacity"
         to: 0
         easing.type: Easing.InOutQuad
