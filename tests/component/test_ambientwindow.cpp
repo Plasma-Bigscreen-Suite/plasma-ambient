@@ -59,6 +59,20 @@ QString writeImage(const QTemporaryDir &dir)
     return path;
 }
 
+Track song(PlayerKind kind, Playback status, qint64 sampledAtMs)
+{
+    Track track;
+    track.busName = u"org.mpris.MediaPlayer2.sendspin"_s;
+    track.kind = kind;
+    track.title = u"Clair de lune"_s;
+    track.artists = { u"Debussy"_s };
+    track.sample.status = status;
+    track.sample.positionUs = 60000000;
+    track.sample.lengthUs = 300000000;
+    track.sample.sampledAtMs = sampledAtMs;
+    return track;
+}
+
 } // namespace
 
 class TestAmbientWindow : public QObject {
@@ -188,6 +202,8 @@ private Q_SLOTS:
             f.bridge.showPicture(writeImage(images), picture(QSize(64, 36)));
             f.bridge.showPicture(writeImage(images), picture(QSize(64, 36)));
             QTest::qWait(100);
+            f.bridge.setTracks({ song(PlayerKind::Music, Playback::Playing, f.clock.monotonic) });
+            QTest::qWait(50);
             f.bridge.showFallback();
             QTest::qWait(50);
         }
@@ -240,6 +256,87 @@ private Q_SLOTS:
         clock.advance(200);
         QTRY_COMPARE_WITH_TIMEOUT(changed.size(), 1, 2000);
         QVERIFY(bridge.clockTimerActive());
+    }
+
+    void songAppearsOnlyForPlayingMusic()
+    {
+        fake::FakeClock clock;
+        ViewBridge bridge(clock, ambient::test::fixed(0.5));
+        QSignalSpy changed(&bridge, &ViewBridge::songChanged);
+        QCOMPARE(bridge.song(), QString());
+        bridge.setTracks({ song(PlayerKind::Video, Playback::Playing, clock.monotonic) });
+        QCOMPARE(bridge.song(), QString());
+        bridge.setTracks({ song(PlayerKind::Music, Playback::Paused, clock.monotonic) });
+        QCOMPARE(bridge.song(), QString());
+        QCOMPARE(changed.size(), 0);
+        bridge.setTracks({ song(PlayerKind::Music, Playback::Playing, clock.monotonic) });
+        QCOMPARE(bridge.song(), u"Clair de lune — Debussy"_s);
+        QCOMPARE(bridge.songLength(), u"5:00"_s);
+        QCOMPARE(bridge.songElapsed(), u"1:00"_s);
+        QCOMPARE(bridge.songProgress(), 0.2);
+        QCOMPARE(changed.size(), 1);
+        // A length the player does not know shows no length.
+        Track unknown = song(PlayerKind::Music, Playback::Playing, clock.monotonic);
+        unknown.sample.lengthUs = 0;
+        bridge.setTracks({ unknown });
+        QCOMPARE(bridge.songLength(), QString());
+        QCOMPARE(bridge.songProgress(), 0.0);
+        bridge.setTracks({ });
+        QCOMPARE(bridge.song(), QString());
+        QCOMPARE(bridge.songElapsed(), QString());
+    }
+
+    void showMusicFalseHidesIt()
+    {
+        fake::FakeClock clock;
+        ViewBridge bridge(clock, ambient::test::fixed(0.5));
+        bridge.setTracks({ song(PlayerKind::Music, Playback::Playing, clock.monotonic) });
+        QVERIFY(!bridge.song().isEmpty());
+        bridge.setSettings(
+            configure(Settings(), { { u"show_music"_s, false } }, { u"all"_s }).settings);
+        QCOMPARE(bridge.song(), QString());
+        bridge.setSettings(Settings());
+        QVERIFY(!bridge.song().isEmpty());
+    }
+
+    void progressExtrapolates()
+    {
+        fake::FakeClock clock;
+        ViewBridge bridge(clock, ambient::test::fixed(0.5));
+        bridge.setTracks({ song(PlayerKind::Music, Playback::Playing, clock.monotonic) });
+        QSignalSpy progress(&bridge, &ViewBridge::songProgressChanged);
+        bridge.refreshSong();
+        QCOMPARE(progress.size(), 0);
+        // Sendspin never ticks Position: the bridge counts on from the last reading.
+        clock.advance(90000);
+        bridge.refreshSong();
+        QCOMPARE(progress.size(), 1);
+        QCOMPARE(bridge.songElapsed(), u"2:30"_s);
+        QCOMPARE(bridge.songProgress(), 0.5);
+        clock.advance(600000);
+        bridge.refreshSong();
+        QCOMPARE(bridge.songElapsed(), u"5:00"_s);
+        QCOMPARE(bridge.songProgress(), 1.0);
+    }
+
+    void noTimerWithoutTrack()
+    {
+        fake::FakeClock clock;
+        ViewBridge bridge(clock, ambient::test::fixed(0.5));
+        bridge.setRunning(true);
+        QVERIFY(!bridge.songTimerActive());
+        bridge.setTracks({ song(PlayerKind::Music, Playback::Playing, clock.monotonic) });
+        QVERIFY(bridge.songTimerActive());
+        // Not while the window is hidden.
+        bridge.setRunning(false);
+        QVERIFY(!bridge.songTimerActive());
+        bridge.setRunning(true);
+        QVERIFY(bridge.songTimerActive());
+        clock.advance(1000);
+        QSignalSpy progress(&bridge, &ViewBridge::songProgressChanged);
+        QTRY_COMPARE_WITH_TIMEOUT(progress.size(), 1, 3000);
+        bridge.setTracks({ song(PlayerKind::Music, Playback::Stopped, clock.monotonic) });
+        QVERIFY(!bridge.songTimerActive());
     }
 
     void settingsReachTheView()

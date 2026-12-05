@@ -77,6 +77,10 @@ Item {
         unit: root.bridge.unit
         clock: root.bridge.showClock ? root.bridge.clock : ""
         date: root.bridge.showDate ? root.bridge.date : ""
+        song: root.bridge.song
+        songElapsed: root.bridge.songElapsed
+        songLength: root.bridge.songLength
+        songProgress: root.bridge.songProgress
         driftX: -root.bridge.driftX
         driftY: -root.bridge.driftY
     }

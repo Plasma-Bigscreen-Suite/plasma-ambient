@@ -28,6 +28,8 @@ ViewBridge::ViewBridge(const Clock &clock, Random random, QObject *parent)
         armClockTimer();
     });
     refreshClock();
+    m_songTimer.setInterval(1000);
+    connect(&m_songTimer, &QTimer::timeout, this, &ViewBridge::refreshSong);
 }
 
 int ViewBridge::slide() const
@@ -118,6 +120,26 @@ bool ViewBridge::showDate() const
     return m_settings.showDate();
 }
 
+QString ViewBridge::song() const
+{
+    return m_song;
+}
+
+QString ViewBridge::songElapsed() const
+{
+    return m_songElapsed;
+}
+
+QString ViewBridge::songLength() const
+{
+    return m_songLength;
+}
+
+double ViewBridge::songProgress() const
+{
+    return m_songProgress;
+}
+
 double ViewBridge::marginX() const
 {
     return m_viewSize.width() * m_settings.overscan() / 100.0;
@@ -148,11 +170,58 @@ bool ViewBridge::clockTimerActive() const
     return m_clockTimer.isActive();
 }
 
+bool ViewBridge::songTimerActive() const
+{
+    return m_songTimer.isActive();
+}
+
+void ViewBridge::setTracks(const QList<Track> &tracks)
+{
+    m_tracks = tracks;
+    updateSong();
+}
+
+void ViewBridge::updateSong()
+{
+    const Track *track = m_settings.showMusic() ? nowPlaying(m_tracks) : nullptr;
+    m_track = track ? std::optional<Track>(*track) : std::nullopt;
+    const QString song = track ? songLine(track->title, track->artists) : QString();
+    const QString length
+        = track && track->sample.lengthUs > 0 ? formatDuration(track->sample.lengthUs) : QString();
+    if (song != m_song || length != m_songLength) {
+        m_song = song;
+        m_songLength = length;
+        Q_EMIT songChanged();
+    }
+    refreshSong();
+    if (m_track && m_running)
+        m_songTimer.start();
+    else
+        m_songTimer.stop();
+}
+
+void ViewBridge::refreshSong()
+{
+    QString elapsed;
+    double progress = 0.0;
+    if (m_track) {
+        const qint64 position = positionAt(m_track->sample, m_clock.monotonicMs());
+        elapsed = formatDuration(position);
+        progress = progressFraction(position, m_track->sample.lengthUs);
+    }
+    if (elapsed == m_songElapsed && qFuzzyCompare(progress + 1.0, m_songProgress + 1.0))
+        return;
+    m_songElapsed = elapsed;
+    m_songProgress = progress;
+    Q_EMIT songProgressChanged();
+}
+
 void ViewBridge::setSettings(const Settings &settings)
 {
     m_settings = settings;
     Q_EMIT settingsChanged();
     Q_EMIT layoutChanged();
+    updateSong();
 }
 
 void ViewBridge::setViewSize(QSizeF size)
@@ -175,6 +244,7 @@ void ViewBridge::setRunning(bool running)
     } else {
         m_clockTimer.stop();
     }
+    updateSong();
     Q_EMIT runningChanged();
 }
 

@@ -7,6 +7,7 @@
 #include "httpclient.h"
 #include "idleprobe.h"
 #include "mediacache.h"
+#include "mpriswatcher.h"
 #include "scenicclient.h"
 #include "settingsstore.h"
 #include "slideshow.h"
@@ -117,6 +118,8 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         [this](bool exposed) { m_slideshow->setExposed(exposed); });
     connect(
         m_bridge.get(), &ViewBridge::pictureFailed, this, [this] { m_slideshow->pictureFailed(); });
+    connect(&m_activation->players(), &MprisWatcher::changed, this,
+        [this] { m_bridge->setTracks(m_activation->players().tracks()); });
 }
 
 App::~App() = default;

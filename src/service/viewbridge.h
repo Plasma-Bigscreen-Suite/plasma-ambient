@@ -4,6 +4,7 @@
 
 #include "media.h"
 #include "motion.h"
+#include "nowplaying.h"
 #include "ports.h"
 #include "settings.h"
 
@@ -12,6 +13,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
+
+#include <optional>
 
 namespace ambient {
 
@@ -36,6 +39,12 @@ class ViewBridge : public QObject {
     Q_PROPERTY(double driftY READ driftY NOTIFY clockChanged)
     Q_PROPERTY(bool showClock READ showClock NOTIFY settingsChanged)
     Q_PROPERTY(bool showDate READ showDate NOTIFY settingsChanged)
+    // The playing song: "title — artists", elapsed and length ("" when unknown), progress 0..1.
+    // Empty when no music plays or show_music is off. Updated once a second while shown.
+    Q_PROPERTY(QString song READ song NOTIFY songChanged)
+    Q_PROPERTY(QString songElapsed READ songElapsed NOTIFY songProgressChanged)
+    Q_PROPERTY(QString songLength READ songLength NOTIFY songChanged)
+    Q_PROPERTY(double songProgress READ songProgress NOTIFY songProgressChanged)
     // Safe area for televisions that crop the picture's edges.
     Q_PROPERTY(double marginX READ marginX NOTIFY layoutChanged)
     Q_PROPERTY(double marginY READ marginY NOTIFY layoutChanged)
@@ -62,6 +71,10 @@ public:
     double driftY() const;
     bool showClock() const;
     bool showDate() const;
+    QString song() const;
+    QString songElapsed() const;
+    QString songLength() const;
+    double songProgress() const;
     double marginX() const;
     double marginY() const;
     double unit() const;
@@ -75,9 +88,14 @@ public:
     void showFallback();
     // Reads the clock again; also called by the minute timer.
     void refreshClock();
+    // The players' tracks, in the order they started playing.
+    void setTracks(const QList<Track> &tracks);
+    // Reads the song's position again; also called by the song timer.
+    void refreshSong();
 
     QSizeF viewSize() const;
     bool clockTimerActive() const;
+    bool songTimerActive() const;
 
 Q_SIGNALS:
     void slideChanged();
@@ -85,6 +103,8 @@ Q_SIGNALS:
     void settingsChanged();
     void layoutChanged();
     void runningChanged();
+    void songChanged();
+    void songProgressChanged();
     // The view could not load the picture; the slideshow moves on.
     void pictureFailed();
 
@@ -93,6 +113,7 @@ public Q_SLOTS:
 
 private:
     void armClockTimer();
+    void updateSong();
 
     const Clock &m_clock;
     Random m_random;
@@ -109,6 +130,13 @@ private:
     QString m_dateText;
     QPointF m_drift;
     QTimer m_clockTimer;
+    QList<Track> m_tracks;
+    std::optional<Track> m_track; // the track shown
+    QString m_song;
+    QString m_songLength;
+    QString m_songElapsed;
+    double m_songProgress = 0.0;
+    QTimer m_songTimer;
 };
 
 } // namespace ambient
