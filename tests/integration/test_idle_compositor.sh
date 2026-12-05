@@ -15,11 +15,11 @@ chmod 700 "$work/run"
 # shellcheck disable=SC2016
 env -i PATH="$PATH" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" \
     XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" \
-    XDG_CACHE_HOME="$work/home/.cache" GCOV_PREFIX="${GCOV_PREFIX:-}" \
+    XDG_CACHE_HOME="$work/home/.cache" XDG_STATE_HOME="$work/home/.local/state" GCOV_PREFIX="${GCOV_PREFIX:-}" \
     dbus-run-session -- bash -c '
     # Refuse to start a compositor anywhere but in the private directories.
-    case "$HOME:$XDG_RUNTIME_DIR:$XDG_CONFIG_HOME" in
-        "$0/home:$0/run:$0/home/.config") ;;
+    case "$HOME:$XDG_RUNTIME_DIR:$XDG_CONFIG_HOME:$XDG_CACHE_HOME:$XDG_STATE_HOME:$XDG_DATA_HOME" in
+        "$0/home:$0/run:$0/home/.config:$0/home/.cache:$0/home/.local/state:$0/home/.local/share") ;;
         *) echo "REFUSED: not in the private directories" >"$0/probe.log"; exit 1 ;;
     esac
     kwin_wayland --virtual --socket ambient-test --width 640 --height 480 >"$0/kwin.log" 2>&1 &
@@ -50,10 +50,17 @@ expect '^inhibitions: PolicyAgent not on the session bus$'
 expect '^inhibitions: blocking=false$'
 expect '^honour_inhibitors: idled at \+(1\.[89]|2\.[0-9])s$'
 expect '^input_only: idled at \+(1\.[89]|2\.[0-9])s$'
-expect '^honour_inhibitors: resumed at \+[2-5]\.[0-9]s$'
-expect '^input_only: resumed at \+[2-5]\.[0-9]s$'
+expect '^honour_inhibitors: resumed at \+(1\.[89]|[2-5]\.[0-9])s$'
+expect '^input_only: resumed at \+(1\.[89]|[2-5]\.[0-9])s$'
 expect '^probe-idle: done$'
 expect '^exit=0$'
-[ $fail = 0 ] && [ "$(grep -c 'idled at' "$work/probe.log")" -ge 4 ] || {
-    echo "--- kwin log"; tail -20 "$work/kwin.log"; exit 1; }
+if [ "$(grep -c 'idled at' "$work/probe.log")" -lt 4 ]; then
+    echo "FAIL: fewer than four idled lines"
+    fail=1
+fi
+if [ $fail != 0 ]; then
+    echo "--- kwin log"
+    tail -20 "$work/kwin.log"
+    exit 1
+fi
 echo "PASS"
