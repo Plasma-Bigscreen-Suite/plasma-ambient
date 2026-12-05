@@ -1,0 +1,121 @@
+# CI on every push and pull request; every push to main that passes CI is released as vX.Y.Z.
+# Keep the job id `report`: the required status check is `report / CI passed`.
+# Every job that builds runs in ubuntu:24.04 (pinned by digest, resolved 2026-12-05) with the
+# KDE neon "user" archive added by ci/setup.sh: the Qt the televisions run.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Pushes to the default branch share one group and never cancel each other, so releases are made
+# in order; pull requests get a group per ref and cancel older runs.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'release' || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+permissions: {}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KDE neon packages
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sh ci/setup.sh lint
+      - name: Lint
+        uses: shreyasajj/ci/actions/run-checks@latest
+        with:
+          checks: |
+            clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
+            shellcheck: git ls-files '*.sh' | xargs shellcheck
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    outputs:
+      test-levels: unit
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KDE neon packages
+        run: sh ci/setup.sh test
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: unit
+          command: sh ci/run-level.sh unit
+
+  component:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    outputs:
+      test-levels: component
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KDE neon packages
+        run: sh ci/setup.sh test
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: component
+          command: sh ci/run-level.sh component
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    outputs:
+      test-levels: integration
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KDE neon packages
+        run: sh ci/setup.sh test kwin
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: integration
+          command: sh ci/run-level.sh integration
+
+  report:
+    needs: [lint, unit, component, integration]
+    if: always()
+    permissions:
+      contents: read
+      actions: read
+    uses: shreyasajj/ci/.github/workflows/report.yml@latest
+    with:
+      needs: ${{ toJSON(needs) }}
+      gates: combined=100
