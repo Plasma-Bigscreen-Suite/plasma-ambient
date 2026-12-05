@@ -13,14 +13,19 @@ chmod 700 "$work/run"
 env -i PATH="$PATH" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" \
     XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" \
     XDG_CACHE_HOME="$work/home/.cache" GCOV_PREFIX="${GCOV_PREFIX:-}" \
+    # The inner script is single-quoted on purpose: it expands inside the private session.
+    # shellcheck disable=SC2016
     dbus-run-session -- bash -c '
     kwin_wayland --virtual --socket ambient-test --width 640 --height 480 >"$0/kwin.log" 2>&1 &
     kwin=$!
     for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/ambient-test" ] && break; sleep 0.1; done
     QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY=ambient-test "$1" --probe-idle 2 >"$0/probe.log" 2>&1 &
     probe=$!
-    # Both notifications idle at +2 s; user activity at +3.5 s must resume them.
-    sleep 3.5
+    # Once both notifications have idled (at +2 s), user activity must resume them.
+    for _ in $(seq 100); do
+        [ "$(grep -c "idled at" "$0/probe.log")" -ge 2 ] && break
+        sleep 0.1
+    done
     dbus-send --session --print-reply --dest=org.freedesktop.ScreenSaver /ScreenSaver \
         org.freedesktop.ScreenSaver.SimulateUserActivity >/dev/null
     wait $probe
@@ -39,8 +44,8 @@ expect '^inhibitions: PolicyAgent not on the session bus$'
 expect '^inhibitions: blocking=false$'
 expect '^honour_inhibitors: idled at \+(1\.[89]|2\.[0-9])s$'
 expect '^input_only: idled at \+(1\.[89]|2\.[0-9])s$'
-expect '^honour_inhibitors: resumed at \+3\.[0-9]s$'
-expect '^input_only: resumed at \+3\.[0-9]s$'
+expect '^honour_inhibitors: resumed at \+[2-5]\.[0-9]s$'
+expect '^input_only: resumed at \+[2-5]\.[0-9]s$'
 expect '^probe-idle: done$'
 expect '^exit=0$'
 [ $fail = 0 ] && [ "$(grep -c 'idled at' "$work/probe.log")" -ge 4 ] || {
