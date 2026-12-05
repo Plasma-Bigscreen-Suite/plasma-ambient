@@ -1,6 +1,7 @@
 #!/bin/sh
-# ci/setup.sh test|lint|kwin ...: run as root inside ubuntu:24.04. Adds the KDE neon "user"
-# archive (the Qt the televisions run) and installs the packages of the given profiles.
+# ci/setup.sh test|lint|kwin|contract ...: run as root inside ubuntu:24.04. Adds the KDE neon
+# "user" archive (the Qt the televisions run) and installs the packages of the given profiles.
+# `contract` also installs the suite's contract kit (ci/contract-kit.txt) into /opt/kit-venv.
 # The keyring is vendored and pinned by hash; its primary key fingerprint is
 # 444D ABCF 3667 D028 3F89 4EDD E6D4 7362 5575 1E5D.
 set -eu
@@ -15,6 +16,7 @@ for profile in "$@"; do
         test) packages="$packages qt6-wayland libgl1-mesa-dri openssl ca-certificates" ;;
         lint) packages="$packages shellcheck" ;;
         kwin) packages="$packages kwin-wayland libegl-mesa0" ;;
+        contract) packages="$packages git" ;;
         *) echo "unknown profile: $profile" >&2; exit 2 ;;
     esac
 done
@@ -25,3 +27,8 @@ apt-get install -y --no-install-recommends $packages
 python3 -m venv /opt/ci-venv && /opt/ci-venv/bin/pip install --quiet -r "$here/requirements.txt"
 ln -sf /opt/ci-venv/bin/gcovr /usr/local/bin/gcovr
 ln -sf /opt/ci-venv/bin/clang-format /usr/local/bin/clang-format
+case " $* " in
+    *" contract "*)
+        python3 -m venv /opt/kit-venv && /opt/kit-venv/bin/pip install --quiet -r "$here/contract-kit.txt"
+        ln -sf /opt/kit-venv/bin/bigscreen-contract /usr/local/bin/bigscreen-contract ;;
+esac

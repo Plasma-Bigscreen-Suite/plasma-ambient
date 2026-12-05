@@ -110,8 +110,32 @@ jobs:
           level: integration
           command: sh ci/run-level.sh integration
 
+  # The suite's contract kit against the service, at the integration level with its own id.
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    outputs:
+      test-levels: integration
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KDE neon packages and the contract kit
+        run: sh ci/setup.sh test contract
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: integration
+          id: contract
+          command: sh ci/run-level.sh contract
+
   report:
-    needs: [lint, unit, component, integration]
+    needs: [lint, unit, component, integration, contract]
     if: always()
     permissions:
       contents: read
