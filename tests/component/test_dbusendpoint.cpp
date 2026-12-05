@@ -4,6 +4,8 @@
 #include "fakeimmich.h"
 #include "immichclient.h"
 #include "settingsstore.h"
+#include "slideshow.h"
+#include "viewbridge.h"
 
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -156,6 +158,17 @@ private Q_SLOTS:
         QCOMPARE(immich().value(u"connected"_s), false);
         app.applySecrets({ });
         QVERIFY(!app.immich().configured());
+    }
+
+    void videoUnavailableReachesTheSlideshow()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QVERIFY(app.slideshow().videoSupported());
+        QTest::ignoreMessage(QtWarningMsg, "Qt Multimedia is not available; videos are skipped");
+        app.bridge().reportVideoUnavailable();
+        app.bridge().reportVideoUnavailable(); // said once
+        QVERIFY(!app.slideshow().videoSupported());
     }
 
     void openSettingsIsOnTheLocalInterfaceOnly()

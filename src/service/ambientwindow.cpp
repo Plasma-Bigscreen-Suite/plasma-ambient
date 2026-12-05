@@ -60,6 +60,9 @@ void AmbientWindow::create()
     m_view->setColor(Qt::black);
     m_view->setCursor(Qt::BlankCursor);
     m_view->setResizeMode(QQuickView::SizeRootObjectToView);
+    if (!m_importPaths.isEmpty())
+        m_view->engine()->setImportPathList(
+            m_importPaths + QStringList { QStringLiteral("qrc:/qt/qml") });
     m_view->setInitialProperties({ { QStringLiteral("bridge"), QVariant::fromValue(&m_bridge) } });
     m_view->setSource(QUrl(kViewUrl));
     m_view->installEventFilter(this);

@@ -24,6 +24,8 @@ class ViewBridge : public QObject {
     // cross-fade to `source` and animates from `from` to `to` over `duration` ms.
     Q_PROPERTY(int slide READ slide NOTIFY slideChanged)
     Q_PROPERTY(bool hasPicture READ hasPicture NOTIFY slideChanged)
+    // The slide is a video: the view plays it muted on its video layer.
+    Q_PROPERTY(bool video READ video NOTIFY slideChanged)
     Q_PROPERTY(QUrl source READ source NOTIFY slideChanged)
     Q_PROPERTY(QVariantMap from READ from NOTIFY slideChanged)
     Q_PROPERTY(QVariantMap to READ to NOTIFY slideChanged)
@@ -57,6 +59,7 @@ public:
 
     int slide() const;
     bool hasPicture() const;
+    bool video() const;
     QUrl source() const;
     QVariantMap from() const;
     QVariantMap to() const;
@@ -107,9 +110,12 @@ Q_SIGNALS:
     void songProgressChanged();
     // The view could not load the picture; the slideshow moves on.
     void pictureFailed();
+    // The view cannot play videos (Qt Multimedia is missing); the slideshow stops fetching them.
+    void videoUnavailable();
 
 public Q_SLOTS:
     void reportPictureFailed();
+    void reportVideoUnavailable();
 
 private:
     void armClockTimer();
@@ -122,6 +128,8 @@ private:
     bool m_running = false;
     int m_slide = 0;
     bool m_hasPicture = false;
+    bool m_video = false;
+    bool m_videoUnavailable = false;
     QUrl m_source;
     ItemTransform m_from;
     ItemTransform m_to;

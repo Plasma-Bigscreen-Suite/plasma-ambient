@@ -13,4 +13,5 @@ qt_add_qml_module(ambient_views
         Fallback.qml
         InfoBlock.qml
         Layer.qml
+        VideoLayer.qml
 )

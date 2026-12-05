@@ -4,6 +4,9 @@
 #include "viewmodel.h"
 
 #include <QLocale>
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(lcBridge, "ambient.view.bridge")
 
 namespace ambient {
 
@@ -40,6 +43,11 @@ int ViewBridge::slide() const
 bool ViewBridge::hasPicture() const
 {
     return m_hasPicture;
+}
+
+bool ViewBridge::video() const
+{
+    return m_video;
 }
 
 QUrl ViewBridge::source() const
@@ -257,6 +265,7 @@ void ViewBridge::showPicture(const QString &file, const MediaItem &item)
     m_from = itemTransform(path.from, item.size, m_viewSize);
     m_to = itemTransform(path.to, item.size, m_viewSize);
     m_hasPicture = true;
+    m_video = item.kind == QLatin1String("video");
     ++m_slide;
     Q_EMIT slideChanged();
 }
@@ -266,6 +275,7 @@ void ViewBridge::showFallback()
     m_item = { };
     m_source.clear();
     m_hasPicture = false;
+    m_video = false;
     ++m_slide;
     Q_EMIT slideChanged();
 }
@@ -286,6 +296,15 @@ void ViewBridge::refreshClock()
 void ViewBridge::reportPictureFailed()
 {
     Q_EMIT pictureFailed();
+}
+
+void ViewBridge::reportVideoUnavailable()
+{
+    if (m_videoUnavailable)
+        return;
+    m_videoUnavailable = true;
+    qCWarning(lcBridge) << "Qt Multimedia is not available; videos are skipped";
+    Q_EMIT videoUnavailable();
 }
 
 void ViewBridge::armClockTimer()

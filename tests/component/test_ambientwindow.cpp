@@ -222,6 +222,28 @@ private Q_SLOTS:
         QTRY_COMPARE(failed.size(), 1);
     }
 
+    void videoItemGetsALocalFile()
+    {
+        Fixture f;
+        QSignalSpy unavailable(&f.bridge, &ViewBridge::videoUnavailable);
+        f.start();
+        QTRY_VERIFY(f.window.exposed());
+        auto *view = qobject_cast<QQuickView *>(f.window.window());
+        QObject *layer = view->rootObject()->findChild<QObject *>(u"videoLayer"_s);
+        QVERIFY(layer);
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"clip.mp4"_s);
+        MediaItem clip = picture(QSize(64, 36));
+        clip.kind = u"video"_s;
+        f.bridge.showPicture(file, clip);
+        QCOMPARE(layer->property("source").toUrl(), QUrl::fromLocalFile(file));
+        // A picture again: the video fades out and lets the file go.
+        f.bridge.showPicture(writeImage(dir), picture(QSize(64, 36)));
+        QTRY_COMPARE(layer->property("source").toUrl(), QUrl());
+        QCOMPARE(unavailable.size(), 0);
+        QVERIFY(!f.bridge.video());
+    }
+
     void bridgeExposesClockAndDrift()
     {
         fake::FakeClock clock;

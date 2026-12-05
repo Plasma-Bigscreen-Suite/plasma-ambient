@@ -10,7 +10,7 @@ echo "c4b8558bd2df11bfb3d35f736a2554cc62def7f40815520b3ee404bce4435412  $here/ne
 install -D -m 644 "$here/neon-archive-keyring.asc" /etc/apt/keyrings/neon-archive-keyring.asc
 printf 'Types: deb\nURIs: http://archive.neon.kde.org/user\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/neon-archive-keyring.asc\n' \
     > /etc/apt/sources.list.d/neon.sources
-packages="build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev qt6-wayland-dev libwayland-dev dbus-daemon dbus-bin python3-venv"
+packages="build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-multimedia libwayland-dev dbus-daemon dbus-bin python3-venv"
 for profile in "$@"; do
     case "$profile" in
         test) packages="$packages qt6-wayland libgl1-mesa-dri openssl ca-certificates" ;;

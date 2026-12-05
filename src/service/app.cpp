@@ -125,6 +125,8 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         [this](bool exposed) { m_slideshow->setExposed(exposed); });
     connect(
         m_bridge.get(), &ViewBridge::pictureFailed, this, [this] { m_slideshow->pictureFailed(); });
+    connect(m_bridge.get(), &ViewBridge::videoUnavailable, this,
+        [this] { m_slideshow->setVideoSupported(false); });
     connect(&m_activation->players(), &MprisWatcher::changed, this,
         [this] { m_bridge->setTracks(m_activation->players().tracks()); });
 }

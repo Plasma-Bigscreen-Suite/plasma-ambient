@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 
 class QQuickView;
 class QWindow;
@@ -29,6 +30,10 @@ public:
     // else what failed.
     static QString checkView();
 
+    // Replaces the QML import paths of the next view (Ambient's own module stays reachable). Tests
+    // use it to load the view where Qt Multimedia cannot be found.
+    void setImportPaths(const QStringList &paths) { m_importPaths = paths; }
+
     // Installed on the view: ends the session on input and follows exposure and size.
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -46,6 +51,7 @@ private:
     Controller &m_controller;
     ViewBridge &m_bridge;
     QQuickView *m_view = nullptr;
+    QStringList m_importPaths;
     bool m_exposed = false;
 };
 

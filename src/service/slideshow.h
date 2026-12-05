@@ -34,6 +34,7 @@ public:
     void setActive(bool active);
     void setExposed(bool exposed);
     void setVideoSupported(bool supported);
+    bool videoSupported() const { return m_videoSupported; }
 
     // Shows the next item now; the interval timer calls it too.
     void next();
