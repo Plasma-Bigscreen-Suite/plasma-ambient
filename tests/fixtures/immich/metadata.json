@@ -1,0 +1,63 @@
+{
+ "albums": {
+  "total": 0,
+  "count": 0,
+  "items": [],
+  "facets": []
+ },
+ "assets": {
+  "total": 2,
+  "count": 2,
+  "items": [
+   {
+    "id": "f6666666-6666-4666-8666-666666666666",
+    "type": "IMAGE",
+    "originalFileName": "IMG.jpg",
+    "originalMimeType": "image/jpeg",
+    "localDateTime": "2023-06-14T18:03:11.000Z",
+    "fileCreatedAt": "2023-06-14T18:03:11.000Z",
+    "isFavorite": false,
+    "isArchived": false,
+    "isTrashed": false,
+    "visibility": "timeline",
+    "width": 4032,
+    "height": 3024,
+    "exifInfo": {
+     "city": "Lyon",
+     "state": null,
+     "country": "France",
+     "description": "",
+     "exifImageWidth": 4032,
+     "exifImageHeight": 3024
+    },
+    "people": []
+   },
+   {
+    "id": "07777777-7777-4777-8777-777777777777",
+    "type": "VIDEO",
+    "originalFileName": "IMG.jpg",
+    "originalMimeType": "image/jpeg",
+    "localDateTime": "2023-06-15T10:00:00.000Z",
+    "fileCreatedAt": "2023-06-15T10:00:00.000Z",
+    "isFavorite": false,
+    "isArchived": false,
+    "isTrashed": false,
+    "visibility": "timeline",
+    "width": 4032,
+    "height": 3024,
+    "exifInfo": {
+     "city": "Lyon",
+     "state": null,
+     "country": "France",
+     "description": "Picnic by the river",
+     "exifImageWidth": 4032,
+     "exifImageHeight": 3024
+    },
+    "people": []
+   }
+  ],
+  "facets": [],
+  "nextPage": null,
+  "nextCursor": null
+ }
+}

@@ -4,6 +4,7 @@ add_library(ambient_core STATIC
     cliargs.cpp
     commands.cpp
     drift.cpp
+    immich.cpp
     licence.cpp
     media.cpp
     motion.cpp
