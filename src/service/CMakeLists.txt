@@ -16,7 +16,9 @@ add_library(ambient_service STATIC
     peerwatcher.cpp
     ports.cpp
     scenicclient.cpp
+    settingscontroller.cpp
     settingsstore.cpp
+    settingswindow.cpp
     slideshow.cpp
     viewbridge.cpp
     waylandidlenotifier.cpp

@@ -12,6 +12,7 @@
 #include "mpriswatcher.h"
 #include "scenicclient.h"
 #include "settingsstore.h"
+#include "settingswindow.h"
 #include "slideshow.h"
 #include "viewbridge.h"
 #include "waylandidlenotifier.h"
@@ -105,7 +106,9 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_slideshow(std::make_unique<Slideshow>(
           *m_cache, *m_scenic, *m_immich, *m_bridge, *m_controller, *m_clock, systemRandom)),
       m_idle(std::make_unique<WaylandIdleNotifier>()),
-      m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus))
+      m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus)),
+      m_settingsWindow(std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich,
+          [this](const Secrets &secrets) { applySecrets(secrets); }))
 {
     m_cache->load();
     const auto applySettings = [this] {
@@ -127,6 +130,15 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         m_bridge.get(), &ViewBridge::pictureFailed, this, [this] { m_slideshow->pictureFailed(); });
     connect(m_bridge.get(), &ViewBridge::videoUnavailable, this,
         [this] { m_slideshow->setVideoSupported(false); });
+    // Asking for the settings is the user at the television: a session ends.
+    connect(m_endpoint.get(), &DBusEndpoint::openSettingsRequested, this, [this] {
+        if (m_settingsWindow->open())
+            m_controller->endByInput();
+    });
+    connect(m_activation.get(), &Activation::lockedChanged, this, [this](bool locked) {
+        if (locked)
+            m_settingsWindow->close();
+    });
     connect(&m_activation->players(), &MprisWatcher::changed, this,
         [this] { m_bridge->setTracks(m_activation->players().tracks()); });
 }
@@ -179,7 +191,9 @@ int run(int argc, char **argv)
     if (seconds > 0)
         return runIdleProbe(seconds, out);
     if (first == QLatin1String("--self-check")) {
-        const QString problem = AmbientWindow::checkView();
+        QString problem = AmbientWindow::checkView();
+        if (problem.isEmpty())
+            problem = SettingsWindow::checkView();
         out << "plasma-ambient-service " << AMBIENT_VERSION << ", Qt " << qVersion() << ", view "
             << (problem.isEmpty() ? QStringLiteral("loads") : problem) << '\n';
         return problem.isEmpty() ? kExitOk : kExitFailure;

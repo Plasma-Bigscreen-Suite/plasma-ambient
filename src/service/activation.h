@@ -32,6 +32,9 @@ public:
     // Reads the players' state into the policy again; the recheck timer calls it.
     void refreshPlayers();
 
+Q_SIGNALS:
+    void lockedChanged(bool locked);
+
 private:
     void applySettings();
     void scheduleRecheck();

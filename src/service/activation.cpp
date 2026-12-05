@@ -28,6 +28,7 @@ Activation::Activation(Controller &controller, IdleSource &idle, const Clock &cl
     });
     connect(m_lock.get(), &LockWatcher::lockedChanged, this, [this](bool locked) {
         m_controller.updateInputs([locked](PolicyInputs &inputs) { inputs.locked = locked; });
+        Q_EMIT lockedChanged(locked);
     });
     connect(m_inhibitions.get(), &InhibitionWatcher::inhibitedChanged, this, [this](bool on) {
         m_controller.updateInputs([on](PolicyInputs &inputs) { inputs.inhibited = on; });

@@ -2,8 +2,10 @@
 #include "controller.h"
 #include "dbusendpoint.h"
 #include "fakeimmich.h"
+#include "fakescreensaver.h"
 #include "immichclient.h"
 #include "settingsstore.h"
+#include "settingswindow.h"
 #include "slideshow.h"
 #include "viewbridge.h"
 
@@ -169,6 +171,27 @@ private Q_SLOTS:
         app.bridge().reportVideoUnavailable();
         app.bridge().reportVideoUnavailable(); // said once
         QVERIFY(!app.slideshow().videoSupported());
+    }
+
+    void openSettingsShowsTheWindowAndTheLockClosesIt()
+    {
+        QTemporaryDir temp;
+        fake::FakeScreenSaver saver;
+        QVERIFY(saver.publish());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        QVERIFY(execute(u"{\"id\":\"s1\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+        QCOMPARE(app.controller().state(), u"active"_s);
+        app.endpoint().openSettingsRequested();
+        QVERIFY(app.settingsWindow().window());
+        // Asking for the settings ends the session.
+        QTRY_COMPARE(app.controller().state(), u"idle"_s);
+        saver.setActive(true);
+        QTRY_VERIFY(!app.settingsWindow().window());
+        app.endpoint().openSettingsRequested();
+        QVERIFY(!app.settingsWindow().window());
+        saver.setActive(false);
+        QTRY_VERIFY(!app.controller().inputs().locked);
     }
 
     void openSettingsIsOnTheLocalInterfaceOnly()
