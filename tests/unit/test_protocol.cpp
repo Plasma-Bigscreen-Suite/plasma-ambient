@@ -65,6 +65,37 @@ private Q_SLOTS:
         QVERIFY2(parsed.message.contains(message), qPrintable(parsed.message));
     }
 
+    void refusesControlCharactersInAnyText_data()
+    {
+        QTest::addColumn<QByteArray>("text");
+        QTest::addColumn<QString>("id");
+        QTest::newRow("id") << QByteArray(R"({"id":"a\nb","command":"stop"})") << QString();
+        QTest::newRow("command") << QByteArray(R"({"id":"x","command":"st\u0007op"})") << u"x"_s;
+        QTest::newRow("argument") << QByteArray(R"({"id":"x","command":"start","reason":"a\tb"})")
+                                  << u"x"_s;
+        QTest::newRow("nested list")
+            << QByteArray(R"({"id":"x","command":"c","l":[1,"\u0000"]})") << u"x"_s;
+        QTest::newRow("nested key")
+            << QByteArray(R"({"id":"x","command":"c","o":{"\r":1}})") << u"x"_s;
+        QTest::newRow("nested value")
+            << QByteArray(R"({"id":"x","command":"c","o":{"k":["\u001f"]}})") << u"x"_s;
+    }
+
+    void refusesControlCharactersInAnyText()
+    {
+        QFETCH(QByteArray, text);
+        QFETCH(QString, id);
+        const ParsedRequest parsed = parseRequest(text);
+        QVERIFY(!parsed.ok);
+        QCOMPARE(parsed.error, Error::InvalidRequest);
+        QCOMPARE(parsed.request.id, id);
+    }
+
+    void acceptsOrdinaryNestedText()
+    {
+        QVERIFY(parseRequest(R"({"id":"x","command":"c","o":{"k":["é ü",true]},"n":null})").ok);
+    }
+
     void idOf128CharactersIsAccepted()
     {
         const QByteArray id(128, 'y');

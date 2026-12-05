@@ -57,6 +57,30 @@ private Q_SLOTS:
         QVERIFY(!configurable.contains("idle_source"_L1));
     }
 
+    void configurableIsTheContractListWithItsAdditions()
+    {
+        // contracts.md section 3: the table's keys plus motion, cache_limit_mb,
+        // paused_video_timeout, expose_photo_details and overscan.
+        QStringList expected = { u"enabled"_s, u"source"_s, u"collection"_s, u"style"_s,
+            u"interval"_s, u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"idle_timeout"_s,
+            u"albums"_s, u"people"_s, u"people_match"_s, u"favorites"_s, u"tags"_s,
+            u"taken_after"_s, u"taken_before"_s, u"media"_s, u"motion"_s, u"cache_limit_mb"_s,
+            u"paused_video_timeout"_s, u"expose_photo_details"_s, u"overscan"_s };
+        expected.sort();
+        QStringList keys = Settings().configurable().keys();
+        keys.sort();
+        QCOMPARE(keys, expected);
+        const ConfigureResult result = configure(Settings(),
+            { { u"motion"_s, u"none"_s }, { u"cache_limit_mb"_s, 64 },
+                { u"paused_video_timeout"_s, 0 }, { u"expose_photo_details"_s, true },
+                { u"overscan"_s, 10 } },
+            collections);
+        QVERIFY2(result.ok, qPrintable(result.message));
+        QCOMPARE(result.settings.motion(), u"none"_s);
+        QVERIFY(!configure(Settings(), { { u"overscan"_s, 11 } }, collections).ok);
+        QVERIFY(!configure(Settings(), { { u"cache_limit_mb"_s, 63 } }, collections).ok);
+    }
+
     void findSettingKeyKnowsEveryKey()
     {
         QVERIFY(findSettingKey(u"interval"_s));

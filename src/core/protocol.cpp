@@ -1,5 +1,6 @@
 #include "protocol.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
 
@@ -22,6 +23,40 @@ QString errorCode(Error error)
     return QString::fromLatin1(names[static_cast<int>(error)]);
 }
 
+namespace {
+
+bool hasControl(const QString &text)
+{
+    for (const QChar c : text) {
+        if (c.category() == QChar::Other_Control)
+            return true;
+    }
+    return false;
+}
+
+// Whether any text in the value, at any depth, holds a control character.
+bool carriesControl(const QJsonValue &value)
+{
+    if (value.isString())
+        return hasControl(value.toString());
+    if (value.isArray()) {
+        for (const QJsonValue &item : value.toArray()) {
+            if (carriesControl(item))
+                return true;
+        }
+    }
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            if (hasControl(it.key()) || carriesControl(it.value()))
+                return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 ParsedRequest parseRequest(const QByteArray &text)
 {
     ParsedRequest parsed;
@@ -37,7 +72,8 @@ ParsedRequest parseRequest(const QByteArray &text)
     }
     QJsonObject object = document.object();
     const QJsonValue id = object.take(QLatin1String("id"));
-    if (!id.isString() || id.toString().isEmpty() || id.toString().size() > 128) {
+    if (!id.isString() || id.toString().isEmpty() || id.toString().size() > 128
+        || hasControl(id.toString())) {
         parsed.message = QStringLiteral("id must be a string of 1 to 128 characters");
         return parsed;
     }
@@ -48,6 +84,10 @@ ParsedRequest parseRequest(const QByteArray &text)
         return parsed;
     }
     parsed.request.command = command.toString();
+    if (carriesControl(command) || carriesControl(object)) {
+        parsed.message = QStringLiteral("text may not contain control characters");
+        return parsed;
+    }
     parsed.request.arguments = object;
     parsed.ok = true;
     return parsed;
