@@ -1,0 +1,50 @@
+// The texts the view shows and the get_state document: pure functions, so the QML decides nothing.
+#pragma once
+
+#include "media.h"
+#include "scenic.h"
+#include "settings.h"
+
+#include <QDateTime>
+#include <QJsonObject>
+#include <QLocale>
+#include <QStringList>
+
+#include <optional>
+
+namespace ambient {
+
+struct ClockText {
+    QString time;
+    QString date;
+};
+
+// The time in the locale's short format and the date as weekday, day and month.
+ClockText clockAndDateText(const QDateTime &now, const QLocale &locale);
+
+// "Title — Artist, Artist"; either part may be missing; empty when both are.
+QString songLine(const QString &title, const QStringList &artists);
+
+// How far through the track, 0..1; 0 when the length is unknown.
+double progressFraction(qint64 positionUs, qint64 lengthUs);
+
+struct StateInputs {
+    QString version;
+    bool ready = false;
+    QString state; // "idle" or "active"
+    QStringList capabilities;
+    Settings settings;
+    QList<Collection> collections;
+    bool immichConfigured = false;
+    bool immichConnected = false;
+    std::optional<MediaItem> current;
+};
+
+// The full get_state result of contracts section 3. Names, URLs and keys never appear in it.
+QJsonObject stateJson(const StateInputs &inputs);
+
+// The "current" member: null without an item. An Immich photo's title and region are null unless
+// the owner chose to expose photo details.
+QJsonValue currentJson(const std::optional<MediaItem> &item, bool exposePhotoDetails);
+
+} // namespace ambient

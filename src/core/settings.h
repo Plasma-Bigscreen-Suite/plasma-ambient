@@ -38,38 +38,38 @@ class Settings {
 public:
     Settings();
 
-    bool enabled() const { return flag("enabled"); }
-    QString source() const { return text("source"); }
-    QString collection() const { return text("collection"); }
-    QString style() const { return text("style"); }
-    int interval() const { return number("interval"); }
-    bool showClock() const { return flag("show_clock"); }
-    bool showDate() const { return flag("show_date"); }
-    bool showMusic() const { return flag("show_music"); }
-    int idleTimeout() const { return number("idle_timeout"); }
-    QStringList albums() const { return list("albums"); }
-    QStringList people() const { return list("people"); }
-    QString peopleMatch() const { return text("people_match"); }
-    bool favorites() const { return flag("favorites"); }
-    QStringList tags() const { return list("tags"); }
-    QString takenAfter() const { return text("taken_after"); }
-    QString takenBefore() const { return text("taken_before"); }
-    QString media() const { return text("media"); }
-    QString motion() const { return text("motion"); }
-    int cacheLimitMb() const { return number("cache_limit_mb"); }
-    int pausedVideoTimeout() const { return number("paused_video_timeout"); }
-    bool exposePhotoDetails() const { return flag("expose_photo_details"); }
-    int overscan() const { return number("overscan"); }
-    QStringList musicPlayers() const { return list("music_players"); }
-    QStringList ignoredInhibitors() const { return list("ignored_inhibitors"); }
-    QString idleSource() const { return text("idle_source"); }
+    bool enabled() const;
+    QString source() const;
+    QString collection() const;
+    QString style() const;
+    int interval() const;
+    bool showClock() const;
+    bool showDate() const;
+    bool showMusic() const;
+    int idleTimeout() const;
+    QStringList albums() const;
+    QStringList people() const;
+    QString peopleMatch() const;
+    bool favorites() const;
+    QStringList tags() const;
+    QString takenAfter() const;
+    QString takenBefore() const;
+    QString media() const;
+    QString motion() const;
+    int cacheLimitMb() const;
+    int pausedVideoTimeout() const;
+    bool exposePhotoDetails() const;
+    int overscan() const;
+    QStringList musicPlayers() const;
+    QStringList ignoredInhibitors() const;
+    QString idleSource() const;
 
     // The keys `configure` accepts and returns.
     QJsonObject configurable() const;
     // Everything, as written to the settings file.
-    QJsonObject toJson() const { return m_values; }
+    QJsonObject toJson() const;
 
-    bool operator==(const Settings &other) const { return m_values == other.m_values; }
+    bool operator==(const Settings &other) const;
 
 private:
     friend struct ConfigureResult configure(

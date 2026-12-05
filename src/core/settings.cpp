@@ -188,6 +188,141 @@ QJsonObject Settings::configurable() const
     return result;
 }
 
+bool Settings::enabled() const
+{
+    return flag("enabled");
+}
+
+QString Settings::source() const
+{
+    return text("source");
+}
+
+QString Settings::collection() const
+{
+    return text("collection");
+}
+
+QString Settings::style() const
+{
+    return text("style");
+}
+
+int Settings::interval() const
+{
+    return number("interval");
+}
+
+bool Settings::showClock() const
+{
+    return flag("show_clock");
+}
+
+bool Settings::showDate() const
+{
+    return flag("show_date");
+}
+
+bool Settings::showMusic() const
+{
+    return flag("show_music");
+}
+
+int Settings::idleTimeout() const
+{
+    return number("idle_timeout");
+}
+
+QStringList Settings::albums() const
+{
+    return list("albums");
+}
+
+QStringList Settings::people() const
+{
+    return list("people");
+}
+
+QString Settings::peopleMatch() const
+{
+    return text("people_match");
+}
+
+bool Settings::favorites() const
+{
+    return flag("favorites");
+}
+
+QStringList Settings::tags() const
+{
+    return list("tags");
+}
+
+QString Settings::takenAfter() const
+{
+    return text("taken_after");
+}
+
+QString Settings::takenBefore() const
+{
+    return text("taken_before");
+}
+
+QString Settings::media() const
+{
+    return text("media");
+}
+
+QString Settings::motion() const
+{
+    return text("motion");
+}
+
+int Settings::cacheLimitMb() const
+{
+    return number("cache_limit_mb");
+}
+
+int Settings::pausedVideoTimeout() const
+{
+    return number("paused_video_timeout");
+}
+
+bool Settings::exposePhotoDetails() const
+{
+    return flag("expose_photo_details");
+}
+
+int Settings::overscan() const
+{
+    return number("overscan");
+}
+
+QStringList Settings::musicPlayers() const
+{
+    return list("music_players");
+}
+
+QStringList Settings::ignoredInhibitors() const
+{
+    return list("ignored_inhibitors");
+}
+
+QString Settings::idleSource() const
+{
+    return text("idle_source");
+}
+
+QJsonObject Settings::toJson() const
+{
+    return m_values;
+}
+
+bool Settings::operator==(const Settings &other) const
+{
+    return m_values == other.m_values;
+}
+
 bool Settings::flag(const char *key) const
 {
     return m_values.value(QLatin1String(key)).toBool();
