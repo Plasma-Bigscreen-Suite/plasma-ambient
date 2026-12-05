@@ -15,3 +15,5 @@ ambient_test(test_slideshow component SOURCES test_slideshow.cpp LIBS ambient_se
 ambient_test(test_immichclient component SOURCES test_immichclient.cpp LIBS ambient_service ambient_testsupport)
 ambient_test(test_videounavailable component SOURCES test_videounavailable.cpp LIBS ambient_service)
 ambient_test(test_settingscontroller component SOURCES test_settingscontroller.cpp LIBS ambient_service ambient_testsupport)
+ambient_test(test_cli component BUS SOURCES test_cli.cpp LIBS ambient_cli)
+add_dependencies(test_cli plasma-ambient)

@@ -54,6 +54,7 @@ add_compile_definitions(
 add_subdirectory(src/core)
 add_subdirectory(qml)
 add_subdirectory(src/service)
+add_subdirectory(src/cli)
 
 if(AMBIENT_TESTS)
     enable_testing()
