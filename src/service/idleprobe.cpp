@@ -33,30 +33,14 @@ void printInhibitions(QTextStream &out)
 
 } // namespace
 
-int runIdleProbe(int seconds, QTextStream &out)
+int probeIdle(int seconds, QTextStream &out, IdleSource &honour, IdleSource &inputOnly, int version)
 {
-    if (QGuiApplication::platformName() != QLatin1String("wayland")) {
-        out << "probe-idle: needs a Wayland session, platform is "
-            << QGuiApplication::platformName() << '\n';
-        return 1;
-    }
-    WaylandIdleNotifier honour;
-    WaylandIdleNotifier inputOnly;
-    QEventLoop loop;
-    QTimer bindWait;
-    bindWait.setSingleShot(true);
-    QObject::connect(&bindWait, &QTimer::timeout, &loop, &QEventLoop::quit);
-    QObject::connect(&inputOnly, &IdleSource::availableChanged, &loop, &QEventLoop::quit);
-    if (!(honour.available() && inputOnly.available())) {
-        bindWait.start(2000);
-        loop.exec();
-    }
     if (!(honour.available() && inputOnly.available())) {
         out << "probe-idle: the compositor offers no ext_idle_notifier_v1\n";
         return 1;
     }
-    out << "ext_idle_notifier_v1: version " << inputOnly.boundVersion() << '\n';
-    if (inputOnly.boundVersion() < 2)
+    out << "ext_idle_notifier_v1: version " << version << '\n';
+    if (version < 2)
         out << "input_only: version 1, falls back to honouring inhibitors\n";
     printInhibitions(out);
 
@@ -76,11 +60,26 @@ int runIdleProbe(int seconds, QTextStream &out)
     out << "watching: timeout " << seconds << "s, exiting at +" << 3 * seconds << "s\n";
     out.flush();
 
+    QEventLoop loop;
     QTimer::singleShot(std::chrono::seconds(3 * seconds), &loop, &QEventLoop::quit);
     loop.exec();
     printInhibitions(out);
     out << "probe-idle: done\n";
     return 0;
+}
+
+int runIdleProbe(int seconds, QTextStream &out)
+{
+    if (QGuiApplication::platformName() != QLatin1String("wayland")) {
+        out << "probe-idle: needs a Wayland session, platform is "
+            << QGuiApplication::platformName() << '\n';
+        return 1;
+    }
+    // The compositor's globals are known once the application exists, so the notifiers bind
+    // in their constructors.
+    WaylandIdleNotifier honour;
+    WaylandIdleNotifier inputOnly;
+    return probeIdle(seconds, out, honour, inputOnly, inputOnly.boundVersion());
 }
 
 } // namespace ambient

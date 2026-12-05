@@ -19,7 +19,7 @@ public:
 
     bool available() const override;
     void watch(std::chrono::milliseconds timeout, IdleMode mode) override;
-    bool idle() const override { return m_idle; }
+    bool idle() const override;
 
     // The protocol version the compositor gave us (0 when not bound).
     int boundVersion() const;

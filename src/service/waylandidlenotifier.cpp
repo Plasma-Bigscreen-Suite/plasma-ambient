@@ -13,7 +13,8 @@ namespace ambient {
 class IdleNotifierGlobal : public QWaylandClientExtensionTemplate<IdleNotifierGlobal>,
                            public QtWayland::ext_idle_notifier_v1 {
 public:
-    IdleNotifierGlobal() : QWaylandClientExtensionTemplate(2) { initialize(); }
+    IdleNotifierGlobal() : QWaylandClientExtensionTemplate(2) { }
+    using QWaylandClientExtension::initialize;
     ~IdleNotifierGlobal() override
     {
         if (isActive())
@@ -57,6 +58,9 @@ WaylandIdleNotifier::WaylandIdleNotifier(QObject *parent)
         rewatch();
         Q_EMIT availableChanged(available());
     });
+    // Binds now when the compositor has announced the global, through the handler above; and
+    // again whenever the global comes back.
+    m_global->initialize();
 }
 
 WaylandIdleNotifier::~WaylandIdleNotifier() = default;
@@ -64,6 +68,11 @@ WaylandIdleNotifier::~WaylandIdleNotifier() = default;
 bool WaylandIdleNotifier::available() const
 {
     return m_global->isActive() && seat();
+}
+
+bool WaylandIdleNotifier::idle() const
+{
+    return m_idle;
 }
 
 int WaylandIdleNotifier::boundVersion() const
