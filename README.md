@@ -1,9 +1,12 @@
 # plasma-ambient
 
 A screensaver and photo frame for KDE Plasma Bigscreen televisions. When nobody has touched the
-remote for a while, and no video is playing, it shows large pictures with slow motion: scenic
-photographs from Wikimedia Commons and NASA, or your own photos from an Immich server. A clock,
-the date and the song that is playing sit in a corner. Any key brings the television back.
+remote for a while, and no video is playing, it shows large pictures that never stand still
+(panoramas travel end to end, other pictures drift and zoom slowly): scenic photographs from
+Wikimedia Commons and NASA, or your own photos from an Immich server. A clock, the date and the
+song that is playing move from corner to corner and change colour, so nothing burns into the
+screen ([burn-in protection](docs/settings.md#burn-in-protection)). Any key brings the television
+back.
 
 Part of the [Plasma Bigscreen Suite](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite).
 It implements section 3 of that repository's `docs/contracts.md` (`org.bigscreen.Ambient` on the
