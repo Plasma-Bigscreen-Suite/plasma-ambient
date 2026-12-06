@@ -134,6 +134,39 @@ jobs:
           id: contract
           command: sh ci/run-level.sh contract
 
+  # The unit and component tests built against and run on Qt 6.8.3 from the Qt SDK, the Qt the
+  # release is built with, so code that compiles or behaves differently there (such as a
+  # QString::arg overload one version picks and the other does not) fails CI too.
+  qt-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    outputs:
+      test-levels: unit,component
+    env:
+      QT_SDK: /opt/qt/6.8.3/gcc_64
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KDE neon packages and the Qt SDK
+        run: sh ci/setup.sh test sdk
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: unit
+          id: unit-qt-release
+          command: sh ci/run-level.sh unit
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: component
+          id: component-qt-release
+          command: sh ci/run-level.sh component
+
   # The release files of the current commit, built and installed the way a television installs
   # them: prebuilt (Qt 6.8.3 programs on the neon Qt) and from the source tarball. Version 0.0.0,
   # because get.sh accepts release tags only.
@@ -162,7 +195,7 @@ jobs:
           sh ci/verify-package.sh 0.0.0
 
   report:
-    needs: [lint, unit, component, integration, contract, package]
+    needs: [lint, unit, component, integration, contract, qt-release, package]
     if: always()
     permissions:
       contents: read
