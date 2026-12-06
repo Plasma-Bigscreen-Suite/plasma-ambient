@@ -1,0 +1,331 @@
+#include "slideshow.h"
+
+#include "controller.h"
+#include "immich.h"
+#include "immichclient.h"
+#include "mediacache.h"
+#include "scenicclient.h"
+#include "viewbridge.h"
+
+#include <QJsonArray>
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(lcSlides, "ambient.slideshow")
+
+namespace ambient {
+
+namespace {
+
+const auto kCollection = QStringLiteral("collection");
+const auto kFilter = QStringLiteral("filter");
+const auto kImmichPrefix = QStringLiteral("immich-");
+constexpr int kImmichBatch = 20;
+
+qint64 backoffMs(int failures)
+{
+    switch (failures) {
+    case 1:
+        return 30000;
+    case 2:
+        return 120000;
+    default:
+        return 600000;
+    }
+}
+
+bool isScenicKey(const QString &key)
+{
+    return key.startsWith(QLatin1String("commons-")) || key.startsWith(QLatin1String("nasa-"));
+}
+
+} // namespace
+
+Slideshow::Slideshow(MediaCache &cache, ScenicClient &scenic, ImmichClient &immich,
+    ViewBridge &bridge, Controller &controller, const Clock &clock, Random random, QObject *parent)
+    : QObject(parent), m_cache(cache), m_scenic(scenic), m_immich(immich), m_bridge(bridge),
+      m_controller(controller), m_clock(clock), m_playlist(std::move(random))
+{
+    connect(&m_timer, &QTimer::timeout, this, &Slideshow::next);
+    m_timer.setInterval(m_settings.interval() * 1000);
+}
+
+void Slideshow::setSettings(const Settings &settings)
+{
+    const QByteArray identity = immichIdentity();
+    const bool sourceChanged = settings.source() != m_settings.source()
+        || (!immich() && settings.collection() != m_settings.collection());
+    const bool first = !m_settingsKnown;
+    m_settings = settings;
+    m_settingsKnown = true;
+    m_timer.setInterval(settings.interval() * 1000);
+    const bool identityChanged = immichIdentity() != identity;
+    if (first || identityChanged)
+        purgeOtherImmichItems();
+    if (sourceChanged || (immich() && identityChanged))
+        restart();
+    updateTimer();
+}
+
+void Slideshow::setImmichServer(const QUrl &server)
+{
+    if (m_serverKnown && server == m_immichServer)
+        return;
+    m_serverKnown = true;
+    m_immichServer = server;
+    purgeOtherImmichItems();
+    if (immich())
+        restart();
+}
+
+bool Slideshow::immich() const
+{
+    return m_settings.source() == QLatin1String("immich");
+}
+
+QByteArray Slideshow::immichIdentity() const
+{
+    return filterHash(m_immichServer, filtersFrom(m_settings));
+}
+
+// Another source: what is being fetched is dropped and the new source shows.
+void Slideshow::restart()
+{
+    ++m_generation;
+    m_candidates.clear();
+    m_fetching = false;
+    m_downloading = false;
+    m_failures = 0;
+    m_retryAt = 0;
+    rebuildPlaylist();
+    if (m_active)
+        next();
+}
+
+// Only once both the settings and the server are known: until then nothing can be judged.
+void Slideshow::purgeOtherImmichItems()
+{
+    if (!m_settingsKnown || !m_serverKnown)
+        return;
+    if (m_immichServer.isEmpty()) {
+        m_cache.purgePrefix(kImmichPrefix);
+    } else {
+        const QString identity = QString::fromLatin1(immichIdentity());
+        for (const QString &key : m_cache.keys(kImmichPrefix)) {
+            if (m_cache.details(key).value(kFilter).toString() != identity && key != m_current)
+                m_cache.remove(key);
+        }
+    }
+    m_cache.save();
+}
+
+void Slideshow::setActive(bool active)
+{
+    if (active == m_active)
+        return;
+    m_active = active;
+    if (active) {
+        rebuildPlaylist();
+        next();
+    } else {
+        m_current.clear();
+        m_showingFallback = false;
+        m_cache.save();
+    }
+    updateTimer();
+}
+
+void Slideshow::setExposed(bool exposed)
+{
+    m_exposed = exposed;
+    updateTimer();
+}
+
+void Slideshow::setVideoSupported(bool supported)
+{
+    m_videoSupported = supported;
+}
+
+void Slideshow::updateTimer()
+{
+    if (m_active && m_exposed)
+        m_timer.start();
+    else
+        m_timer.stop();
+}
+
+void Slideshow::rebuildPlaylist()
+{
+    QStringList keys;
+    const QString collection = m_settings.collection();
+    const QString identity = QString::fromLatin1(immichIdentity());
+    for (const QString &key : m_cache.keys()) {
+        const QJsonObject details = m_cache.details(key);
+        if (immich()) {
+            if (key.startsWith(kImmichPrefix) && details.value(kFilter) == identity)
+                keys.append(key);
+        } else if (isScenicKey(key)
+            && (collection == QLatin1String("all") || details.value(kCollection) == collection)) {
+            keys.append(key);
+        }
+    }
+    m_playlist.setItems(keys);
+}
+
+void Slideshow::next()
+{
+    if (!m_active)
+        return;
+    const QString key = m_playlist.next();
+    if (key.isEmpty()) {
+        m_current.clear();
+        if (!m_showingFallback) {
+            m_showingFallback = true;
+            m_bridge.showFallback();
+            m_controller.setCurrent(std::nullopt);
+        }
+    } else {
+        show(key);
+    }
+    updateTimer(); // also restarts the interval after a manual `next`
+    refill();
+}
+
+void Slideshow::show(const QString &key)
+{
+    const MediaItem item = MediaItem::fromDetails(key, m_cache.details(key));
+    m_current = key;
+    m_showingFallback = false;
+    m_cache.touch(key);
+    m_bridge.showPicture(m_cache.filePath(key), item);
+    m_controller.setCurrent(item);
+}
+
+void Slideshow::pictureFailed()
+{
+    if (m_current.isEmpty())
+        return;
+    qCInfo(lcSlides) << "the view could not show an item; it leaves the cache";
+    m_cache.remove(m_current);
+    rebuildPlaylist();
+    m_current.clear();
+    next();
+}
+
+void Slideshow::refill()
+{
+    if (!m_active || busy() || m_clock.monotonicMs() < m_retryAt)
+        return;
+    if (!m_candidates.isEmpty()) {
+        download();
+        return;
+    }
+    if (immich() && m_immichServer.isEmpty())
+        return; // nothing to ask: the cache, then the gradient
+    m_fetching = true;
+    const int generation = m_generation;
+    if (immich()) {
+        m_immich.search(filtersFrom(m_settings), kImmichBatch,
+            [this, generation](ImmichResult result, const QList<MediaItem> &items) {
+                if (generation == m_generation)
+                    fetched(result == ImmichResult::Ok, items);
+            });
+        return;
+    }
+    m_scenic.fetch(m_settings.collection(), m_clock.now().date().month(),
+        [this, generation](bool ok, const QList<MediaItem> &items) {
+            if (generation == m_generation)
+                fetched(ok, items);
+        });
+}
+
+void Slideshow::fetched(bool ok, const QList<MediaItem> &items)
+{
+    m_fetching = false;
+    if (!ok) {
+        failed();
+        return;
+    }
+    succeeded();
+    for (const MediaItem &item : items) {
+        const bool video = item.kind == QLatin1String("video");
+        if (!m_cache.contains(item.key) && (m_videoSupported || !video))
+            m_candidates.append(item);
+    }
+    if (!m_candidates.isEmpty())
+        download();
+}
+
+void Slideshow::download()
+{
+    const MediaItem item = m_candidates.takeFirst();
+    if (!m_cache.prepare()) {
+        qCWarning(lcSlides) << "the cache directory cannot be created";
+        failed();
+        return;
+    }
+    m_downloading = true;
+    const int generation = m_generation;
+    const QString file = m_cache.filePath(item.key);
+    if (item.key.startsWith(kImmichPrefix)) {
+        // Faces first, so the motion can keep them in frame; a picture without them still shows.
+        const QString identity = QString::fromLatin1(immichIdentity());
+        m_immich.faces(
+            item.sourceId, [this, item, file, generation, identity](const QList<QRectF> &faces) {
+                if (generation != m_generation)
+                    return;
+                MediaItem withFaces = item;
+                withFaces.faces = faces;
+                m_immich.download(
+                    withFaces, file, [this, withFaces, generation, identity](bool ok) {
+                        if (generation != m_generation)
+                            return;
+                        m_downloading = false;
+                        if (ok)
+                            store(withFaces, identity);
+                        else
+                            failed();
+                    });
+            });
+        return;
+    }
+    const QString collection = m_settings.collection();
+    m_scenic.download(item, file, [this, item, generation, collection](bool ok) {
+        if (generation != m_generation)
+            return;
+        m_downloading = false;
+        if (ok)
+            store(item, collection);
+        else
+            failed();
+    });
+}
+
+// `group` is the scenic collection, or the Immich identity the item was found under.
+void Slideshow::store(const MediaItem &item, const QString &group)
+{
+    succeeded();
+    QJsonObject details = item.details();
+    details.insert(item.key.startsWith(kImmichPrefix) ? kFilter : kCollection, group);
+    m_cache.add(item.key, details);
+    m_cache.evict(qint64(m_settings.cacheLimitMb()) << 20, { m_current });
+    m_cache.save();
+    rebuildPlaylist();
+    if (m_active && m_showingFallback)
+        next();
+}
+
+void Slideshow::failed()
+{
+    ++m_failures;
+    m_retryAt = m_clock.monotonicMs() + backoffMs(m_failures);
+    qCInfo(lcSlides) << "nothing new this round; trying again in" << backoffMs(m_failures) / 1000
+                     << "s";
+}
+
+void Slideshow::succeeded()
+{
+    m_failures = 0;
+    m_retryAt = 0;
+}
+
+} // namespace ambient

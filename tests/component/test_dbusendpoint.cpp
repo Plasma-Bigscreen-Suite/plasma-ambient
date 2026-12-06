@@ -1,0 +1,234 @@
+#include "ambientwindow.h"
+#include "app.h"
+#include "controller.h"
+#include "dbusendpoint.h"
+#include "fakeimmich.h"
+#include "fakescreensaver.h"
+#include "immichclient.h"
+#include "settingsstore.h"
+#include "settingswindow.h"
+#include "slideshow.h"
+#include "viewbridge.h"
+
+#include <QDBusConnectionInterface>
+#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusVariant>
+#include <QJsonDocument>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace ambient;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+const QString service = u"org.bigscreen.Ambient"_s;
+const QString path = u"/org/bigscreen/Ambient"_s;
+
+// A second connection to the private bus, so calls really travel over the bus.
+QDBusConnection client()
+{
+    return QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"client"_s);
+}
+
+QVariant busProperty(const QString &name)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        service, path, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+    call << service << name;
+    const QDBusMessage reply = client().call(call, QDBus::BlockWithGui);
+    return reply.arguments().value(0).value<QDBusVariant>().variant();
+}
+
+QJsonObject execute(const QString &request)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, service, u"Execute"_s);
+    call << request;
+    const QDBusMessage reply = client().call(call, QDBus::BlockWithGui);
+    return QJsonDocument::fromJson(reply.arguments().value(0).toString().toUtf8()).object();
+}
+
+} // namespace
+
+class PropertiesWatcher : public QObject {
+    Q_OBJECT
+public:
+    QList<QVariantMap> changes;
+    int stateSignals = 0;
+public Q_SLOTS:
+    void onProperties(const QString &, const QVariantMap &changed, const QStringList &)
+    {
+        changes.append(changed);
+    }
+    void onState() { ++stateSignals; }
+};
+
+class TestDBusEndpoint : public QObject {
+    Q_OBJECT
+private Q_SLOTS:
+    void ownsNameAndSecondInstanceExits()
+    {
+        QTemporaryDir temp;
+        App first(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(first.start(), kExitOk);
+        QVERIFY(client().interface()->isServiceRegistered(service));
+        QDBusConnection other
+            = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"second"_s);
+        App second(temp.path(), temp.filePath(u"cache"_s), other);
+        QCOMPARE(second.start(), kExitAlreadyRunning);
+        QDBusConnection::disconnectFromBus(u"second"_s);
+    }
+
+    void pathAlreadyTakenFails()
+    {
+        QTemporaryDir temp;
+        QObject squatter;
+        QVERIFY(QDBusConnection::sessionBus().registerObject(path, &squatter));
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitAlreadyRunning);
+        QDBusConnection::sessionBus().unregisterObject(path);
+    }
+
+    void propertiesProtocolVersionState()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        QCOMPARE(busProperty(u"Protocol"_s).toUInt(), 1u);
+        QCOMPARE(busProperty(u"Version"_s).toString(), QStringLiteral(AMBIENT_VERSION));
+        QCOMPARE(busProperty(u"State"_s).toString(), u"idle"_s);
+    }
+
+    void propertiesChangedOnStateChange()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        PropertiesWatcher watcher;
+        QVERIFY(client().connect(service, path, u"org.freedesktop.DBus.Properties"_s,
+            u"PropertiesChanged"_s, &watcher,
+            SLOT(onProperties(QString, QVariantMap, QStringList))));
+        QVERIFY(
+            client().connect(service, path, service, u"StateChanged"_s, &watcher, SLOT(onState())));
+        QVERIFY(execute(u"{\"id\":\"a\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(watcher.changes.size(), 1, 5000);
+        QCOMPARE(watcher.changes.first(), (QVariantMap { { u"State"_s, u"active"_s } }));
+        QTRY_COMPARE_WITH_TIMEOUT(watcher.stateSignals, 1, 5000);
+        QCOMPARE(busProperty(u"State"_s).toString(), u"active"_s);
+        execute(u"{\"id\":\"b\",\"command\":\"stop\"}"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(watcher.changes.size(), 2, 5000);
+    }
+
+    void endsCleanlyWhileShowing()
+    {
+        QTemporaryDir temp;
+        {
+            App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+            QCOMPARE(app.start(), kExitOk);
+            QVERIFY(execute(u"{\"id\":\"show\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(app.window().exposed(), 5000);
+            // On the way out the window reports that it is hidden; nothing it tells is gone yet.
+        }
+        QVERIFY(!QDBusConnection::sessionBus().interface()->isServiceRegistered(service));
+    }
+
+    void executeOverTheBus()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        const QJsonObject reply = execute(u"{\"id\":\"s1\",\"command\":\"get_state\"}"_s);
+        QCOMPARE(reply.value(u"id"_s).toString(), u"s1"_s);
+        QCOMPARE(
+            reply.value(u"result"_s).toObject().value(u"component"_s).toString(), u"ambient"_s);
+        QCOMPARE(app.controller().state(), u"idle"_s);
+    }
+
+    void immichSecretsReachTheClient()
+    {
+        QTemporaryDir temp;
+        fake::FakeImmich server;
+        SettingsStore store(temp.path());
+        QVERIFY(store.saveSecrets({ server.base().toString() + u"/api/"_s, server.key }));
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QVERIFY(app.immich().configured());
+        const auto immich
+            = [&app] { return app.controller().getState().value(u"immich"_s).toObject(); };
+        QCOMPARE(immich().value(u"configured"_s), true);
+        QCOMPARE(immich().value(u"connected"_s), false);
+        bool listed = false;
+        app.immich().albums([&](ImmichResult, const QList<NamedId> &) { listed = true; });
+        QTRY_VERIFY(listed);
+        QCOMPARE(immich().value(u"connected"_s), true);
+        // The address went through the same normalisation as on entry.
+        QCOMPARE(server.server.requests.last().path(), QByteArray("/api/albums"));
+
+        QTest::ignoreMessage(QtWarningMsg,
+            QRegularExpression(u"the stored Immich address is not usable: the address must"_s));
+        app.applySecrets({ u"ftp://example.org"_s, u"k"_s });
+        QVERIFY(!app.immich().configured());
+        QCOMPARE(immich().value(u"configured"_s), false);
+        QCOMPARE(immich().value(u"connected"_s), false);
+        app.applySecrets({ });
+        QVERIFY(!app.immich().configured());
+    }
+
+    void videoUnavailableReachesTheSlideshow()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QVERIFY(app.slideshow().videoSupported());
+        QTest::ignoreMessage(QtWarningMsg, "Qt Multimedia is not available; videos are skipped");
+        app.bridge().reportVideoUnavailable();
+        app.bridge().reportVideoUnavailable(); // said once
+        QVERIFY(!app.slideshow().videoSupported());
+    }
+
+    void openSettingsShowsTheWindowAndTheLockClosesIt()
+    {
+        QTemporaryDir temp;
+        fake::FakeScreenSaver saver;
+        QVERIFY(saver.publish());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        QVERIFY(execute(u"{\"id\":\"s1\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+        QCOMPARE(app.controller().state(), u"active"_s);
+        app.endpoint().openSettingsRequested();
+        QVERIFY(app.settingsWindow().window());
+        // Asking for the settings ends the session.
+        QTRY_COMPARE(app.controller().state(), u"idle"_s);
+        saver.setActive(true);
+        QTRY_VERIFY(!app.settingsWindow().window());
+        app.endpoint().openSettingsRequested();
+        QVERIFY(!app.settingsWindow().window());
+        saver.setActive(false);
+        QTRY_VERIFY(!app.controller().inputs().locked);
+    }
+
+    void openSettingsIsOnTheLocalInterfaceOnly()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        QSignalSpy open(&app.endpoint(), &DBusEndpoint::openSettingsRequested);
+        // Qt warns three times about a call to a member the interface does not have.
+        for (int i = 0; i < 3; ++i)
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"no slot|find slot"_s));
+        const QDBusMessage wrong = client().call(
+            QDBusMessage::createMethodCall(service, path, service, u"OpenSettings"_s),
+            QDBus::BlockWithGui);
+        QCOMPARE(wrong.type(), QDBusMessage::ErrorMessage);
+        const QDBusMessage right
+            = client().call(QDBusMessage::createMethodCall(
+                                service, path, u"org.bigscreen.Ambient.Local"_s, u"OpenSettings"_s),
+                QDBus::BlockWithGui);
+        QCOMPARE(right.type(), QDBusMessage::ReplyMessage);
+        QTRY_COMPARE_WITH_TIMEOUT(open.size(), 1, 5000);
+    }
+};
+
+QTEST_MAIN(TestDBusEndpoint)
+#include "test_dbusendpoint.moc"

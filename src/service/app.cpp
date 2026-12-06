@@ -1,0 +1,232 @@
+#include "app.h"
+
+#include "activation.h"
+#include "ambientwindow.h"
+#include "controller.h"
+#include "dbusendpoint.h"
+#include "httpclient.h"
+#include "idleprobe.h"
+#include "immich.h"
+#include "immichclient.h"
+#include "mediacache.h"
+#include "mpriswatcher.h"
+#include "scenicclient.h"
+#include "settingsstore.h"
+#include "settingswindow.h"
+#include "slideshow.h"
+#include "viewbridge.h"
+#include "waylandidlenotifier.h"
+
+#ifdef AMBIENT_TEST_HOOKS
+#include "fifoidlesource.h"
+#endif
+
+#include <QFile>
+#include <QGuiApplication>
+#include <QLoggingCategory>
+#include <QSocketNotifier>
+#include <QTextStream>
+
+#include <csignal>
+#include <cstring>
+#include <sys/socket.h>
+#include <unistd.h>
+
+Q_LOGGING_CATEGORY(lcService, "ambient.service")
+
+namespace ambient {
+
+namespace {
+
+int signalPipe[2] = { -1, -1 };
+
+void onSignal(int)
+{
+    const char byte = 1;
+    // Nothing can be done about a failed write in a signal handler.
+    [[maybe_unused]] const auto written = ::write(signalPipe[0], &byte, 1);
+}
+
+// SIGTERM and SIGINT quit the event loop, so the process exits through main and its coverage
+// counters and files are written.
+void quitOnSignals(QCoreApplication &app)
+{
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, signalPipe) == 0) {
+        auto *notifier = new QSocketNotifier(signalPipe[1], QSocketNotifier::Read, &app);
+        QObject::connect(notifier, &QSocketNotifier::activated, &app, [] {
+            char byte = 0;
+            [[maybe_unused]] const auto read = ::read(signalPipe[1], &byte, 1);
+            qCInfo(lcService) << "stopping on a signal";
+            QCoreApplication::quit();
+        });
+        struct sigaction action = { };
+        action.sa_handler = onSignal;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        sigaction(SIGTERM, &action, nullptr);
+        sigaction(SIGINT, &action, nullptr);
+    }
+}
+
+// The compositor's idle notifications; in a test build, PLASMA_AMBIENT_IDLE_FIFO instead.
+std::unique_ptr<IdleSource> makeIdleSource()
+{
+#ifdef AMBIENT_TEST_HOOKS
+    const QString fifo = qEnvironmentVariable("PLASMA_AMBIENT_IDLE_FIFO");
+    if (!fifo.isEmpty())
+        return std::make_unique<FifoIdleSource>(fifo);
+#endif
+    return std::make_unique<WaylandIdleNotifier>();
+}
+
+int usage()
+{
+    QTextStream(stderr) << "usage: plasma-ambient-service [--version | --self-check | "
+                           "--probe-idle <1..3600>]\n";
+    return kExitUsage;
+}
+
+} // namespace
+
+Endpoints endpointsFromEnvironment()
+{
+    const QString path = qEnvironmentVariable("PLASMA_AMBIENT_ENDPOINTS");
+    if (path.isEmpty())
+        return { };
+    QFile file(path);
+    QString problem = QStringLiteral("cannot be read");
+    const std::optional<Endpoints> endpoints
+        = file.open(QIODevice::ReadOnly) ? parseEndpoints(file.readAll(), &problem) : std::nullopt;
+    if (!endpoints) {
+        qCWarning(lcService).noquote()
+            << "PLASMA_AMBIENT_ENDPOINTS" << problem << "; the defaults are used";
+        return { };
+    }
+    qCWarning(lcService) << "using the endpoints of PLASMA_AMBIENT_ENDPOINTS";
+    return *endpoints;
+}
+
+App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
+    QObject *parent)
+    : QObject(parent), m_store(std::make_unique<SettingsStore>(configDirectory)),
+      m_controller(std::make_unique<Controller>(*m_store, QStringLiteral(AMBIENT_VERSION))),
+      m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus)),
+      m_clock(std::make_unique<SystemClock>()),
+      m_bridge(std::make_unique<ViewBridge>(*m_clock, systemRandom)),
+      m_window(std::make_unique<AmbientWindow>(*m_controller, *m_bridge)),
+      m_http(std::make_unique<HttpClient>()),
+      m_cache(std::make_unique<MediaCache>(cacheDirectory, *m_clock)),
+      m_scenic(std::make_unique<ScenicClient>(*m_http, endpointsFromEnvironment())),
+      m_immich(std::make_unique<ImmichClient>(*m_http, systemRandom)),
+      m_slideshow(std::make_unique<Slideshow>(
+          *m_cache, *m_scenic, *m_immich, *m_bridge, *m_controller, *m_clock, systemRandom)),
+      m_idle(makeIdleSource()),
+      m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus)),
+      m_settingsWindow(std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich,
+          [this](const Secrets &secrets) { applySecrets(secrets); }))
+{
+    m_cache->load();
+    const auto applySettings = [this] {
+        m_bridge->setSettings(m_controller->settings());
+        m_slideshow->setSettings(m_controller->settings());
+    };
+    applySettings();
+    connect(m_controller.get(), &Controller::settingsChanged, this, applySettings);
+    connect(m_immich.get(), &ImmichClient::connectedChanged, this, [this](bool connected) {
+        m_controller->setImmichStatus(m_immich->configured(), connected);
+    });
+    applySecrets(m_store->loadSecrets());
+    connect(m_controller.get(), &Controller::sessionChanged, this,
+        [this](Session session) { m_slideshow->setActive(session != Session::None); });
+    connect(m_controller.get(), &Controller::nextRequested, this, [this] { m_slideshow->next(); });
+    connect(m_window.get(), &AmbientWindow::exposedChanged, this,
+        [this](bool exposed) { m_slideshow->setExposed(exposed); });
+    connect(
+        m_bridge.get(), &ViewBridge::pictureFailed, this, [this] { m_slideshow->pictureFailed(); });
+    connect(m_bridge.get(), &ViewBridge::videoUnavailable, this,
+        [this] { m_slideshow->setVideoSupported(false); });
+    // Asking for the settings is the user at the television: a session ends.
+    connect(m_endpoint.get(), &DBusEndpoint::openSettingsRequested, this, [this] {
+        if (m_settingsWindow->open())
+            m_controller->endByInput();
+    });
+    connect(m_activation.get(), &Activation::lockedChanged, this, [this](bool locked) {
+        if (locked)
+            m_settingsWindow->close();
+    });
+    connect(&m_activation->players(), &MprisWatcher::changed, this,
+        [this] { m_bridge->setTracks(m_activation->players().tracks()); });
+}
+
+App::~App()
+{
+    // The windows go first: a window that is showing reports on its way out that it is hidden,
+    // and the parts that react to that must still exist.
+    m_settingsWindow.reset();
+    m_window.reset();
+}
+
+void App::applySecrets(const Secrets &secrets)
+{
+    QString problem;
+    const QUrl server
+        = secrets.configured() ? normaliseServerUrl(secrets.immichUrl, &problem) : QUrl();
+    if (!problem.isEmpty())
+        qCWarning(lcService).noquote() << "the stored Immich address is not usable:" << problem;
+    m_immich->setServer(server, server.isEmpty() ? QString() : secrets.immichApiKey);
+    m_slideshow->setImmichServer(server);
+    m_controller->setImmichStatus(m_immich->configured(), m_immich->connected());
+}
+
+int App::start()
+{
+    if (!m_endpoint->publish()) {
+        QTextStream(stderr) << "plasma-ambient-service: " << kServiceName
+                            << " is already owned on the session bus\n";
+        return kExitAlreadyRunning;
+    }
+    qCInfo(lcService) << "running, version" << AMBIENT_VERSION;
+    return kExitOk;
+}
+
+int run(int argc, char **argv)
+{
+    QTextStream out(stdout);
+    const QString first = argc >= 2 ? QString::fromLocal8Bit(argv[1]) : QString();
+    if (argc == 2 && first == QLatin1String("--version")) {
+        out << "plasma-ambient-service " << AMBIENT_VERSION << '\n';
+        return kExitOk;
+    }
+    int seconds = 0;
+    if (argc == 3 && first == QLatin1String("--probe-idle")) {
+        bool ok = false;
+        seconds = QString::fromLocal8Bit(argv[2]).toInt(&ok);
+        if (!ok || seconds < 1 || seconds > 3600)
+            return usage();
+    } else if (argc != 1 && !(argc == 2 && first == QLatin1String("--self-check"))) {
+        return usage();
+    }
+
+    int qtArgc = 1;
+    QGuiApplication app(qtArgc, argv);
+    if (seconds > 0)
+        return runIdleProbe(seconds, out);
+    if (first == QLatin1String("--self-check")) {
+        QString problem = AmbientWindow::checkView();
+        if (problem.isEmpty())
+            problem = SettingsWindow::checkView();
+        out << "plasma-ambient-service " << AMBIENT_VERSION << ", Qt " << qVersion() << ", view "
+            << (problem.isEmpty() ? QStringLiteral("loads") : problem) << '\n';
+        return problem.isEmpty() ? kExitOk : kExitFailure;
+    }
+    app.setQuitOnLastWindowClosed(false);
+    quitOnSignals(app);
+    App service(SettingsStore::defaultDirectory(), MediaCache::defaultDirectory(),
+        QDBusConnection::sessionBus());
+    const int code = service.start();
+    if (code != kExitOk)
+        return code;
+    return app.exec();
+}
+
+} // namespace ambient

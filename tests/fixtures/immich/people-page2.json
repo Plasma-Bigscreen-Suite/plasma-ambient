@@ -1,0 +1,13 @@
+{
+ "total": 3,
+ "hidden": 1,
+ "hasNextPage": false,
+ "people": [
+  {
+   "id": "e5555555-5555-4555-8555-555555555555",
+   "name": "",
+   "isHidden": false,
+   "isFavorite": true
+  }
+ ]
+}

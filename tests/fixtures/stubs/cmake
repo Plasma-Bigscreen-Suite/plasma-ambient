@@ -1,0 +1,29 @@
+#!/bin/sh
+# Stub cmake: configure remembers the install prefix, --install copies $STUB_BUILT_TREE there.
+# $STUB_CMAKE_FAIL=configure|build|install fails that step.
+echo "cmake $*" >>"$STUB_LOG"
+case "$1" in
+    --build)
+        [ "${STUB_CMAKE_FAIL:-}" != build ] || { echo "error: stub build failure"; exit 1; }
+        ;;
+    --install)
+        [ "${STUB_CMAKE_FAIL:-}" != install ] || exit 1
+        prefix=$(cat "$2/prefix")
+        mkdir -p "$prefix"
+        cp -R "$STUB_BUILT_TREE/." "$prefix/"
+        ;;
+    *)
+        [ "${STUB_CMAKE_FAIL:-}" != configure ] || exit 1
+        build=
+        prefix=
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -B) build=$2; shift ;;
+                -DCMAKE_INSTALL_PREFIX=*) prefix=${1#-DCMAKE_INSTALL_PREFIX=} ;;
+            esac
+            shift
+        done
+        mkdir -p "$build"
+        echo "$prefix" >"$build/prefix"
+        ;;
+esac

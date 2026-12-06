@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ambient Settings
+Comment=Pictures, clock and the playing song while the television is idle
+Icon=preferences-desktop-screensaver
+Exec=@BIN@/plasma-ambient settings
+Categories=Settings;

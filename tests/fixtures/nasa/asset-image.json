@@ -1,0 +1,26 @@
+{
+ "collection": {
+  "version": "1.1",
+  "href": "http://images-api.nasa.gov/asset/iss045e013851",
+  "items": [
+   {
+    "href": "http://images-assets.nasa.gov/image/iss045e013851/iss045e013851~orig.jpg"
+   },
+   {
+    "href": "http://images-assets.nasa.gov/image/iss045e013851/iss045e013851~large.jpg"
+   },
+   {
+    "href": "http://images-assets.nasa.gov/image/iss045e013851/iss045e013851~medium.jpg"
+   },
+   {
+    "href": "http://images-assets.nasa.gov/image/iss045e013851/iss045e013851~small.jpg"
+   },
+   {
+    "href": "http://images-assets.nasa.gov/image/iss045e013851/iss045e013851~thumb.jpg"
+   },
+   {
+    "href": "http://images-assets.nasa.gov/image/iss045e013851/metadata.json"
+   }
+  ]
+ }
+}

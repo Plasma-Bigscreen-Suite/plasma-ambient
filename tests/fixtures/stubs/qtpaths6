@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stub qtpaths6 --qt-version: $STUB_QT; no Qt when it is empty.
+echo "qtpaths6 $*" >>"$STUB_LOG"
+[ -n "${STUB_QT:-}" ] || exit 1
+echo "$STUB_QT"

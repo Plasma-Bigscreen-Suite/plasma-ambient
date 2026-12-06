@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stub id -u: $STUB_UID, else an ordinary user.
+echo "id $*" >>"$STUB_LOG"
+echo "${STUB_UID:-1000}"

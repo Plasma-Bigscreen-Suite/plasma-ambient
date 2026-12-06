@@ -1,0 +1,117 @@
+#include "viewmodel.h"
+
+#include <QJsonArray>
+#include <QtTest>
+
+using namespace ambient;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+MediaItem item(const QString &key)
+{
+    MediaItem media;
+    media.key = key;
+    media.title = u"Lake Bled"_s;
+    media.region = u"Slovenia"_s;
+    media.attribution = u"Jane Doe, CC BY-SA 4.0"_s;
+    return media;
+}
+
+} // namespace
+
+class TestViewModel : public QObject {
+    Q_OBJECT
+private Q_SLOTS:
+    void clockAndDateText()
+    {
+        const QDateTime now(QDate(2026, 12, 5), QTime(7, 4, 30));
+        const ClockText english = ambient::clockAndDateText(now, QLocale(QLocale::English));
+        QCOMPARE(english.time, u"7:04 AM"_s.replace(u' ', english.time.at(4)));
+        QCOMPARE(english.date, u"Saturday 5 December"_s);
+        const ClockText german = ambient::clockAndDateText(now, QLocale(QLocale::German));
+        QCOMPARE(german.time, u"07:04"_s);
+        QCOMPARE(german.date, u"Samstag 5 Dezember"_s);
+    }
+
+    void songLine()
+    {
+        QCOMPARE(ambient::songLine(u"Song"_s, { u"A"_s, u"B"_s }), u"Song — A, B"_s);
+        QCOMPARE(ambient::songLine(u"Song"_s, { }), u"Song"_s);
+        QCOMPARE(ambient::songLine({ }, { u"A"_s }), u"A"_s);
+        QCOMPARE(ambient::songLine({ }, { }), QString());
+    }
+
+    void progressFraction()
+    {
+        QCOMPARE(ambient::progressFraction(5, 0), 0.0);
+        QCOMPARE(ambient::progressFraction(5, -1), 0.0);
+        QCOMPARE(ambient::progressFraction(25, 100), 0.25);
+        QCOMPARE(ambient::progressFraction(-5, 100), 0.0);
+        QCOMPARE(ambient::progressFraction(500, 100), 1.0);
+    }
+
+    void stateJsonHasExactlyTheContractKeys()
+    {
+        StateInputs inputs;
+        inputs.version = u"1.2.3"_s;
+        inputs.ready = true;
+        inputs.state = u"active"_s;
+        inputs.capabilities = { u"start"_s, u"get_state"_s };
+        inputs.collections = { { u"all"_s, u"All"_s, { }, { } } };
+        inputs.immichConfigured = true;
+        const QJsonObject state = stateJson(inputs);
+        QStringList keys = state.keys();
+        QStringList expected = { u"protocol"_s, u"component"_s, u"version"_s, u"ready"_s,
+            u"state"_s, u"capabilities"_s, u"enabled"_s, u"source"_s, u"collection"_s,
+            u"collections"_s, u"style"_s, u"interval"_s, u"show_clock"_s, u"show_date"_s,
+            u"show_music"_s, u"idle_timeout"_s, u"immich"_s, u"current"_s };
+        keys.sort();
+        expected.sort();
+        QCOMPARE(keys, expected);
+        QStringList immichKeys = state.value(u"immich"_s).toObject().keys();
+        immichKeys.sort();
+        QCOMPARE(immichKeys,
+            (QStringList { u"albums"_s, u"configured"_s, u"connected"_s, u"favorites"_s,
+                u"people"_s, u"people_match"_s }));
+        QCOMPARE(state.value(u"protocol"_s).toInt(), 1);
+        QCOMPARE(state.value(u"component"_s).toString(), u"ambient"_s);
+        QCOMPARE(state.value(u"version"_s).toString(), u"1.2.3"_s);
+        QCOMPARE(state.value(u"ready"_s).toBool(), true);
+        QCOMPARE(state.value(u"state"_s).toString(), u"active"_s);
+        QCOMPARE(state.value(u"capabilities"_s).toArray().size(), 2);
+        QCOMPARE(state.value(u"collections"_s).toArray().first().toObject(),
+            (QJsonObject { { u"id"_s, u"all"_s }, { u"name"_s, u"All"_s } }));
+        QCOMPARE(state.value(u"interval"_s).toInt(), Settings().interval());
+        QCOMPARE(state.value(u"idle_timeout"_s).toInt(), Settings().idleTimeout());
+        QCOMPARE(state.value(u"style"_s).toString(), u"kenburns"_s);
+        QCOMPARE(state.value(u"immich"_s).toObject().value(u"configured"_s).toBool(), true);
+        QCOMPARE(state.value(u"immich"_s).toObject().value(u"connected"_s).toBool(), false);
+    }
+
+    void immichDetailsHiddenUnlessExposed()
+    {
+        const QJsonObject hidden = currentJson(item(u"immich-abc"_s), false).toObject();
+        QVERIFY(hidden.value(u"title"_s).isNull());
+        QVERIFY(hidden.value(u"region"_s).isNull());
+        QCOMPARE(hidden.value(u"attribution"_s).toString(), u"Jane Doe, CC BY-SA 4.0"_s);
+        QCOMPARE(hidden.value(u"kind"_s).toString(), u"image"_s);
+
+        const QJsonObject shown = currentJson(item(u"immich-abc"_s), true).toObject();
+        QCOMPARE(shown.value(u"title"_s).toString(), u"Lake Bled"_s);
+        QCOMPARE(shown.value(u"region"_s).toString(), u"Slovenia"_s);
+
+        const QJsonObject scenic = currentJson(item(u"commons-1"_s), false).toObject();
+        QCOMPARE(scenic.value(u"title"_s).toString(), u"Lake Bled"_s);
+        QCOMPARE(scenic.keys().size(), 4);
+    }
+
+    void currentIsNullWithoutItem()
+    {
+        QVERIFY(currentJson(std::nullopt, true).isNull());
+        QVERIFY(stateJson(StateInputs { }).value(u"current"_s).isNull());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestViewModel)
+#include "test_viewmodel.moc"

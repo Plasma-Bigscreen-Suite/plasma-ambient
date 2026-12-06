@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Plasma Ambient link handler
+Exec=@BIN@/plasma-ambient %u
+NoDisplay=true
+MimeType=x-scheme-handler/plasma-ambient;

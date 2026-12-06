@@ -1,0 +1,14 @@
+BasedOnStyle: WebKit
+ColumnLimit: 100
+Standard: c++20
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+BreakBeforeBinaryOperators: All
+BreakConstructorInitializers: BeforeColon
+FixNamespaceComments: true
+NamespaceIndentation: None
+PointerAlignment: Right
+SpaceAfterTemplateKeyword: false
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive

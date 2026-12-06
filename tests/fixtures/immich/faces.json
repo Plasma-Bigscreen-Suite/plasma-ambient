@@ -1,0 +1,31 @@
+[
+ {
+  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+  "imageWidth": 1440,
+  "imageHeight": 1080,
+  "boundingBoxX1": 720,
+  "boundingBoxY1": 270,
+  "boundingBoxX2": 864,
+  "boundingBoxY2": 432,
+  "sourceType": "machine-learning",
+  "person": null
+ },
+ {
+  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+  "imageWidth": 0,
+  "imageHeight": 1080,
+  "boundingBoxX1": 1,
+  "boundingBoxY1": 1,
+  "boundingBoxX2": 2,
+  "boundingBoxY2": 2
+ },
+ {
+  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+  "imageWidth": 1440,
+  "imageHeight": 1080,
+  "boundingBoxX1": 10,
+  "boundingBoxY1": 10,
+  "boundingBoxX2": 10,
+  "boundingBoxY2": 20
+ }
+]

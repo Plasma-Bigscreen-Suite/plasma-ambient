@@ -1,7 +1,71 @@
 # plasma-ambient
 
-Cinematic screensaver and photo frame for KDE Plasma Bigscreen.
+A screensaver and photo frame for KDE Plasma Bigscreen televisions. When nobody has touched the
+remote for a while, and no video is playing, it shows large pictures with slow motion: scenic
+photographs from Wikimedia Commons and NASA, or your own photos from an Immich server. A clock,
+the date and the song that is playing sit in a corner. Any key brings the television back.
 
-Part of the [Plasma Bigscreen Suite](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite). The interface contracts this component implements are in that repository under `docs/contracts.md`.
+Part of the [Plasma Bigscreen Suite](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite).
+It implements section 3 of that repository's `docs/contracts.md` (`org.bigscreen.Ambient` on the
+session bus).
 
-Under construction: nothing is released yet.
+## Install
+
+On the television, as the desktop user (not root):
+
+```sh
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/latest/download/get.sh | sh
+```
+
+It needs Qt 6.8 or newer, which Plasma Bigscreen already has. Details, options, updates and
+uninstalling: [docs/install.md](docs/install.md).
+
+## Use
+
+Ambient starts by itself after five minutes without input, unless a video is playing, Glance shows
+something interactive or fullscreen, or Assist is busy. Music does not stop it. Locking the
+session stops it, and it does not start while the session is locked. Any key ends it.
+
+To change what it shows, open **Ambient Settings** from the application list and move through the
+list with the remote's arrows and OK. All settings: [docs/settings.md](docs/settings.md).
+
+From a terminal or a script:
+
+```
+plasma-ambient start [--reason REASON]   show Ambient now (not while the session is locked)
+plasma-ambient stop                      stop showing Ambient
+plasma-ambient next                      show the next picture
+plasma-ambient state                     print the state as JSON
+plasma-ambient configure KEY=VALUE...    for example interval=60 show_music=false
+plasma-ambient settings                  open the settings on the television
+plasma-ambient update                    install a newer release if there is one
+plasma-ambient --version
+plasma-ambient plasma-ambient://configure?interval=60    a link: start, stop, next, configure
+```
+
+`state`, `start`, `stop`, `next` and `configure` print the service's JSON reply. The exit status
+is 0 when it succeeded, 1 when the service refused (for example `locked`), 2 for a wrong command
+line and 3 when the service is not running.
+
+## Pictures
+
+- **Scenic** (the default): featured pictures from Wikimedia Commons and pictures from NASA's
+  image library, in the collections Everything, Mountains & national parks, Cities &
+  architecture, Oceans & coastlines, Forests, Earth & space, Landmarks and Seasonal. Only freely
+  licensed pictures are used, each with its credit on screen: [docs/licences.md](docs/licences.md).
+- **Immich**: your own photos, filtered by albums, people, favourites, tags and dates:
+  [docs/immich.md](docs/immich.md).
+
+Pictures are downloaded ahead and kept in a cache (1 GB by default), so Ambient keeps playing when
+the network is down. With an empty cache and no network it shows a slow colour gradient.
+
+## More
+
+- What leaves the television: [docs/privacy.md](docs/privacy.md)
+- Home Assistant: [docs/home-assistant.md](docs/home-assistant.md)
+- What it does not do: [docs/limits.md](docs/limits.md)
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). `protocols/ext-idle-notify-v1.xml` is the Wayland protocol's own
+text under its MIT licence.

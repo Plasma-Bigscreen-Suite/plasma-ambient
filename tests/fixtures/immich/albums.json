@@ -1,0 +1,18 @@
+[
+ {
+  "id": "a1111111-1111-4111-8111-111111111111",
+  "albumName": "Summer 2023",
+  "assetCount": 120,
+  "shared": false
+ },
+ {
+  "id": "b2222222-2222-4222-8222-222222222222",
+  "albumName": "Family",
+  "assetCount": 800,
+  "shared": true
+ },
+ {
+  "id": "bad",
+  "albumName": "Broken"
+ }
+]

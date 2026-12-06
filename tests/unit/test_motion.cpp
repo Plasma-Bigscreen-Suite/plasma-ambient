@@ -1,0 +1,218 @@
+#include "motion.h"
+#include "testrandom.h"
+
+#include <QTest>
+
+using namespace ambient;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+const QSizeF uhd(3840, 2160);
+
+bool inside(const QRectF &outer, const QRectF &inner)
+{
+    constexpr double slack = 1e-9;
+    return inner.left() >= outer.left() - slack && inner.top() >= outer.top() - slack
+        && inner.right() <= outer.right() + slack && inner.bottom() <= outer.bottom() + slack;
+}
+
+bool withinPicture(const QRectF &crop)
+{
+    return inside(QRectF(0, 0, 1, 1), crop);
+}
+
+double aspect(const QRectF &crop, QSizeF image)
+{
+    return crop.width() * image.width() / (crop.height() * image.height());
+}
+
+QRectF lerp(const QRectF &a, const QRectF &b, double t)
+{
+    return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+        a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t);
+}
+
+} // namespace
+
+class TestMotion : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    void parsesNames()
+    {
+        QCOMPARE(parseStyle(u"pan"_s), Style::Pan);
+        QCOMPARE(parseStyle(u"crossfade"_s), Style::Crossfade);
+        QCOMPARE(parseStyle(u"still"_s), Style::Still);
+        QCOMPARE(parseStyle(u"kenburns"_s), Style::KenBurns);
+        QCOMPARE(parseStyle(u"other"_s), Style::KenBurns);
+        QCOMPARE(parseMotion(u"reduced"_s), Motion::Reduced);
+        QCOMPARE(parseMotion(u"none"_s), Motion::None);
+        QCOMPARE(parseMotion(u"full"_s), Motion::Full);
+    }
+
+    void everyPathKeepsTheViewAspectAndStaysInThePicture_data()
+    {
+        QTest::addColumn<QSizeF>("image");
+        QTest::addColumn<int>("style");
+        QTest::addColumn<int>("motion");
+        const QList<QSizeF> images
+            = { QSizeF(6000, 4000), QSizeF(3000, 4000), QSizeF(3840, 2160), QSizeF(8000, 2000) };
+        for (const QSizeF &image : images) {
+            for (int style = 0; style < 4; ++style) {
+                for (int motion = 0; motion < 3; ++motion) {
+                    QTest::addRow(
+                        "%dx%d s%d m%d", int(image.width()), int(image.height()), style, motion)
+                        << image << style << motion;
+                }
+            }
+        }
+    }
+
+    void everyPathKeepsTheViewAspectAndStaysInThePicture()
+    {
+        QFETCH(QSizeF, image);
+        QFETCH(int, style);
+        QFETCH(int, motion);
+        for (quint32 seed = 0; seed < 20; ++seed) {
+            const MotionPath path = planMotion(image, uhd, { }, static_cast<Style>(style),
+                static_cast<Motion>(motion), test::seeded(seed));
+            QVERIFY(withinPicture(path.from));
+            QVERIFY(withinPicture(path.to));
+            QVERIFY(qAbs(aspect(path.from, image) - 16.0 / 9.0) < 1e-6);
+            QVERIFY(qAbs(aspect(path.to, image) - 16.0 / 9.0) < 1e-6);
+        }
+    }
+
+    void facesStayInsideTheWholeMove()
+    {
+        const QSizeF image(6000, 4000);
+        const QList<QRectF> faces
+            = { QRectF(0.70, 0.20, 0.08, 0.12), QRectF(0.82, 0.25, 0.07, 0.1) };
+        QRectF all = faces[0].united(faces[1]);
+        for (int style = 0; style < 4; ++style) {
+            for (int motion = 0; motion < 3; ++motion) {
+                for (quint32 seed = 0; seed < 40; ++seed) {
+                    const MotionPath path = planMotion(image, uhd, faces, static_cast<Style>(style),
+                        static_cast<Motion>(motion), test::seeded(seed));
+                    for (double t = 0; t <= 1.0; t += 0.125)
+                        QVERIFY(inside(lerp(path.from, path.to, t), all));
+                }
+            }
+        }
+    }
+
+    void facesTooLargeForADeepZoomLimitTheZoom()
+    {
+        const QSizeF image(4000, 2250);
+        const QList<QRectF> faces = { QRectF(0.05, 0.1, 0.9, 0.8) };
+        const MotionPath path
+            = planMotion(image, uhd, faces, Style::KenBurns, Motion::Full, test::seeded(1));
+        QVERIFY(inside(path.from, faces[0]));
+        QVERIFY(inside(path.to, faces[0]));
+    }
+
+    void facesWiderThanTheFrameAreCentred()
+    {
+        // A tall picture: the frame is the full width and a slice of the height, and the faces
+        // are taller than that slice.
+        const QSizeF image(2000, 4000);
+        const QList<QRectF> faces = { QRectF(0.1, 0.2, 0.2, 0.6) };
+        const MotionPath path
+            = planMotion(image, uhd, faces, Style::Still, Motion::Full, test::seeded(1));
+        QCOMPARE(path.from, path.to);
+        QVERIFY(qAbs(path.from.center().y() - 0.5) < 1e-9);
+    }
+
+    void facesOutsideThePictureAreIgnored()
+    {
+        const MotionPath path = planMotion(QSizeF(6000, 4000), uhd, { QRectF(2, 2, 1, 1) },
+            Style::Still, Motion::Full, test::seeded(1));
+        QVERIFY(qAbs(path.from.center().x() - 0.5) < 1e-9);
+        QVERIFY(qAbs(path.from.center().y() - 0.5) < 1e-9);
+    }
+
+    void zeroSizedFacesDoNotLimitTheZoom()
+    {
+        const MotionPath path = planMotion(QSizeF(3840, 2160), uhd, { QRectF(0.5, 0.5, 0, 0.1) },
+            Style::KenBurns, Motion::Full, test::fixed(0));
+        QVERIFY(path.from.width() < 1.0 || path.to.width() < 1.0);
+    }
+
+    void stillStylesAndNoMotionDoNotMove()
+    {
+        for (const Style style : { Style::Crossfade, Style::Still }) {
+            const MotionPath path
+                = planMotion(QSizeF(6000, 4000), uhd, { }, style, Motion::Full, test::seeded(4));
+            QCOMPARE(path.from, path.to);
+        }
+        const MotionPath none = planMotion(
+            QSizeF(6000, 4000), uhd, { }, Style::KenBurns, Motion::None, test::seeded(4));
+        QCOMPARE(none.from, none.to);
+        // A 3:2 picture on a 16:9 view: the full width, centred vertically.
+        QCOMPARE(none.from.width(), 1.0);
+        QVERIFY(qAbs(none.from.center().y() - 0.5) < 1e-9);
+    }
+
+    void kenBurnsZoomsInOrOutAndReducedMovesLess()
+    {
+        const QSizeF image(3840, 2160);
+        const MotionPath in
+            = planMotion(image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0 }));
+        QVERIFY(in.to.width() < in.from.width());
+        const MotionPath out
+            = planMotion(image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 1 }));
+        QVERIFY(out.to.width() > out.from.width());
+        const MotionPath reduced
+            = planMotion(image, uhd, { }, Style::KenBurns, Motion::Reduced, test::sequence({ 0 }));
+        QVERIFY(reduced.to.width() > in.to.width());
+        QVERIFY(qAbs(in.to.width() - 1.0 / 1.18) < 1e-9);
+    }
+
+    void panGoesAlongTheAxisWithRoom()
+    {
+        // Wide picture: sideways, from one edge towards the other.
+        const MotionPath wide = planMotion(
+            QSizeF(8000, 2000), uhd, { }, Style::Pan, Motion::Full, test::sequence({ 0, 0 }));
+        QVERIFY(wide.from.x() < wide.to.x());
+        QCOMPARE(wide.from.y(), wide.to.y());
+        // Tall picture: up or down.
+        const MotionPath tall = planMotion(
+            QSizeF(2000, 4000), uhd, { }, Style::Pan, Motion::Full, test::sequence({ 1, 0 }));
+        QVERIFY(tall.from.y() > tall.to.y());
+        QCOMPARE(tall.from.x(), tall.to.x());
+        // Same shape as the view: the zoom makes room, and the pan goes sideways.
+        const MotionPath same
+            = planMotion(uhd, uhd, { }, Style::Pan, Motion::Reduced, test::sequence({ 0, 0 }));
+        QVERIFY(same.from.x() < same.to.x());
+    }
+
+    void emptySizesGiveTheWholePicture()
+    {
+        const MotionPath path
+            = planMotion(QSizeF(), uhd, { }, Style::KenBurns, Motion::Full, test::seeded(1));
+        QCOMPARE(path.from, QRectF(0, 0, 1, 1));
+        QCOMPARE(planMotion(uhd, QSizeF(0, 0), { }, Style::Pan, Motion::Full, test::seeded(1)).to,
+            QRectF(0, 0, 1, 1));
+    }
+
+    void transformMapsTheCropOntoTheView()
+    {
+        const QSizeF image(6000, 4000);
+        const QSizeF view(1920, 1080);
+        const QRectF crop(0.25, 0.1, 0.5, 0.5 * (1080.0 / 1920.0) * (6000.0 / 4000.0));
+        const ItemTransform t = itemTransform(crop, image, view);
+        QCOMPARE(t.width, 1920.0);
+        QCOMPARE(t.height, 1280.0);
+        // The crop's corners land on the view's corners.
+        QVERIFY(qAbs(t.x + t.scale * crop.left() * t.width) < 1e-9);
+        QVERIFY(qAbs(t.x + t.scale * crop.right() * t.width - view.width()) < 1e-6);
+        QVERIFY(qAbs(t.y + t.scale * crop.bottom() * t.height - view.height()) < 1e-6);
+        const ItemTransform unknown = itemTransform(QRectF(0, 0, 1, 1), QSizeF(), view);
+        QCOMPARE(unknown.scale, 1.0);
+        QCOMPARE(unknown.height, 1080.0);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestMotion)
+#include "test_motion.moc"
