@@ -14,6 +14,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QRectF>
 #include <QTimer>
 #include <QVariantList>
 
@@ -55,12 +56,21 @@ class SettingsController : public QObject {
     Q_PROPERTY(QString pageHint READ pageHint NOTIFY focusChanged)
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
     Q_PROPERTY(int item READ item NOTIFY focusChanged)
-    // The text entry: the text it starts from (the server address; never the key), example text,
-    // Qt::InputMethodHints for the on-screen keyboard, and whether it is a secret.
+    // The text entry: the text it starts from (the server address or the date; never the key;
+    // fieldReset() asks the view to put it in), example text, Qt::InputMethodHints for the
+    // on-screen keyboard, and whether it is a secret.
     Q_PROPERTY(QString editText READ editText NOTIFY focusChanged)
     Q_PROPERTY(QString editPlaceholder READ editPlaceholder NOTIFY focusChanged)
     Q_PROPERTY(int editHints READ editHints NOTIFY focusChanged)
     Q_PROPERTY(bool editSecret READ editSecret NOTIFY focusChanged)
+    // The entry's buttons under the field ("Save", "Clear" where an empty value means something,
+    // "Cancel") and the one with the focus; -1 while the text field has it.
+    Q_PROPERTY(QStringList entryButtons READ entryButtons NOTIFY focusChanged)
+    Q_PROPERTY(int entryButton READ entryButton NOTIFY focusChanged)
+    // Whether the on-screen keyboard was asked for (OK on the text field), and the part of the
+    // window it covers while it is (empty otherwise, or when the input method does not say).
+    Q_PROPERTY(bool keyboardShown READ keyboardShown NOTIFY keyboardChanged)
+    Q_PROPERTY(QRectF keyboardRect READ keyboardRect NOTIFY keyboardChanged)
     // What OK, Back, Left and Right do now, for the hint bar.
     Q_PROPERTY(QString hint READ hint NOTIFY focusChanged)
     // The last result or problem, one line; cleared on every page change.
@@ -101,6 +111,10 @@ public:
     QString editPlaceholder() const;
     int editHints() const;
     bool editSecret() const;
+    QStringList entryButtons() const;
+    int entryButton() const;
+    bool keyboardShown() const;
+    QRectF keyboardRect() const;
     QString hint() const;
     QString message() const;
     bool busy() const;
@@ -122,8 +136,12 @@ public:
 
     // A key from the remote (Qt::Key); `autoRepeat` while it is held. true when it was used.
     Q_INVOKABLE bool key(int key, bool autoRepeat = false);
-    // OK in the text entry. false (and a message) when the text is refused; the entry stays open.
+    // Save in the text entry. false (and a message) when the text is refused; the entry stays open.
     Q_INVOKABLE bool submitText(const QString &text);
+    // The text field's text, after every change. Kept only while the entry is open.
+    Q_INVOKABLE void edited(const QString &text);
+    // The part of the window the on-screen keyboard covers, as the input method reports it.
+    void setKeyboardRect(const QRectF &rect);
 
 Q_SIGNALS:
     void statusChanged();
@@ -131,6 +149,9 @@ Q_SIGNALS:
     void itemsChanged();
     void focusChanged();
     void messageChanged();
+    void keyboardChanged();
+    // The view puts editText into the text field.
+    void fieldReset();
     void closeRequested();
     void previewChanged();
     // Ambient was started from "Preview now"; the window steps aside until it ends.
@@ -156,6 +177,14 @@ private:
     void changed();
     void go(Page page, int item = 0);
     void move(int *index, int delta, int count);
+    QString startText() const;
+    bool entryKey(int key);
+    void leaveEntry();
+    void focusEntry(int button);
+    void pressEntryButton();
+    void showKeyboard(bool shown);
+    void setKeyboardShown(bool shown);
+    void save();
     void step(int delta, bool autoRepeat);
     void activateRow();
     void openChoices();
@@ -186,6 +215,15 @@ private:
     int m_item = 0;
     int m_repeats = 0;
     Page m_entryFrom = Page::Rows; // where Back from the text entry goes
+    // The text entry: the focused button (-1: the field), the on-screen keyboard, the text the
+    // field started from, its text now, and its text when the field last got the focus or was
+    // last saved (OK saves only a changed text; on an unchanged one it opens the keyboard).
+    int m_entryButton = -1;
+    bool m_keyboardShown = false;
+    QRectF m_keyboardRect;
+    QString m_editStart;
+    QString m_typed;
+    QString m_baseline;
     // The confirmation: what it does, its question and its button; and where it came from.
     QString m_confirmAction;
     QString m_confirmQuestion;

@@ -26,9 +26,27 @@ keys do on the focused row and what its default is.
   "Remove all"; OK on an entry removes it, "Default: ..." puts the default list back.
 - Albums, people and tags open the server's list: OK marks or unmarks, Back saves; "Default: ..."
   clears the choice.
-- Text (the Immich address and key, dates, list entries) is typed with the on-screen keyboard;
-  OK saves, Back leaves without saving. The API key is shown as dots while typed and never again
-  afterwards (the row says "Saved").
+- Text (the Immich address and key, dates, list entries) is typed into a text entry: the text
+  field and, under it, **Save**, **Clear** (for the address and dates, where empty means "no
+  server" or "any date") and **Cancel**.
+  - The field has the focus when the entry opens, and the on-screen keyboard stays closed: a
+    keyboard plugged into the television types straight into the field.
+  - OK on the field opens the on-screen keyboard; Back closes it again and stays in the entry.
+    While it is open, the entry, the message line and the hint bar move above it.
+  - Down (or Tab) goes to the buttons, Left and Right move between them, Up returns to the field.
+    OK on Save saves through the same checks as `configure`; a refused text is explained on the
+    message line and the entry stays open. Clear empties the field (nothing is saved until Save).
+    Cancel, or Back, leaves without saving.
+  - On the field, Left and Right move the caret and Backspace deletes; they never leave the field.
+  - Enter (on a keyboard or on the on-screen keyboard) saves once the text has changed since the
+    field got the focus (or since the last refusal); on an unchanged text it opens or closes the
+    on-screen keyboard, like OK. A remote's OK arrives as Enter or as Select, so the same button
+    opens the keyboard on a fresh field and saves what was typed. Escape closes the on-screen
+    keyboard first, then leaves.
+  - While the on-screen keyboard is open, a remote's arrows and OK move and press its keys; its
+    own Enter saves.
+  - The API key is shown as dots while typed, never put into the field and never shown again
+    afterwards (the row says "Saved").
 - Removing list entries, clearing the cache, resetting all settings and forgetting Immich ask
   first; the cursor starts on "Cancel", and Back cancels too.
 
