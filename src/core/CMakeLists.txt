@@ -1,5 +1,6 @@
 # Logic without GUI or I/O. Everything here is unit tested.
 add_library(ambient_core STATIC
+    burnin.cpp
     cacheindex.cpp
     cliargs.cpp
     commands.cpp

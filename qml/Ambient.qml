@@ -1,6 +1,6 @@
 // The whole screen: two picture layers that cross-fade, a video layer when Qt Multimedia is
-// there, or the gradient when there is nothing to show, with the credits top right and the clock
-// bottom right.
+// there, or the gradient when there is nothing to show, with the credits and the clock block at
+// the places the bridge gives them (burn-in protection: they move, drift and change colour).
 import QtQuick
 
 Item {
@@ -11,6 +11,24 @@ Item {
     property bool frontIsA: true
     // The video layer, untyped: naming its type would make this file need Qt Multimedia too.
     property var video: videoLoader.item
+
+    // The next stretch of the drift, on the render thread.
+    function drift() {
+        driftMove.stop();
+        clockDriftX.from = root.bridge.driftFromX;
+        clockDriftX.to = root.bridge.driftToX;
+        clockDriftY.from = root.bridge.driftFromY;
+        clockDriftY.to = root.bridge.driftToY;
+        creditsDriftX.from = -root.bridge.driftFromX;
+        creditsDriftX.to = -root.bridge.driftToX;
+        creditsDriftY.from = -root.bridge.driftFromY;
+        creditsDriftY.to = -root.bridge.driftToY;
+        clockDriftX.duration = root.bridge.driftDuration;
+        clockDriftY.duration = root.bridge.driftDuration;
+        creditsDriftX.duration = root.bridge.driftDuration;
+        creditsDriftY.duration = root.bridge.driftDuration;
+        driftMove.start();
+    }
 
     function showSlide() {
         const incoming = root.frontIsA ? layerB : layerA;
@@ -33,7 +51,7 @@ Item {
             return;
         }
         incoming.show(root.bridge.source, root.bridge.from, root.bridge.to,
-                      root.bridge.duration, root.bridge.fade);
+                      root.bridge.duration, root.bridge.fade, root.bridge.pictureSize);
         outgoing.hide(root.bridge.fade);
         root.frontIsA = !root.frontIsA;
     }
@@ -93,36 +111,124 @@ Item {
         ignoreUnknownSignals: true
     }
 
-    // Above the picture layers (z 0..1) and the video (z 2).
-    InfoBlock {
+    // Above the picture layers (z 0..1) and the video (z 2). Each block sits at its place between
+    // the insets; the inner item drifts.
+    Item {
+        id: creditsSpot
+
+        objectName: "creditsSpot"
         z: 3
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.topMargin: root.bridge.marginY
-        anchors.rightMargin: root.bridge.marginX
-        unit: root.bridge.unit
-        title: root.bridge.title
-        region: root.bridge.region
-        attribution: root.bridge.attribution
-        driftX: root.bridge.driftX
-        driftY: root.bridge.driftY
+        x: root.bridge.insetX + (root.width - 2 * root.bridge.insetX - width) * root.bridge.creditsAlignX
+        y: root.bridge.insetY + (root.height - 2 * root.bridge.insetY - height) * root.bridge.creditsAlignY
+        width: credits.width
+        height: credits.height
+        opacity: root.bridge.overlayShown ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.bridge.overlayFade
+            }
+        }
+
+        Item {
+            id: creditsDrift
+
+            width: credits.width
+            height: credits.height
+
+            InfoBlock {
+                id: credits
+
+                unit: root.bridge.unit
+                title: root.bridge.title
+                region: root.bridge.region
+                attribution: root.bridge.attribution
+                textColor: root.bridge.textColor
+                scrimColor: root.bridge.creditsScrim
+                alignX: root.bridge.creditsAlignX
+                textAlign: root.bridge.creditsTextAlign
+            }
+        }
     }
 
-    ClockBlock {
+    Item {
+        id: clockSpot
+
+        objectName: "clockSpot"
         z: 3
-        anchors.bottom: parent.bottom
-        anchors.right: parent.right
-        anchors.bottomMargin: root.bridge.marginY
-        anchors.rightMargin: root.bridge.marginX
-        unit: root.bridge.unit
-        clock: root.bridge.showClock ? root.bridge.clock : ""
-        date: root.bridge.showDate ? root.bridge.date : ""
-        song: root.bridge.song
-        songElapsed: root.bridge.songElapsed
-        songLength: root.bridge.songLength
-        songProgress: root.bridge.songProgress
-        driftX: -root.bridge.driftX
-        driftY: -root.bridge.driftY
+        x: root.bridge.insetX + (root.width - 2 * root.bridge.insetX - width) * root.bridge.clockAlignX
+        y: root.bridge.insetY + (root.height - 2 * root.bridge.insetY - height) * root.bridge.clockAlignY
+        width: clock.width
+        height: clock.height
+        opacity: root.bridge.overlayShown ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.bridge.overlayFade
+            }
+        }
+
+        Item {
+            id: clockDrift
+
+            width: clock.width
+            height: clock.height
+
+            ClockBlock {
+                id: clock
+
+                objectName: "clockBlock"
+                unit: root.bridge.unit
+                clock: root.bridge.showClock ? root.bridge.clock : ""
+                date: root.bridge.showDate ? root.bridge.date : ""
+                song: root.bridge.song
+                songElapsed: root.bridge.songElapsed
+                songLength: root.bridge.songLength
+                songProgress: root.bridge.songProgress
+                textColor: root.bridge.textColor
+                scrimColor: root.bridge.clockScrim
+                alignX: root.bridge.clockAlignX
+                textAlign: root.bridge.clockTextAlign
+            }
+        }
+    }
+
+    ParallelAnimation {
+        id: driftMove
+
+        paused: driftMove.running && !root.bridge.running
+
+        XAnimator {
+            id: clockDriftX
+
+            target: clockDrift
+        }
+
+        YAnimator {
+            id: clockDriftY
+
+            target: clockDrift
+        }
+
+        XAnimator {
+            id: creditsDriftX
+
+            target: creditsDrift
+        }
+
+        YAnimator {
+            id: creditsDriftY
+
+            target: creditsDrift
+        }
+    }
+
+    Connections {
+        function onDriftChanged() {
+            root.drift();
+        }
+
+        target: root.bridge
     }
 
     Connections {
@@ -134,6 +240,7 @@ Item {
     }
 
     Component.onCompleted: {
+        root.drift();
         if (root.bridge.slide > 0)
             root.showSlide();
     }

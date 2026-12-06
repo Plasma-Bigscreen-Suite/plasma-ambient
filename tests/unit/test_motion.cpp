@@ -154,19 +154,77 @@ private Q_SLOTS:
         QVERIFY(qAbs(none.from.center().y() - 0.5) < 1e-9);
     }
 
-    void kenBurnsZoomsInOrOutAndReducedMovesLess()
+    void aerialDriftsDiagonallyWithAGentleZoom()
     {
         const QSizeF image(3840, 2160);
-        const MotionPath in
-            = planMotion(image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0 }));
+        // Zoom in, from the top left towards the bottom right.
+        const MotionPath in = planMotion(
+            image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0, 0, 0 }));
         QVERIFY(in.to.width() < in.from.width());
-        const MotionPath out
-            = planMotion(image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 1 }));
+        QVERIFY(in.to.center().x() > in.from.center().x());
+        QVERIFY(in.to.center().y() > in.from.center().y());
+        QVERIFY(qAbs(in.to.width() - 1.0 / 1.16) < 1e-9);
+        QVERIFY(qAbs(in.from.width() - 1.0 / 1.096) < 1e-9);
+        // The frame is always smaller than the picture: there is room to move from the start.
+        QVERIFY(in.from.width() < 1.0);
+        // Zoom out, from the bottom right towards the top left.
+        const MotionPath out = planMotion(
+            image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 1, 1, 1 }));
         QVERIFY(out.to.width() > out.from.width());
-        const MotionPath reduced
-            = planMotion(image, uhd, { }, Style::KenBurns, Motion::Reduced, test::sequence({ 0 }));
+        QVERIFY(out.to.center().x() < out.from.center().x());
+        QVERIFY(out.to.center().y() < out.from.center().y());
+        // Reduced: a shallower zoom and a shorter way.
+        const MotionPath reduced = planMotion(
+            image, uhd, { }, Style::KenBurns, Motion::Reduced, test::sequence({ 0, 0, 0 }));
         QVERIFY(reduced.to.width() > in.to.width());
-        QVERIFY(qAbs(in.to.width() - 1.0 / 1.18) < 1e-9);
+        QVERIFY(reduced.to.center().x() - reduced.from.center().x()
+            < in.to.center().x() - in.from.center().x());
+    }
+
+    void aerialTravelsAlongPanoramasEndToEnd()
+    {
+        // A panorama: sideways at zoom 1, from one end to the other.
+        const QSizeF wide(8000, 2000);
+        const MotionPath right
+            = planMotion(wide, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0 }));
+        QCOMPARE(right.from.x(), 0.0);
+        QVERIFY(qAbs(right.to.right() - 1.0) < 1e-9);
+        QCOMPARE(right.from.y(), right.to.y());
+        QCOMPARE(right.from.height(), 1.0);
+        const MotionPath left
+            = planMotion(wide, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 1 }));
+        QVERIFY(left.from.x() > left.to.x());
+        // A tall picture travels from top to bottom (or back), the whole width shown.
+        const MotionPath tall = planMotion(
+            QSizeF(2000, 5000), uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0 }));
+        QCOMPARE(tall.from.y(), 0.0);
+        QVERIFY(qAbs(tall.to.bottom() - 1.0) < 1e-9);
+        QCOMPARE(tall.from.width(), 1.0);
+        QCOMPARE(tall.from.x(), tall.to.x());
+    }
+
+    void aerialNeverRacesOnShortIntervals()
+    {
+        // 40 pixels a second at 1080p, 80 at 2160p: a 5 s picture travels at most 400 pixels.
+        const QSizeF wide(8000, 2000);
+        const MotionPath brief
+            = planMotion(wide, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0 }), 5);
+        const double pixels = (brief.to.x() - brief.from.x()) / brief.from.width() * uhd.width();
+        QVERIFY(pixels > 0);
+        QVERIFY(pixels <= 400 + 1e-6);
+        // A long picture uses the whole way.
+        const MotionPath slow
+            = planMotion(wide, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 0 }), 600);
+        QCOMPARE(slow.from.x(), 0.0);
+        // The diagonal drift is held back the same way.
+        const auto across = [](double seconds) {
+            const MotionPath drift = planMotion(QSizeF(3840, 2160), uhd, { }, Style::KenBurns,
+                Motion::Full, test::sequence({ 0, 0, 0 }), seconds);
+            return drift.to.center().x() - drift.from.center().x();
+        };
+        QVERIFY(across(2) > 0);
+        QVERIFY(across(2) < across(600) / 2);
+        QCOMPARE(across(600), across(0));
     }
 
     void panGoesAlongTheAxisWithRoom()

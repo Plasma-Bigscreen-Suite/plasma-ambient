@@ -278,6 +278,42 @@ private Q_SLOTS:
         QCOMPARE(after[u"style"_s].toString(), u"pan"_s);
     }
 
+    void burnInProtectionThroughTheCliAndLinks()
+    {
+        QVERIFY(startService());
+        QJsonObject before = state();
+        QCOMPARE(before[u"burn_in_protection"_s].toString(), u"standard"_s);
+        QCOMPARE(before[u"clock_position"_s].toString(), u"moving"_s);
+        QCOMPARE(before[u"text_color"_s].toString(), u"shifting"_s);
+        QCOMPARE(before[u"relocate_minutes"_s].toInt(), 5);
+        // The level sets its keys; a key given with it wins.
+        CliResult result
+            = cli({ u"configure"_s, u"burn_in_protection=strong"_s, u"relocate_minutes=3"_s });
+        QCOMPARE(result.code, 0);
+        QCOMPARE(result.result()[u"text_color"_s].toString(), u"dim"_s);
+        QCOMPARE(result.result()[u"relocate_minutes"_s].toInt(), 3);
+        // Out of range or unknown: refused, nothing changes.
+        for (const QString &bad : { u"relocate_minutes=0"_s, u"relocate_minutes=61"_s,
+                 u"clock_position=middle"_s, u"text_color=red"_s, u"burn_in_protection=max"_s }) {
+            result = cli({ u"configure"_s, bad });
+            QCOMPARE(result.code, 1);
+            QCOMPARE(result.error(), u"invalid_request"_s);
+        }
+        QCOMPARE(
+            cli({ u"plasma-ambient://configure?clock_position=top_left&text_color=white"_s }).code,
+            0);
+        QVERIFY(stopService());
+        QVERIFY(startService());
+        const QJsonObject after = state();
+        QCOMPARE(after[u"burn_in_protection"_s].toString(), u"strong"_s);
+        QCOMPARE(after[u"clock_position"_s].toString(), u"top_left"_s);
+        QCOMPARE(after[u"text_color"_s].toString(), u"white"_s);
+        QCOMPARE(after[u"relocate_minutes"_s].toInt(), 3);
+        // A session with them runs.
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
+    }
+
     void idleStartsAndInputStops()
     {
         QVERIFY(startService());
@@ -443,7 +479,9 @@ private Q_SLOTS:
         QStringList contract { u"protocol"_s, u"component"_s, u"version"_s, u"ready"_s, u"state"_s,
             u"capabilities"_s, u"enabled"_s, u"source"_s, u"collection"_s, u"collections"_s,
             u"style"_s, u"interval"_s, u"show_clock"_s, u"show_date"_s, u"show_music"_s,
-            u"idle_timeout"_s, u"immich"_s, u"current"_s };
+            u"idle_timeout"_s, u"immich"_s, u"current"_s,
+            // Beyond the contract, which allows more keys: the burn-in protection.
+            u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s };
         contract.sort();
         QCOMPARE(keys, contract);
         QStringList immichKeys = result[u"immich"_s].toObject().keys();

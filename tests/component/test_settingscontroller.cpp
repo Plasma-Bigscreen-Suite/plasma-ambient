@@ -154,7 +154,9 @@ private Q_SLOTS:
             { u"preview"_s, u"enabled"_s, u"idle_timeout"_s, u"idle_source"_s,
                 u"paused_video_timeout"_s },
             { u"source"_s, u"collection"_s, u"style"_s, u"interval"_s },
-            { u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"motion"_s, u"overscan"_s },
+            { u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"motion"_s, u"overscan"_s,
+                u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s,
+                u"relocate_minutes"_s },
             { u"immich_server"_s, u"immich_key"_s, u"test_connection"_s, u"albums"_s, u"people"_s,
                 u"people_match"_s, u"tags"_s, u"favorites"_s, u"taken_after"_s, u"taken_before"_s,
                 u"media"_s, u"expose_photo_details"_s, u"forget_immich"_s },
@@ -209,7 +211,7 @@ private Q_SLOTS:
         QCOMPARE(f.value(u"enabled"_s), u"On"_s);
         QCOMPARE(f.value(u"source"_s), u"Scenic collections"_s);
         QCOMPARE(f.value(u"collection"_s), u"Everything"_s);
-        QCOMPARE(f.value(u"style"_s), u"Ken Burns"_s);
+        QCOMPARE(f.value(u"style"_s), u"Aerial"_s);
         QCOMPARE(f.value(u"interval"_s), u"45 s"_s);
         QCOMPARE(f.value(u"idle_timeout"_s), u"5 min"_s);
         QCOMPARE(f.value(u"idle_source"_s), u"Respected"_s);
@@ -238,9 +240,18 @@ private Q_SLOTS:
         QCOMPARE(f.at(u"albums"_s).value(u"kind"_s).toString(), u"picker"_s);
         QCOMPARE(f.at(u"immich_key"_s).value(u"kind"_s).toString(), u"secret"_s);
         // The preview, the window's motion and margin follow the settings.
-        QCOMPARE(f.model.preview(),
-            (QVariantMap { { u"clock"_s, true }, { u"date"_s, true }, { u"music"_s, true },
-                { u"style"_s, u"Ken Burns"_s } }));
+        const QVariantMap preview = f.model.preview();
+        QCOMPARE(preview.value(u"clock"_s).toBool(), true);
+        QCOMPARE(preview.value(u"date"_s).toBool(), true);
+        QCOMPARE(preview.value(u"music"_s).toBool(), true);
+        QCOMPARE(preview.value(u"style"_s).toString(), u"Aerial, text moves"_s);
+        // The first place of the clock block is the bottom right, the credits above it.
+        QCOMPARE(preview.value(u"clockX"_s).toDouble(), 1.0);
+        QCOMPARE(preview.value(u"clockY"_s).toDouble(), 1.0);
+        QCOMPARE(preview.value(u"creditsX"_s).toDouble(), 1.0);
+        QCOMPARE(preview.value(u"creditsY"_s).toDouble(), 0.0);
+        QVERIFY(preview.value(u"color"_s).value<QColor>().isValid());
+        QVERIFY(preview.value(u"scrim"_s).value<QColor>().alphaF() > 0.35f);
         QCOMPARE(f.model.overscan(), 0.05);
         QCOMPARE(f.model.motionMs(), 150);
         QVERIFY(f.model.accent().isValid());
@@ -260,7 +271,7 @@ private Q_SLOTS:
         QCOMPARE(f.model.overscan(), 0.02);
         QCOMPARE(f.model.motionMs(), 0);
         QCOMPARE(f.model.preview().value(u"date"_s).toBool(), false);
-        QCOMPARE(f.model.preview().value(u"style"_s).toString(), u"Pan"_s);
+        QCOMPARE(f.model.preview().value(u"style"_s).toString(), u"Pan, text moves"_s);
     }
 
     void previewOnlyForTheVisualSections()
@@ -279,6 +290,57 @@ private Q_SLOTS:
         f.at(u"music_players"_s);
         f.press(Qt::Key_Return);
         QVERIFY(!f.model.previewShown());
+    }
+
+    void burnInRowsAndTheirPreview()
+    {
+        Fixture f;
+        QCOMPARE(f.value(u"burn_in_protection"_s), u"Standard"_s);
+        QCOMPARE(f.value(u"clock_position"_s), u"Moving"_s);
+        QCOMPARE(f.value(u"text_color"_s), u"Shifting"_s);
+        QCOMPARE(f.value(u"relocate_minutes"_s), u"5 min"_s);
+        // The level sets the rows below it.
+        f.at(u"burn_in_protection"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().burnInProtection(), u"strong"_s);
+        QCOMPARE(f.value(u"text_color"_s), u"Dim"_s);
+        QCOMPARE(f.value(u"relocate_minutes"_s), u"2 min"_s);
+        f.at(u"relocate_minutes"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().relocateMinutes(), 3);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels().first(), u"Default: 5 min"_s);
+        QCOMPARE(f.labels().last(), u"1 h"_s);
+        f.press(Qt::Key_Back);
+
+        // While shown, the preview steps through the moves: another place, another colour.
+        QSignalSpy previewed(&f.model, &SettingsController::previewChanged);
+        f.at(u"burn_in_protection"_s);
+        f.press(Qt::Key_Left); // back to standard
+        const QVariantMap first = f.model.preview();
+        f.model.advancePreview();
+        const QVariantMap second = f.model.preview();
+        QVERIFY(first.value(u"clockX"_s) != second.value(u"clockX"_s)
+            || first.value(u"clockY"_s) != second.value(u"clockY"_s));
+        QVERIFY(first.value(u"color"_s) != second.value(u"color"_s));
+        QVERIFY(previewed.size() >= 2);
+        // Strong hides nothing in the preview but dims it; a fixed place stays.
+        f.at(u"clock_position"_s);
+        f.press(Qt::Key_Return);
+        f.choose(u"Top left"_s);
+        QCOMPARE(f.controller.settings().clockPosition(), u"top_left"_s);
+        f.model.advancePreview();
+        QCOMPARE(f.model.preview().value(u"clockX"_s).toDouble(), 0.0);
+        QCOMPARE(f.model.preview().value(u"clockY"_s).toDouble(), 0.0);
+        QCOMPARE(f.model.preview().value(u"style"_s).toString(), u"Aerial"_s);
+        // Hidden, it does not step.
+        f.at(u"cache_limit_mb"_s);
+        previewed.clear();
+        f.model.advancePreview();
+        QCOMPARE(previewed.size(), 0);
+        // Its timer steps it every 3 s.
+        f.at(u"show_clock"_s);
+        QVERIFY(previewed.wait(4000));
     }
 
     void statusCard()
@@ -412,7 +474,7 @@ private Q_SLOTS:
         QCOMPARE(f.model.pageHint(), u"How each picture moves while it shows"_s);
         QCOMPARE(f.labels(),
             (QStringList {
-                u"Default: Ken Burns"_s, u"Ken Burns"_s, u"Pan"_s, u"Cross-fade"_s, u"Still"_s }));
+                u"Default: Aerial"_s, u"Aerial"_s, u"Pan"_s, u"Cross-fade"_s, u"Still"_s }));
         QCOMPARE(f.model.item(), 1); // the cursor starts on the value in use
         QVERIFY(f.model.items().at(1).toMap().value(u"selected"_s).toBool());
         f.press(Qt::Key_Up);
@@ -425,7 +487,7 @@ private Q_SLOTS:
         QCOMPARE(f.model.message(), u"Saved"_s);
         f.press(Qt::Key_Return);
         QCOMPARE(f.model.item(), 2);
-        f.choose(u"Default: Ken Burns"_s);
+        f.choose(u"Default: Aerial"_s);
         QCOMPARE(f.controller.settings().style(), u"kenburns"_s);
         // Numbers list their steps.
         f.at(u"overscan"_s);
@@ -1011,7 +1073,7 @@ private Q_SLOTS:
             f.model.hint(), u"OK: on/off   Left/Right: off/on   Back: sections   Default: On"_s);
         f.at(u"style"_s);
         QCOMPARE(f.model.hint(),
-            u"Left/Right: change   OK: all choices   Back: sections   Default: Ken Burns"_s);
+            u"Left/Right: change   OK: all choices   Back: sections   Default: Aerial"_s);
         f.press(Qt::Key_Return);
         QCOMPARE(f.model.hint(), u"Up/Down: move   OK: choose   Back: cancel"_s);
         f.at(u"interval"_s);
@@ -1241,10 +1303,10 @@ private Q_SLOTS:
                 model.key(Qt::Key_Down);
             }
         };
-        for (const QString &key :
-            { u"style"_s, u"collection"_s, u"interval"_s, u"idle_timeout"_s, u"overscan"_s,
-                u"cache_limit_mb"_s, u"music_players"_s, u"ignored_inhibitors"_s, u"albums"_s,
-                u"reset_all"_s, u"clear_cache"_s, u"forget_immich"_s, u"taken_after"_s }) {
+        for (const QString &key : { u"style"_s, u"collection"_s, u"interval"_s, u"idle_timeout"_s,
+                 u"overscan"_s, u"clock_position"_s, u"relocate_minutes"_s, u"cache_limit_mb"_s,
+                 u"music_players"_s, u"ignored_inhibitors"_s, u"albums"_s, u"reset_all"_s,
+                 u"clear_cache"_s, u"forget_immich"_s, u"taken_after"_s }) {
             model.locate(key);
             model.key(Qt::Key_Return);
             QTRY_VERIFY2(!model.busy(), qPrintable(key + u" "_s + model.message()));
@@ -1499,6 +1561,10 @@ private Q_SLOTS:
                     key(Qt::Key_Return);
                     onRow(index); // restored
                     QVERIFY2(now().toString() != value, qPrintable(name));
+                    // Strong set the rows below to its last values; Off gives them others for
+                    // their own turn.
+                    if (name == u"burn_in_protection"_s)
+                        key(Qt::Key_Right);
                 } else if (kind == u"text"_s) {
                     key(Qt::Key_Return);
                     typeInto(server.base().toString());
@@ -1601,7 +1667,7 @@ private Q_SLOTS:
         }
         // Every row was reached, and every setting changed by keys (the source went to Immich and
         // back with "Forget Immich").
-        QCOMPARE(visited.size(), 34);
+        QCOMPARE(visited.size(), 38);
         const QJsonObject after = f.controller.settings().toJson();
         for (const KeySpec &spec : settingKeys()) {
             const QString name = QString::fromLatin1(spec.name);

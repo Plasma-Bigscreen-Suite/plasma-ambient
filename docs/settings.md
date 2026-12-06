@@ -11,7 +11,9 @@ top a status card shows the version, whether Ambient runs (or is showing picture
 Home Assistant bridge (`bigscreen-bridge`) runs, whether Immich answers, and how much space the
 downloaded pictures take. Below it the sections are on the left and the selected section's
 settings on the right, each with a one-line explanation; for Pictures and On screen a small
-preview shows the screen with the current clock, date, song and edge margin. A line above the
+preview shows the screen with the current clock, date, song and edge margin, and where the text
+goes and in what colour as burn-in protection moves it (it steps to the next place every 3
+seconds). A line above the
 bottom bar shows the last result ("Saved", or why a value was refused), and the bar says what the
 keys do on the focused row and what its default is.
 
@@ -41,11 +43,15 @@ Every change is saved at once and applies without a restart.
 | General | Paused video waits | `paused_video_timeout` | Not at all to 24 hours, default 5 minutes: how long a paused video keeps Ambient away |
 | Pictures | Pictures from | `source` | Scenic collections (default), Immich |
 | Pictures | Collection | `collection` | Everything (default), Mountains & national parks, Cities & architecture, Oceans & coastlines, Forests, Earth & space, Landmarks, Seasonal |
-| Pictures | Motion style | `style` | Ken Burns (default), Pan, Cross-fade, Still |
+| Pictures | Motion style | `style` | Aerial (default, the value is `kenburns`), Pan, Cross-fade, Still. Aerial: the picture never stands still. A panorama (or a picture much taller than the screen) travels along its long side from one end to the other; any other picture drifts slowly from one corner towards the opposite one while it zooms gently in or out (between 9.6 and 16 %). The move lasts as long as the picture shows, at a steady pace of at most 40 pixels a second at 1080p, and the next picture fades in while both keep moving. |
 | Pictures | Each picture for | `interval` | 5 seconds to 1 hour, default 45 seconds |
 | On screen | Clock, Date, Playing song | `show_clock`, `show_date`, `show_music` | On (default), Off |
 | On screen | Movement | `motion` | Full (default), Reduced, None; also the settings window's own animations |
 | On screen | Edge margin | `overscan` | 0 to 10 %, default 5: keeps the clock and credits clear of the screen's edges; the settings window follows it |
+| On screen | Burn-in protection | `burn_in_protection` | Off, Standard (default), Strong; sets the three rows below (see [Burn-in protection](#burn-in-protection)) |
+| On screen | Clock position | `clock_position` | Moving (default), or a fixed place: `top_left`, `top`, `top_right`, `right`, `bottom_right`, `bottom`, `bottom_left`, `left` |
+| On screen | Text colour | `text_color` | White (the original look), Shifting (default), Dim (for OLED screens) |
+| On screen | Move at least every | `relocate_minutes` | 1 to 60 minutes, default 5 |
 | Immich | Immich server | | The address of your Immich server, for example `https://photos.example.org` |
 | Immich | Immich API key | | Entered here only; never shown again |
 | Immich | Test connection | | Says whether the server answers and which permission the key lacks |
@@ -68,6 +74,56 @@ Every change is saved at once and applies without a restart.
 
 The Immich rows matter only with "Pictures from: Immich". See [immich.md](immich.md).
 
+## Burn-in protection
+
+What Ambient draws over the pictures (the clock, the date, the playing song with its progress
+line, and the picture's title and credit) could otherwise sit at the same place for hours.
+Burn-in protection keeps it moving:
+
+- **It moves.** With `clock_position` = `moving`, the clock block goes to another place at every
+  new picture: one of the four corners or the middle of an edge, inside the edge margin, never the
+  same place twice in a row. The title and credit take the other side of the screen (top and
+  bottom swap; left and right swap), so the two never meet. Ambient reads a small copy of each
+  photo and picks the place where both sit over the darkest and calmest part of it; when it
+  cannot (a video, or every place is alike) it goes three places on clockwise, which visits all
+  eight. However long `interval` is, the text moves at least every `relocate_minutes` minutes,
+  also over the fallback screen when there are no pictures.
+- **It drifts.** Between moves the text drifts slowly and without stopping, by up to 24 pixels
+  (48 with Strong) at 1080p, on the same path as the minutes go by.
+- **It changes colour.** `text_color` = `shifting` changes the text to another soft tint and
+  brightness at every move, while it is out of sight: warm white, pale blue, pale green, amber,
+  lavender and grey. `dim` is a warm grey at about 60 % brightness. `white` is the original look.
+- **It stays readable.** The shade behind the text gets as dark as the photo behind it needs: the
+  main lines keep a contrast of at least 4.5:1 and the fainter lines 3:1 (the WCAG AA levels)
+  against the brightest part of the photo behind them, as Ambient estimates it; it is never
+  lighter than the original 35 %.
+
+| Level | `clock_position` | `text_color` | `relocate_minutes` | Drift | Also |
+| --- | --- | --- | --- | --- | --- |
+| Off | `bottom_right` | `white` | 5 | none | the original look: the clock bottom right, the credits top right |
+| Standard (default) | `moving` | `shifting` | 5 | 24 px | |
+| Strong | `moving` | `dim` | 2 | 48 px | the text is hidden for the last quarter of each stay (of each picture, or of each `relocate_minutes`, whichever is shorter) |
+
+Choosing a level sets the three keys it stands for; change them afterwards to fine-tune (the
+level stays as chosen and still decides the drift and the hiding). In `configure`, a key given
+together with the level wins over the level's value.
+
+With **Movement** (`motion`) at Reduced or None the protection stays on: the text still moves at
+every picture and every `relocate_minutes`, but as a cut (it is gone in one frame and back in
+the other place in the next) and without the drift, and the colour changes with it. With Full,
+the text fades out, moves and fades back in.
+
+Nothing else Ambient shows stands still: the fallback screen (shown when there are no pictures)
+is a gradient whose colours change all the time, a video plays and loops (and pauses only while
+the screen is off), and the song's progress line moves with the clock block. There is no logo.
+
+### Your own aerial videos
+
+Ambient ships no videos. To show aerial-style footage of your own, put the videos in Immich (an
+album of them, for example), then set **Pictures from** to Immich, **Albums** to that album and
+**Show** to Videos (or Photos and videos). Videos play muted and loop for the picture's time;
+they are shown as they are, with no pan or zoom.
+
 `plasma-ambient-service --screenshot DIR` draws every section and one page of each kind into
 `DIR` as 1920x1080 pictures, off screen and with a fresh configuration (nothing of yours is read
 or changed).
@@ -75,9 +131,13 @@ or changed).
 ## From the command line, links and Home Assistant
 
 `plasma-ambient configure KEY=VALUE...`, the link `plasma-ambient://configure?KEY=VALUE&...` and the
-suite's bridge accept the keys in the table above (in seconds, megabytes and percent; tags as
+suite's bridge accept the keys in the table above (in seconds, minutes for `relocate_minutes`,
+megabytes and percent; tags as
 Immich tag ids; dates as `YYYY-MM-DD` or `none`), except `idle_source`, `music_players` and
-`ignored_inhibitors`, which only the television sets.
+`ignored_inhibitors`, which only the television sets. The burn-in keys (`burn_in_protection`,
+`clock_position`, `text_color`, `relocate_minutes`) work from the command line and links; the
+bridge checks the keys it forwards against its own list, which does not have them yet.
+`plasma-ambient state` shows them too, after the keys of the suite's contract.
 
 Lists are comma separated (`albums=ID,ID`; `albums=` clears the list). Booleans are `true` and
 `false`. A value out of range is refused with `invalid_request` and nothing changes.

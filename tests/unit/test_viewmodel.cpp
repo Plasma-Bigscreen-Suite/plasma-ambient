@@ -65,7 +65,9 @@ private Q_SLOTS:
         QStringList expected = { u"protocol"_s, u"component"_s, u"version"_s, u"ready"_s,
             u"state"_s, u"capabilities"_s, u"enabled"_s, u"source"_s, u"collection"_s,
             u"collections"_s, u"style"_s, u"interval"_s, u"show_clock"_s, u"show_date"_s,
-            u"show_music"_s, u"idle_timeout"_s, u"immich"_s, u"current"_s };
+            u"show_music"_s, u"idle_timeout"_s, u"immich"_s, u"current"_s,
+            // Beyond the contract, which allows more keys.
+            u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s };
         keys.sort();
         expected.sort();
         QCOMPARE(keys, expected);
@@ -85,6 +87,10 @@ private Q_SLOTS:
         QCOMPARE(state.value(u"interval"_s).toInt(), Settings().interval());
         QCOMPARE(state.value(u"idle_timeout"_s).toInt(), Settings().idleTimeout());
         QCOMPARE(state.value(u"style"_s).toString(), u"kenburns"_s);
+        QCOMPARE(state.value(u"burn_in_protection"_s).toString(), u"standard"_s);
+        QCOMPARE(state.value(u"clock_position"_s).toString(), u"moving"_s);
+        QCOMPARE(state.value(u"text_color"_s).toString(), u"shifting"_s);
+        QCOMPARE(state.value(u"relocate_minutes"_s).toInt(), 5);
         QCOMPARE(state.value(u"immich"_s).toObject().value(u"configured"_s).toBool(), true);
         QCOMPARE(state.value(u"immich"_s).toObject().value(u"connected"_s).toBool(), false);
     }

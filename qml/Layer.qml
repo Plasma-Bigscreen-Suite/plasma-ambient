@@ -1,5 +1,6 @@
 // One picture moving from one transform to another. The picture fades in once it has loaded,
-// so a slow or failed load never shows a blank frame.
+// so a slow or failed load never shows a blank frame. The move is made of Animators: it runs on
+// the render thread at the display's rate, so a busy moment elsewhere cannot make it judder.
 import QtQuick
 
 Item {
@@ -10,8 +11,9 @@ Item {
 
     signal failed
 
-    function show(source, from, to, duration, fade) {
+    function show(source, from, to, duration, fade, size) {
         move.stop();
+        image.sourceSize = size;
         image.width = from.width;
         image.height = from.height;
         image.x = from.x;
@@ -60,8 +62,6 @@ Item {
         smooth: true
         mipmap: true
         transformOrigin: Item.TopLeft
-        sourceSize.width: pictureLayer.width * 1.25
-        sourceSize.height: pictureLayer.height * 1.25
         fillMode: Image.Stretch
         onStatusChanged: {
             if (image.status === Image.Ready && pictureLayer.pendingFade > 0)
@@ -74,27 +74,27 @@ Item {
     ParallelAnimation {
         id: move
 
+        objectName: "move"
         paused: move.running && !pictureLayer.running
 
-        NumberAnimation {
+        XAnimator {
             id: moveX
 
+            objectName: "moveX"
             target: image
-            property: "x"
         }
 
-        NumberAnimation {
+        YAnimator {
             id: moveY
 
+            objectName: "moveY"
             target: image
-            property: "y"
         }
 
-        NumberAnimation {
+        ScaleAnimator {
             id: moveScale
 
             target: image
-            property: "scale"
         }
     }
 

@@ -2,8 +2,15 @@
 
 What Plasma Ambient does not do, or does not do yet.
 
-- **No depth or parallax.** Pictures move with a Ken Burns zoom, a pan or a crossfade; there is no
-  depth map and no 3D effect.
+- **No depth or parallax.** Pictures move with the aerial travel and zoom, a pan or a crossfade;
+  there is no depth map and no 3D effect.
+- **No bundled aerial videos.** Ambient ships no footage. Your own aerial-style videos play from
+  Immich: see [settings.md](settings.md#your-own-aerial-videos).
+- **Burn-in protection reduces, it does not remove, the risk.** It covers what Ambient draws; it
+  cannot help with the picture itself if one picture is shown for hours (`interval` up to 1 hour)
+  or with other applications. Its brightness estimate reads a 48-cell-wide copy of each photo; a
+  small bright spot can be missed. Videos are not read: the scrim behind the text assumes a
+  bright video.
 - **Immich photos are the `preview` size**, not the original. On a 4K television a preview can be
   softer than the screen.
 - **No album art and no player controls.** The song line shows the title, the artist and the

@@ -14,6 +14,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 
 #include <functional>
@@ -67,9 +68,11 @@ class SettingsController : public QObject {
     // An Immich request is under way.
     Q_PROPERTY(bool busy READ busy NOTIFY messageChanged)
     // The preview of the screen with the current settings, shown for the sections whose settings
-    // are visual: {"clock", "date", "music"} (bools) and "style" (its label).
+    // are visual: {"clock", "date", "music"} (bools), "style" (the caption), the places of the
+    // clock block and the credits ("clockX", "clockY", "creditsX", "creditsY": 0, 0.5 or 1),
+    // the text "color" and the "scrim". While it is shown it steps through the moves every 3 s.
     Q_PROPERTY(bool previewShown READ previewShown NOTIFY focusChanged)
-    Q_PROPERTY(QVariantMap preview READ preview NOTIFY rowsChanged)
+    Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged)
     // The window follows the motion and overscan settings too.
     Q_PROPERTY(int motionMs READ motionMs NOTIFY rowsChanged)
     Q_PROPERTY(double overscan READ overscan NOTIFY rowsChanged)
@@ -114,6 +117,8 @@ public:
     // Puts the cursor on the row of `key` (its section, page "rows"); false when there is none.
     // For tests and screenshots: the remote gets there with key().
     bool locate(const QString &key);
+    // The preview's next move; also called by its timer. Nothing while the preview is hidden.
+    void advancePreview();
 
     // A key from the remote (Qt::Key); `autoRepeat` while it is held. true when it was used.
     Q_INVOKABLE bool key(int key, bool autoRepeat = false);
@@ -127,6 +132,7 @@ Q_SIGNALS:
     void focusChanged();
     void messageChanged();
     void closeRequested();
+    void previewChanged();
     // Ambient was started from "Preview now"; the window steps aside until it ends.
     void previewStarted();
 
@@ -192,6 +198,8 @@ private:
     QString m_message;
     bool m_busy = false;
     bool m_bridgePresent = false;
+    QTimer m_previewTimer;
+    int m_previewStep = 0;
 };
 
 // The text of an Immich result for the settings window; `permission` names what a 403 lacked.

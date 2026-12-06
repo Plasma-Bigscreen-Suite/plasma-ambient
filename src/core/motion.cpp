@@ -28,6 +28,11 @@ Motion parseMotion(const QString &motion)
 
 namespace {
 
+// A picture whose frame shows this share of its long side or less travels along it.
+constexpr double kLongSide = 0.6;
+// The fastest an aerial travel goes, in pixels a second at 1080p.
+constexpr double kPace = 40.0;
+
 // Where a crop of `size` may start on one axis so that [faceLow, faceHigh] stays inside it.
 struct Range {
     double low;
@@ -96,7 +101,7 @@ double zoomLimit(const Frame &frame, double wanted)
 } // namespace
 
 MotionPath planMotion(QSizeF image, QSizeF view, const QList<QRectF> &faces, Style style,
-    Motion motion, const Random &random)
+    Motion motion, const Random &random, double seconds)
 {
     if (image.isEmpty() || view.isEmpty())
         return { QRectF(0, 0, 1, 1), QRectF(0, 0, 1, 1) };
@@ -123,13 +128,40 @@ MotionPath planMotion(QSizeF image, QSizeF view, const QList<QRectF> &faces, Sty
         return { place(frame, zoom, across, begin), place(frame, zoom, across, end) };
     }
 
-    // Ken Burns: zoom in or out by up to 18 % (9 % reduced) and drift between two random spots.
-    const double deep = zoomLimit(frame, 1.0 + 0.18 * amount);
-    const double shallow = 1.0 + (deep - 1.0) * 0.15;
+    // Aerial (the style is called kenburns): the picture is never still and moves at a steady
+    // pace. A panorama, or a picture much taller than the view, travels along its long side from
+    // one end to the other; any other picture drifts diagonally across a slightly larger frame
+    // while it zooms gently in or out.
+    // The share of the room the move uses: never faster than the steady pace, so a short
+    // interval does not race across. `room` is the whole travel in view pixels.
+    const auto share = [&](double room) {
+        const double pace = seconds > 0 ? kPace * view.height() / 1080 * seconds / room : 1.0;
+        return std::min(0.5 + 0.5 * amount, pace);
+    };
+    const bool sideways = frame.cover.width() < frame.cover.height();
+    if (std::min(frame.cover.width(), frame.cover.height()) <= kLongSide) {
+        const double room = sideways
+            ? (1 - frame.cover.width()) * view.width() / frame.cover.width()
+            : (1 - frame.cover.height()) * view.height() / frame.cover.height();
+        const double start = random(2) == 0 ? 0.0 : 1.0;
+        const double begin = 0.5 + (start - 0.5) * share(room);
+        const double end = 0.5 - (start - 0.5) * share(room);
+        if (sideways)
+            return { place(frame, 1.0, begin, 0.5), place(frame, 1.0, end, 0.5) };
+        return { place(frame, 1.0, 0.5, begin), place(frame, 1.0, 0.5, end) };
+    }
+    const double deep = zoomLimit(frame, 1.0 + 0.16 * amount);
+    const double shallow = 1.0 + (deep - 1.0) * 0.6;
     const bool zoomIn = random(2) == 0;
-    const QRectF wide = place(frame, shallow, uniform(random, 0, 1), uniform(random, 0, 1));
-    const QRectF close = place(frame, deep, uniform(random, 0, 1), uniform(random, 0, 1));
-    return zoomIn ? MotionPath { wide, close } : MotionPath { close, wide };
+    const double startX = random(2) == 0 ? 0.0 : 1.0;
+    const double startY = random(2) == 0 ? 0.0 : 1.0;
+    const double travel = share((1 - 1 / deep) * view.width());
+    const auto at = [&](double zoom, double end) {
+        return place(
+            frame, zoom, 0.5 + (startX - 0.5) * travel * end, 0.5 + (startY - 0.5) * travel * end);
+    };
+    return zoomIn ? MotionPath { at(shallow, 1), at(deep, -1) }
+                  : MotionPath { at(deep, 1), at(shallow, -1) };
 }
 
 ItemTransform itemTransform(const QRectF &crop, QSizeF image, QSizeF view)
