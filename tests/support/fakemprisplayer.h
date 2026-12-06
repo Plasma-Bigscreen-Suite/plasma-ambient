@@ -14,6 +14,9 @@ public:
     qlonglong lengthUs = 0;
     qlonglong positionUs = 0;
     double rate = 1.0;
+    // When set, sent instead of positionUs and lengthUs: some players send doubles.
+    QVariant positionValue;
+    QVariant lengthValue;
     int getAlls = 0;
     // When set, GetAll is answered only by sendHeldReplies.
     bool holdReplies = false;
@@ -75,7 +78,8 @@ private:
     {
         return { { QStringLiteral("PlaybackStatus"), status },
             { QStringLiteral("Metadata"), metadata() }, { QStringLiteral("Rate"), rate },
-            { QStringLiteral("Position"), positionUs } };
+            { QStringLiteral("Position"),
+                positionValue.isValid() ? positionValue : QVariant(positionUs) } };
     }
     QList<QDBusMessage> m_held;
     static QString player() { return QStringLiteral("org.mpris.MediaPlayer2.Player"); }
@@ -83,7 +87,8 @@ private:
     {
         return { { QStringLiteral("xesam:title"), title },
             { QStringLiteral("xesam:artist"), artists },
-            { QStringLiteral("mpris:length"), lengthUs } };
+            { QStringLiteral("mpris:length"),
+                lengthValue.isValid() ? lengthValue : QVariant(lengthUs) } };
     }
 };
 
