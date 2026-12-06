@@ -236,6 +236,12 @@ Item {
             root.showSlide();
         }
 
+        function onMoveChanged() {
+            const front = root.frontIsA ? layerA : layerB;
+            front.retarget(root.bridge.from, root.bridge.to, root.bridge.moveDuration,
+                           root.bridge.pictureSize);
+        }
+
         target: root.bridge
     }
 

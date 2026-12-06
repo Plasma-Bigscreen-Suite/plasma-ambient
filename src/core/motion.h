@@ -42,4 +42,17 @@ struct ItemTransform {
 
 ItemTransform itemTransform(const QRectF &crop, QSizeF image, QSizeF view);
 
+// The crop a fraction `t` (0..1) of the way along a path.
+QRectF cropAt(const MotionPath &path, double t);
+
+// The largest texture side decoded, in device pixels; most GPUs take 8192 or more.
+constexpr double kMaxTextureSide = 8192;
+
+// The size (in the view's logical pixels, as QML's Image.sourceSize takes it; Qt decodes at that
+// times the device pixel ratio) to decode a picture at for a move between two transforms: enough
+// for the deepest zoom, never more than the picture has, and never more than kMaxTextureSide
+// device pixels a side. A smaller texture is stretched over the item: softer, never smaller.
+QSizeF decodeSize(
+    const ItemTransform &from, const ItemTransform &to, QSizeF image, double devicePixelRatio);
+
 } // namespace ambient
