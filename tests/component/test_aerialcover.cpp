@@ -11,6 +11,7 @@
 #include "viewbridge.h"
 
 #include <QGuiApplication>
+#include <QMap>
 #include <QPainter>
 #include <QQuickItem>
 #include <QQuickView>
@@ -36,6 +37,21 @@ QString writePicture(const QTemporaryDir &dir, QSize size)
     for (int x = 0; x < size.width(); x += std::max(4, size.width() / 40))
         painter.fillRect(
             QRect(x, 0, std::max(1, size.width() / 200), size.height()), QColor(250, 250, 250));
+    painter.end();
+    image.save(path);
+    return path;
+}
+
+// A picture with one dark part (`dark`, normalised) and the rest bright.
+QString writeShaded(const QTemporaryDir &dir, QSize size, const QRectF &dark, int index)
+{
+    const QString path = dir.filePath(u"shaded-%1.png"_s.arg(index));
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(QColor(225, 220, 205));
+    QPainter painter(&image);
+    painter.fillRect(QRectF(dark.x() * size.width(), dark.y() * size.height(),
+                         dark.width() * size.width(), dark.height() * size.height()),
+        QColor(20, 24, 30));
     painter.end();
     image.save(path);
     return path;
@@ -176,10 +192,23 @@ private Q_SLOTS:
         }
     }
 
-    // At the television's size and density the clock block, with a long song line, and the
-    // credits stay inside the screen, never overlap, and the times never get wider than the block.
-    void blocksStayApartAtTheTelevisionSize()
+    void blocksSpreadOverAnHour_data()
     {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("one picture all hour") << 0;
+        QTest::newRow("a different picture every 4 minutes") << 1;
+        QTest::newRow("a video") << 2;
+        QTest::newRow("the fallback") << 3;
+    }
+
+    // At the television's size and density, over an hour of relocations every five minutes, the
+    // clock block (with a long song line) and the credits stay inside the screen and never
+    // overlap; the clock visits at least six of the eight places and none holds it more than 30 %
+    // of the hour; two places are further apart than the drift could ever bring them together;
+    // and the times never get wider than their block.
+    void blocksSpreadOverAnHour()
+    {
+        QFETCH(int, kind);
         QTemporaryDir temp;
         SettingsStore store { temp.path() };
         Controller controller { store, u"1.0.0"_s };
@@ -187,7 +216,7 @@ private Q_SLOTS:
         ViewBridge bridge { clock, ambient::test::fixed(0.5) };
         AmbientWindow window { controller, bridge };
         bridge.setSettings(
-            configure(Settings(), { { u"interval"_s, 600 } }, { u"all"_s }).settings);
+            configure(Settings(), { { u"interval"_s, 3600 } }, { u"all"_s }).settings);
         controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = true; });
         QTRY_VERIFY(window.exposed());
         auto *view = qobject_cast<QQuickView *>(window.window());
@@ -200,7 +229,20 @@ private Q_SLOTS:
         item.region = u"Slovenia"_s;
         item.attribution = u"Jane Doe · CC BY-SA 4.0 · Wikimedia Commons"_s;
         item.size = QSize(1920, 1080);
-        bridge.showPicture(writePicture(temp, item.size), item);
+        // Pictures dark on one side: the darkest-place rule alone would keep to two places.
+        const QList<QRectF> darkSides { QRectF(0, 0, 0.4, 1), QRectF(0, 0, 1, 0.35),
+            QRectF(0.6, 0, 0.4, 1), QRectF(0, 0.65, 1, 0.35) };
+        const auto show = [&](int index) {
+            if (kind == 3) {
+                bridge.showFallback();
+                return;
+            }
+            MediaItem shown = item;
+            if (kind == 2)
+                shown.kind = u"video"_s;
+            bridge.showPicture(writeShaded(temp, item.size, darkSides[index % 4], index), shown);
+        };
+        show(0);
         Track track;
         track.busName = u"org.mpris.MediaPlayer2.sendspin"_s;
         track.kind = PlayerKind::Music;
@@ -218,29 +260,72 @@ private Q_SLOTS:
         QVERIFY(clockSpot && credits && times);
         QTRY_COMPARE(times->property("text").toString(), u"0:23 / 1:23:20"_s);
         const QRectF screen(0, 0, 1707, 960);
-        QList<QRectF> places;
-        for (qint64 t = 0; t <= 3600000; t += 10000) {
-            if (t > 0 && t % 600000 == 0)
-                bridge.showPicture(writePicture(temp, item.size), item);
+        constexpr qint64 step = 10000;
+        constexpr qint64 hour = 3600000;
+        QMap<std::pair<double, double>, qint64> timeAt;
+        QMap<std::pair<double, double>, QList<QRectF>> rectsAt;
+        for (qint64 t = 0; t < hour; t += step) {
+            if (kind == 1 && t > 0 && t % 240000 == 0)
+                show(int(t / 240000));
             bridge.refreshOverlay();
             QCoreApplication::processEvents();
             const QRectF clockAt = rectOf(clockSpot);
             const QRectF creditsAt = rectOf(credits);
-            const QRectF place(clockAt.topLeft(), creditsAt.topLeft());
-            if (!places.contains(place))
-                places.append(place);
-            QVERIFY2(screen.contains(clockAt) && screen.contains(creditsAt),
-                qPrintable(u"at %1 s"_s.arg(t / 1000)));
-            QVERIFY2(!clockAt.intersects(creditsAt), qPrintable(u"at %1 s"_s.arg(t / 1000)));
+            const std::pair place { bridge.clockAlignX(), bridge.clockAlignY() };
+            timeAt[place] += step;
+            if (!rectsAt[place].contains(clockAt))
+                rectsAt[place].append(clockAt);
+            const QString where
+                = u"at %1 s: clock %2,%3 %4x%5 (%6,%7), credits %8,%9 %10x%11"_s.arg(t / 1000)
+                      .arg(clockAt.x())
+                      .arg(clockAt.y())
+                      .arg(clockAt.width())
+                      .arg(clockAt.height())
+                      .arg(place.first)
+                      .arg(place.second)
+                      .arg(creditsAt.x())
+                      .arg(creditsAt.y())
+                      .arg(creditsAt.width())
+                      .arg(creditsAt.height());
+            // The fallback has no credits.
+            QVERIFY2(
+                screen.contains(clockAt) && (creditsAt.isEmpty() || screen.contains(creditsAt)),
+                qPrintable(where));
+            QVERIFY2(!clockAt.intersects(creditsAt), qPrintable(where));
             QVERIFY(clockAt.width() <= screen.width() / 2);
             QVERIFY(times->width() <= times->parentItem()->width());
-            clock.advance(10000);
+            clock.advance(step);
         }
-        // The blocks did move about.
-        QVERIFY2(places.size() >= 2, qPrintable(QString::number(places.size())));
-        QTRY_COMPARE_WITH_TIMEOUT(clockSpot->opacity(), 1.0, 5000);
-        QTest::qWait(1700);
-        keep(view->grabWindow(), u"scene"_s);
+        QString shares;
+        for (auto it = timeAt.cbegin(); it != timeAt.cend(); ++it) {
+            shares += u"(%1,%2) %3 min; "_s.arg(it.key().first)
+                          .arg(it.key().second)
+                          .arg(it.value() / 60000.0);
+        }
+        QVERIFY2(timeAt.size() >= 6, qPrintable(shares));
+        for (const qint64 time : std::as_const(timeAt))
+            QVERIFY2(double(time) / hour <= 0.30, qPrintable(shares));
+        // The drift moves each block at most the strong amplitude either way: blocks at two
+        // places are further apart than twice that, so the drift never brings one onto the
+        // other's pixels.
+        const double drift = 48 * bridge.unit();
+        const QList<QList<QRectF>> rects = rectsAt.values();
+        for (qsizetype a = 0; a < rects.size(); ++a) {
+            for (qsizetype b = a + 1; b < rects.size(); ++b) {
+                for (const QRectF &first : rects[a]) {
+                    for (const QRectF &second : rects[b]) {
+                        const double apart = std::max(
+                            std::abs(first.x() - second.x()), std::abs(first.y() - second.y()));
+                        QVERIFY2(apart > 2 * drift, qPrintable(u"%1 px apart"_s.arg(apart)));
+                    }
+                }
+            }
+        }
+        if (kind == 0) {
+            QTRY_COMPARE_WITH_TIMEOUT(clockSpot->opacity(), 1.0, 5000);
+            QTest::qWait(1700);
+            keep(view->grabWindow(), u"scene"_s);
+        }
     }
 };
 

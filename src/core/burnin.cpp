@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace ambient {
 
@@ -112,7 +113,7 @@ Anchor creditsAnchor(Anchor clock)
     case Anchor::TopRight:
         return Anchor::BottomRight;
     case Anchor::Right:
-        return Anchor::Left;
+        return Anchor::TopLeft;
     case Anchor::BottomRight:
         return Anchor::TopRight;
     case Anchor::Bottom:
@@ -122,7 +123,7 @@ Anchor creditsAnchor(Anchor clock)
     case Anchor::Left:
         break;
     }
-    return Anchor::Right;
+    return Anchor::BottomRight;
 }
 
 QPointF anchorAlignment(Anchor anchor)
@@ -186,26 +187,37 @@ RegionLight regionLight(const LumaGrid &grid, const QList<QRectF> &crops, const 
     return light;
 }
 
-Anchor nextAnchor(std::optional<Anchor> previous, const LumaGrid &grid, const QList<QRectF> &crops)
+Anchor nextAnchor(const QList<Anchor> &recent, const LumaGrid &grid, const QList<QRectF> &crops)
 {
-    const int start
-        = previous ? static_cast<int>(*previous) + 3 : static_cast<int>(Anchor::BottomRight);
-    if (grid.isEmpty())
-        return anchorAt(start);
-    std::optional<Anchor> best;
-    double bestScore = 0;
+    const int start = recent.isEmpty() ? static_cast<int>(Anchor::BottomRight)
+                                       : static_cast<int>(recent.last()) + 3;
+    // How many places ago each candidate was taken; never: further back than any.
+    const auto age = [&recent](Anchor anchor) {
+        const qsizetype index = recent.lastIndexOf(anchor);
+        return index < 0 ? qsizetype(kAnchorCount) + recent.size() : recent.size() - index;
+    };
+    QList<std::pair<Anchor, double>> candidates;
+    double best = 0;
     for (int offset = 0; offset < kAnchorCount; ++offset) {
         const Anchor candidate = anchorAt(start + offset);
-        if (candidate == previous)
+        // Not where it was lately, and the credits not where they are now: two clock places
+        // share a credits place.
+        if (age(candidate) <= kRecentPlaces
+            || (!recent.isEmpty() && creditsAnchor(candidate) == creditsAnchor(recent.last())))
             continue;
         const double candidateScore = score(regionLight(grid, crops, clockRegion(candidate)))
             + score(regionLight(grid, crops, creditsRegion(creditsAnchor(candidate))));
-        if (!best || candidateScore < bestScore - 1e-9) {
-            best = candidate;
-            bestScore = candidateScore;
-        }
+        best = candidates.isEmpty() ? candidateScore : std::min(best, candidateScore);
+        candidates.append({ candidate, candidateScore });
     }
-    return *best;
+    // Of the places about as good as the best, the one left alone longest; in clockwise order
+    // from three steps on when that is alike too.
+    std::optional<Anchor> chosen;
+    for (const auto &[candidate, candidateScore] : std::as_const(candidates)) {
+        if (candidateScore <= best + kNearTie && (!chosen || age(candidate) > age(*chosen)))
+            chosen = candidate;
+    }
+    return *chosen;
 }
 
 Rgb textTint(TextColor color, int step)
@@ -352,11 +364,11 @@ const OverlayParams &OverlayPlan::params() const
 
 void OverlayPlan::place(qint64 nowMs)
 {
-    if (m_params.moving)
-        m_anchor = nextAnchor(
-            m_step > 0 ? std::optional<Anchor>(m_anchor) : std::nullopt, m_grid, m_crops);
-    else
-        m_anchor = m_params.fixed;
+    m_anchor = m_params.moving ? nextAnchor(m_recent, m_grid, m_crops) : m_params.fixed;
+    // A fixed place counts too: moving again starts somewhere else.
+    m_recent.append(m_anchor);
+    if (m_recent.size() > kAnchorCount)
+        m_recent.removeFirst();
     ++m_step;
     m_phase = Phase::Shown;
     m_placedAt = nowMs;
