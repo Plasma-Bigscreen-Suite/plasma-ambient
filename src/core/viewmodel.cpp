@@ -77,6 +77,11 @@ QJsonObject stateJson(const StateInputs &inputs)
     state.insert(QStringLiteral("show_date"), settings.showDate());
     state.insert(QStringLiteral("show_music"), settings.showMusic());
     state.insert(QStringLiteral("idle_timeout"), settings.idleTimeout());
+    // Beyond the contract: the burn-in protection, so the bridge can show it.
+    state.insert(QStringLiteral("burn_in_protection"), settings.burnInProtection());
+    state.insert(QStringLiteral("clock_position"), settings.clockPosition());
+    state.insert(QStringLiteral("text_color"), settings.textColor());
+    state.insert(QStringLiteral("relocate_minutes"), settings.relocateMinutes());
     state.insert(QStringLiteral("immich"), immich);
     state.insert(
         QStringLiteral("current"), currentJson(inputs.current, settings.exposePhotoDetails()));

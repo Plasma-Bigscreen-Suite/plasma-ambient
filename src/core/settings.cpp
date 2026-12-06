@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include "burnin.h"
+
 #include <QDate>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -35,6 +37,10 @@ const char *const kDefaults = R"({
     "paused_video_timeout": 300,
     "expose_photo_details": false,
     "overscan": 5,
+    "burn_in_protection": "standard",
+    "clock_position": "moving",
+    "text_color": "shifting",
+    "relocate_minutes": 5,
     "music_players": ["sendspin", "spotify", "mpd", "music", "elisa", "strawberry", "amberol",
                       "rhythmbox", "lollypop", "audacious", "cantata", "navidrome", "plexamp"],
     "ignored_inhibitors": ["org.kde.plasmashell"],
@@ -160,6 +166,11 @@ const QList<KeySpec> &settingKeys()
         { "paused_video_timeout", KeyType::Int, 0, 86400, "", false },
         { "expose_photo_details", KeyType::Bool, 0, 0, "", false },
         { "overscan", KeyType::Int, 0, 10, "", false },
+        { "burn_in_protection", KeyType::Choice, 0, 0, "off|standard|strong", false },
+        { "clock_position", KeyType::Choice, 0, 0,
+            "moving|top_left|top|top_right|right|bottom_right|bottom|bottom_left|left", false },
+        { "text_color", KeyType::Choice, 0, 0, "white|shifting|dim", false },
+        { "relocate_minutes", KeyType::Int, 1, 60, "", false },
         { "music_players", KeyType::Names, 0, 32, "", true },
         { "ignored_inhibitors", KeyType::Names, 0, 32, "", true },
         { "idle_source", KeyType::Choice, 0, 0, "honour_inhibitors|input_only", true },
@@ -298,6 +309,26 @@ int Settings::overscan() const
     return number("overscan");
 }
 
+QString Settings::burnInProtection() const
+{
+    return text("burn_in_protection");
+}
+
+QString Settings::clockPosition() const
+{
+    return text("clock_position");
+}
+
+QString Settings::textColor() const
+{
+    return text("text_color");
+}
+
+int Settings::relocateMinutes() const
+{
+    return number("relocate_minutes");
+}
+
 QStringList Settings::musicPlayers() const
 {
     return list("music_players");
@@ -364,6 +395,15 @@ ConfigureResult configure(const Settings &current, const QJsonObject &arguments,
             return result;
         }
         result.settings.m_values.insert(it.key(), it.value());
+    }
+    // A protection level sets the keys it stands for, unless they were given too.
+    const QJsonValue level = arguments.value(QLatin1String("burn_in_protection"));
+    if (level.isString()) {
+        const QJsonObject preset = protectionPreset(parseProtection(level.toString()));
+        for (auto it = preset.begin(); it != preset.end(); ++it) {
+            if (!arguments.contains(it.key()))
+                result.settings.m_values.insert(it.key(), it.value());
+        }
     }
     const Checked dates = checkDates(result.settings.m_values);
     if (!dates.ok) {

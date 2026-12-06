@@ -65,6 +65,10 @@ public:
     int pausedVideoTimeout() const;
     bool exposePhotoDetails() const;
     int overscan() const;
+    QString burnInProtection() const;
+    QString clockPosition() const;
+    QString textColor() const;
+    int relocateMinutes() const;
     QStringList musicPlayers() const;
     QStringList ignoredInhibitors() const;
     QString idleSource() const;

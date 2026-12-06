@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QTest>
 
 using namespace ambient;
@@ -41,6 +42,10 @@ private Q_SLOTS:
         QCOMPARE(settings.pausedVideoTimeout(), 300);
         QVERIFY(!settings.exposePhotoDetails());
         QCOMPARE(settings.overscan(), 5);
+        QCOMPARE(settings.burnInProtection(), u"standard"_s);
+        QCOMPARE(settings.clockPosition(), u"moving"_s);
+        QCOMPARE(settings.textColor(), u"shifting"_s);
+        QCOMPARE(settings.relocateMinutes(), 5);
         QVERIFY(settings.musicPlayers().contains(u"sendspin"_s));
         QCOMPARE(settings.ignoredInhibitors(), QStringList { u"org.kde.plasmashell"_s });
         QCOMPARE(settings.idleSource(), u"honour_inhibitors"_s);
@@ -60,12 +65,13 @@ private Q_SLOTS:
     void configurableIsTheContractListWithItsAdditions()
     {
         // contracts.md section 3: the table's keys plus motion, cache_limit_mb,
-        // paused_video_timeout, expose_photo_details and overscan.
+        // paused_video_timeout, expose_photo_details and overscan; and the burn-in protection.
         QStringList expected = { u"enabled"_s, u"source"_s, u"collection"_s, u"style"_s,
             u"interval"_s, u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"idle_timeout"_s,
             u"albums"_s, u"people"_s, u"people_match"_s, u"favorites"_s, u"tags"_s,
             u"taken_after"_s, u"taken_before"_s, u"media"_s, u"motion"_s, u"cache_limit_mb"_s,
-            u"paused_video_timeout"_s, u"expose_photo_details"_s, u"overscan"_s };
+            u"paused_video_timeout"_s, u"expose_photo_details"_s, u"overscan"_s,
+            u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s };
         expected.sort();
         QStringList keys = Settings().configurable().keys();
         keys.sort();
@@ -79,6 +85,93 @@ private Q_SLOTS:
         QCOMPARE(result.settings.motion(), u"none"_s);
         QVERIFY(!configure(Settings(), { { u"overscan"_s, 11 } }, collections).ok);
         QVERIFY(!configure(Settings(), { { u"cache_limit_mb"_s, 63 } }, collections).ok);
+    }
+
+    void protectionLevelSetsItsKeys_data()
+    {
+        QTest::addColumn<QString>("level");
+        QTest::addColumn<QString>("position");
+        QTest::addColumn<QString>("color");
+        QTest::addColumn<int>("minutes");
+        QTest::newRow("off") << u"off"_s << u"bottom_right"_s << u"white"_s << 5;
+        QTest::newRow("standard") << u"standard"_s << u"moving"_s << u"shifting"_s << 5;
+        QTest::newRow("strong") << u"strong"_s << u"moving"_s << u"dim"_s << 2;
+    }
+
+    void protectionLevelSetsItsKeys()
+    {
+        QFETCH(QString, level);
+        QFETCH(QString, position);
+        QFETCH(QString, color);
+        QFETCH(int, minutes);
+        // Start from values no level gives, so every key visibly changes.
+        const Settings start = configure(Settings(),
+            { { u"clock_position"_s, u"top"_s }, { u"text_color"_s, u"white"_s },
+                { u"relocate_minutes"_s, 60 } },
+            collections)
+                                   .settings;
+        const ConfigureResult result
+            = configure(start, { { u"burn_in_protection"_s, level } }, collections);
+        QVERIFY2(result.ok, qPrintable(result.message));
+        QCOMPARE(result.settings.burnInProtection(), level);
+        QCOMPARE(result.settings.clockPosition(), position);
+        QCOMPARE(result.settings.textColor(), color);
+        QCOMPARE(result.settings.relocateMinutes(), minutes);
+        // A key given with the level wins over the level's value.
+        const ConfigureResult tuned = configure(start,
+            { { u"burn_in_protection"_s, level }, { u"text_color"_s, u"dim"_s },
+                { u"relocate_minutes"_s, 7 } },
+            collections);
+        QCOMPARE(tuned.settings.textColor(), u"dim"_s);
+        QCOMPARE(tuned.settings.relocateMinutes(), 7);
+        QCOMPARE(tuned.settings.clockPosition(), position);
+        // The individual keys alone leave the level as it is.
+        const ConfigureResult alone
+            = configure(result.settings, { { u"clock_position"_s, u"left"_s } }, collections);
+        QCOMPARE(alone.settings.burnInProtection(), level);
+        QCOMPARE(alone.settings.clockPosition(), u"left"_s);
+    }
+
+    void burnInKeysAreValidated_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QJsonValue>("value");
+        QTest::addColumn<QString>("message");
+        QTest::newRow("level") << u"burn_in_protection"_s << QJsonValue(u"max"_s)
+                               << u"burn_in_protection must be one of: off, standard, strong"_s;
+        QTest::newRow("level type")
+            << u"burn_in_protection"_s << QJsonValue(true)
+            << u"burn_in_protection must be one of: off, standard, strong"_s;
+        QTest::newRow("position") << u"clock_position"_s << QJsonValue(u"centre"_s)
+                                  << u"clock_position must be one of: moving, top_left, top, "
+                                     "top_right, right, bottom_right, bottom, bottom_left, left"_s;
+        QTest::newRow("colour") << u"text_color"_s << QJsonValue(u"red"_s)
+                                << u"text_color must be one of: white, shifting, dim"_s;
+        QTest::newRow("too often") << u"relocate_minutes"_s << QJsonValue(0)
+                                   << u"relocate_minutes must be between 1 and 60"_s;
+        QTest::newRow("too rare") << u"relocate_minutes"_s << QJsonValue(61)
+                                  << u"relocate_minutes must be between 1 and 60"_s;
+        QTest::newRow("fraction") << u"relocate_minutes"_s << QJsonValue(2.5)
+                                  << u"relocate_minutes must be a whole number"_s;
+    }
+
+    void burnInKeysAreValidated()
+    {
+        QFETCH(QString, key);
+        QFETCH(QJsonValue, value);
+        QFETCH(QString, message);
+        const ConfigureResult result = configure(Settings(), { { key, value } }, collections);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.message, message);
+        // Next to a valid level, nothing is applied either.
+        QJsonObject both { { u"burn_in_protection"_s, u"strong"_s } };
+        both.insert(key, value);
+        QVERIFY(!configure(Settings(), both, collections).ok);
+        // The ends of the range are allowed.
+        QCOMPARE(configure(Settings(), { { u"relocate_minutes"_s, 60 } }, collections)
+                     .settings.relocateMinutes(),
+            60);
+        QVERIFY(configure(Settings(), { { u"relocate_minutes"_s, 1 } }, collections).ok);
     }
 
     void findSettingKeyKnowsEveryKey()
@@ -222,8 +315,14 @@ private Q_SLOTS:
             { u"ignored_inhibitors"_s, QJsonArray { u"bad/name"_s } },
             { u"collection"_s, u"gone"_s },
             { u"unknown"_s, true },
+            { u"clock_position"_s, u"middle"_s },
+            { u"relocate_minutes"_s, 0 },
+            { u"text_color"_s, u"dim"_s },
         };
         const Settings settings = settingsFromJson(stored, collections);
+        QCOMPARE(settings.clockPosition(), u"moving"_s);
+        QCOMPARE(settings.relocateMinutes(), 5);
+        QCOMPARE(settings.textColor(), u"dim"_s);
         QCOMPARE(settings.interval(), 90);
         QCOMPARE(settings.style(), u"kenburns"_s);
         QCOMPARE(settings.musicPlayers(), QStringList { u"mpd"_s });
