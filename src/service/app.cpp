@@ -17,6 +17,10 @@
 #include "viewbridge.h"
 #include "waylandidlenotifier.h"
 
+#ifdef AMBIENT_TEST_HOOKS
+#include "fifoidlesource.h"
+#endif
+
 #include <QFile>
 #include <QGuiApplication>
 #include <QLoggingCategory>
@@ -64,6 +68,17 @@ void quitOnSignals(QCoreApplication &app)
     }
 }
 
+// The compositor's idle notifications; in a test build, PLASMA_AMBIENT_IDLE_FIFO instead.
+std::unique_ptr<IdleSource> makeIdleSource()
+{
+#ifdef AMBIENT_TEST_HOOKS
+    const QString fifo = qEnvironmentVariable("PLASMA_AMBIENT_IDLE_FIFO");
+    if (!fifo.isEmpty())
+        return std::make_unique<FifoIdleSource>(fifo);
+#endif
+    return std::make_unique<WaylandIdleNotifier>();
+}
+
 int usage()
 {
     QTextStream(stderr) << "usage: plasma-ambient-service [--version | --self-check | "
@@ -105,7 +120,7 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_immich(std::make_unique<ImmichClient>(*m_http, systemRandom)),
       m_slideshow(std::make_unique<Slideshow>(
           *m_cache, *m_scenic, *m_immich, *m_bridge, *m_controller, *m_clock, systemRandom)),
-      m_idle(std::make_unique<WaylandIdleNotifier>()),
+      m_idle(makeIdleSource()),
       m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus)),
       m_settingsWindow(std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich,
           [this](const Secrets &secrets) { applySecrets(secrets); }))
@@ -143,7 +158,13 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         [this] { m_bridge->setTracks(m_activation->players().tracks()); });
 }
 
-App::~App() = default;
+App::~App()
+{
+    // The windows go first: a window that is showing reports on its way out that it is hidden,
+    // and the parts that react to that must still exist.
+    m_settingsWindow.reset();
+    m_window.reset();
+}
 
 void App::applySecrets(const Secrets &secrets)
 {

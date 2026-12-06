@@ -1,3 +1,4 @@
+#include "ambientwindow.h"
 #include "app.h"
 #include "controller.h"
 #include "dbusendpoint.h"
@@ -119,6 +120,19 @@ private Q_SLOTS:
         QCOMPARE(busProperty(u"State"_s).toString(), u"active"_s);
         execute(u"{\"id\":\"b\",\"command\":\"stop\"}"_s);
         QTRY_COMPARE_WITH_TIMEOUT(watcher.changes.size(), 2, 5000);
+    }
+
+    void endsCleanlyWhileShowing()
+    {
+        QTemporaryDir temp;
+        {
+            App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+            QCOMPARE(app.start(), kExitOk);
+            QVERIFY(execute(u"{\"id\":\"show\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(app.window().exposed(), 5000);
+            // On the way out the window reports that it is hidden; nothing it tells is gone yet.
+        }
+        QVERIFY(!QDBusConnection::sessionBus().interface()->isServiceRegistered(service));
     }
 
     void executeOverTheBus()
