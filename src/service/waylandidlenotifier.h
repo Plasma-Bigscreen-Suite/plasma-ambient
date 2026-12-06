@@ -10,6 +10,7 @@ namespace ambient {
 
 class IdleNotifierGlobal;
 class IdleNotification;
+class SeatGlobal;
 
 class WaylandIdleNotifier : public IdleSource {
     Q_OBJECT
@@ -29,6 +30,7 @@ private:
     void setIdle(bool idle);
 
     std::unique_ptr<IdleNotifierGlobal> m_global;
+    std::unique_ptr<SeatGlobal> m_seat;
     std::unique_ptr<IdleNotification> m_notification;
     std::chrono::milliseconds m_timeout { 0 };
     IdleMode m_mode = IdleMode::HonourInhibitors;
