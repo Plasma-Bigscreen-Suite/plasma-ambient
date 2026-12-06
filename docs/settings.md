@@ -99,13 +99,17 @@ line, and the picture's title and credit) could otherwise sit at the same place 
 Burn-in protection keeps it moving:
 
 - **It moves.** With `clock_position` = `moving`, the clock block goes to another place at every
-  new picture: one of the four corners or the middle of an edge, inside the edge margin, never the
-  same place twice in a row. The title and credit take the other side of the screen (top and
-  bottom swap; left and right swap), so the two never meet. Ambient reads a small copy of each
-  photo and picks the place where both sit over the darkest and calmest part of it; when it
-  cannot (a video, or every place is alike) it goes three places on clockwise, which visits all
-  eight. However long `interval` is, the text moves at least every `relocate_minutes` minutes,
-  also over the fallback screen when there are no pictures.
+  new picture: one of the four corners or the middle of an edge, inside the edge margin. The title
+  and credit take the other side of the screen: top and bottom swap, and when the clock is in the
+  middle of the left or right edge the credits go to the far corner of the other side (bottom
+  right, top left), so the two never meet. The clock never goes back to any of its last five
+  places, and never to a place that would leave the credits where they are, so over an hour it
+  visits at least six of the eight places and no place holds it for more than a sixth of the time.
+  Of the places left, Ambient reads a small copy of each photo and picks the one where both blocks
+  sit over the darkest and calmest part of it; of places that are about as good, and when it
+  cannot read the picture (a video, the fallback screen), it takes the one left alone longest.
+  However long `interval` is, the text moves at least every `relocate_minutes` minutes, also over
+  the fallback screen when there are no pictures.
 - **It drifts.** Between moves the text drifts slowly and without stopping, by up to 24 pixels
   (48 with Strong) at 1080p, on the same path as the minutes go by.
 - **It changes colour.** `text_color` = `shifting` changes the text to another soft tint and

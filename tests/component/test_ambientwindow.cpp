@@ -416,18 +416,22 @@ private Q_SLOTS:
         QCOMPARE(bridge.clockAlignX(), 0.0);
         QCOMPARE(bridge.clockAlignY(), 0.5);
         QCOMPARE(bridge.clockTextAlign(), int(Qt::AlignLeft));
+        // The credits at the far corner, not beside the clock.
         QCOMPARE(bridge.creditsAlignX(), 1.0);
+        QCOMPARE(bridge.creditsAlignY(), 1.0);
         QCOMPARE(bridge.creditsTextAlign(), int(Qt::AlignRight));
         QVERIFY(bridge.textColor() != first);
         QVERIFY(overlay.size() >= 2);
-        // The fallback moves them too (it is dark everywhere: the rotation decides).
+        // The fallback moves them too (it is dark everywhere: the rotation decides). Three
+        // places on, the top right, would leave the credits where they are: the right edge.
         bridge.showFallback();
         clock.advance(1600);
         bridge.refreshOverlay();
         QCOMPARE(bridge.overlay().step(), 3);
         QCOMPARE(bridge.clockAlignX(), 1.0);
-        QCOMPARE(bridge.clockAlignY(), 0.0);
-        QCOMPARE(bridge.creditsAlignY(), 1.0);
+        QCOMPARE(bridge.clockAlignY(), 0.5);
+        QCOMPARE(bridge.creditsAlignX(), 0.0);
+        QCOMPARE(bridge.creditsAlignY(), 0.0);
         // Running, the timer brings the next step.
         bridge.showPicture(u"/nonexistent/b.jpg"_s, picture(QSize(3000, 2000)));
         bridge.setRunning(true);
@@ -435,8 +439,9 @@ private Q_SLOTS:
         clock.advance(1600);
         QTRY_VERIFY_WITH_TIMEOUT(bridge.overlayShown(), 3000);
         QCOMPARE(bridge.overlay().step(), 4);
-        QCOMPARE(bridge.clockAlignX(), 0.5);
-        QCOMPARE(bridge.clockTextAlign(), int(Qt::AlignHCenter));
+        QCOMPARE(bridge.clockAlignX(), 0.0);
+        QCOMPARE(bridge.clockAlignY(), 0.0);
+        QCOMPARE(bridge.clockTextAlign(), int(Qt::AlignLeft));
         bridge.setRunning(false);
         QVERIFY(!bridge.overlayTimerActive());
     }

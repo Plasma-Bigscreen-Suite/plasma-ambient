@@ -2,6 +2,7 @@
 
 #include <QTest>
 
+#include <random>
 #include <set>
 
 using namespace ambient;
@@ -27,6 +28,14 @@ LumaGrid split(int width, int height, int darkColumns)
             grid.values.append(x < darkColumns ? 0.0 : 1.0);
     }
     return grid;
+}
+
+// What nextAnchor() weighs for a place: how bright and busy it is behind both blocks.
+double placeScore(const LumaGrid &grid, const QList<QRectF> &crops, Anchor anchor)
+{
+    const RegionLight clock = regionLight(grid, crops, clockRegion(anchor));
+    const RegionLight credits = regionLight(grid, crops, creditsRegion(creditsAnchor(anchor)));
+    return clock.mean + clock.spread + credits.mean + credits.spread;
 }
 
 double encodedToLuminance(double value)
@@ -96,11 +105,18 @@ private Q_SLOTS:
             const auto clock = static_cast<Anchor>(index);
             const Anchor credits = creditsAnchor(clock);
             QVERIFY(credits != clock);
-            QCOMPARE(creditsAnchor(credits), clock);
             QVERIFY(!clockRegion(clock).intersects(creditsRegion(credits)));
+            // Never side by side: one is above the other, whatever their widths.
+            const QRectF clockBand = clockRegion(clock);
+            const QRectF creditsBand = creditsRegion(credits);
+            QVERIFY(
+                clockBand.bottom() <= creditsBand.top() || creditsBand.bottom() <= clockBand.top());
             for (const QRectF &region : { clockRegion(clock), creditsRegion(credits) })
                 QVERIFY(QRectF(0, 0, 1, 1).contains(region));
         }
+        QCOMPARE(creditsAnchor(Anchor::TopLeft), Anchor::BottomLeft);
+        QCOMPARE(creditsAnchor(Anchor::Left), Anchor::BottomRight);
+        QCOMPARE(creditsAnchor(Anchor::Right), Anchor::TopLeft);
         QCOMPARE(anchorAlignment(Anchor::TopLeft), QPointF(0, 0));
         QCOMPARE(anchorAlignment(Anchor::Bottom), QPointF(0.5, 1));
         QCOMPARE(anchorAlignment(Anchor::Right), QPointF(1, 0.5));
@@ -145,33 +161,133 @@ private Q_SLOTS:
 
     void withoutAPictureTheAnchorsRotateThroughAllPlaces()
     {
-        std::optional<Anchor> previous;
-        std::set<Anchor> seen;
-        for (int step = 0; step < kAnchorCount; ++step) {
-            const Anchor next = nextAnchor(previous, LumaGrid(), { });
-            QVERIFY(next != previous);
-            seen.insert(next);
-            previous = next;
+        QList<Anchor> recent;
+        for (int step = 0; step < 3 * kAnchorCount; ++step)
+            recent.append(nextAnchor(recent, LumaGrid(), { }));
+        // All eight places in the first eight moves, and then again in the next eight.
+        for (int round = 0; round < 3; ++round) {
+            const QList<Anchor> eight = recent.mid(round * kAnchorCount, kAnchorCount);
+            QCOMPARE(int(std::set<Anchor>(eight.begin(), eight.end()).size()), kAnchorCount);
         }
-        QCOMPARE(int(seen.size()), kAnchorCount);
-        QCOMPARE(nextAnchor(std::nullopt, LumaGrid(), { }), Anchor::BottomRight);
+        QCOMPARE(nextAnchor({ }, LumaGrid(), { }), Anchor::BottomRight);
+        QCOMPARE(nextAnchor({ Anchor::BottomRight }, LumaGrid(), { }), Anchor::Left);
         // A picture that is the same everywhere changes nothing.
         const LumaGrid even { 2, 2, { 0.4, 0.4, 0.4, 0.4 } };
-        QCOMPARE(nextAnchor(Anchor::BottomRight, even, { QRectF(0, 0, 1, 1) }),
-            nextAnchor(Anchor::BottomRight, LumaGrid(), { }));
+        QCOMPARE(nextAnchor({ Anchor::BottomRight }, even, { QRectF(0, 0, 1, 1) }),
+            nextAnchor({ Anchor::BottomRight }, LumaGrid(), { }));
     }
 
-    void theBlocksAvoidTheBrightSide()
+    void theBlocksAvoidTheBrightSideFirst()
     {
-        // Dark on the left, bright on the right: the clock and the credits both stay left, and
-        // alternate between the two places where both are over the dark side.
+        // Dark on the left, bright on the right: the first two places are the two where the
+        // clock and the credits are both over the dark side, then the darkest of the rest.
         const LumaGrid grid = split(20, 10, 9);
         const QList<QRectF> crops { QRectF(0, 0, 1, 1) };
-        Anchor anchor = nextAnchor(std::nullopt, grid, crops);
-        QCOMPARE(anchor, Anchor::BottomLeft);
-        anchor = nextAnchor(anchor, grid, crops);
-        QCOMPARE(anchor, Anchor::TopLeft);
-        QCOMPARE(nextAnchor(anchor, grid, crops), Anchor::BottomLeft);
+        QList<Anchor> recent { nextAnchor({ }, grid, crops) };
+        QCOMPARE(recent.last(), Anchor::BottomLeft);
+        recent.append(nextAnchor(recent, grid, crops));
+        QCOMPARE(recent.last(), Anchor::TopLeft);
+        // Not back to the bottom left: it was there too recently.
+        const Anchor third = nextAnchor(recent, grid, crops);
+        QVERIFY(third != Anchor::BottomLeft && third != Anchor::TopLeft);
+    }
+
+    void ofPlacesAlikeTheOneLeftLongestWins()
+    {
+        const LumaGrid even { 2, 2, { 0.4, 0.4, 0.4, 0.4 } };
+        // Every place used, the top left longest ago: it is the one, though clockwise order from
+        // three steps on would give the top right.
+        const QList<Anchor> recent { Anchor::TopLeft, Anchor::Top, Anchor::TopRight, Anchor::Right,
+            Anchor::BottomRight, Anchor::Bottom, Anchor::BottomLeft, Anchor::Left };
+        QCOMPARE(nextAnchor(recent, even, { QRectF(0, 0, 1, 1) }), Anchor::TopLeft);
+        QCOMPARE(nextAnchor(recent, LumaGrid(), { }), Anchor::TopLeft);
+    }
+
+    void placesSpreadTheWear_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("no picture") << 0;
+        QTest::newRow("one picture, dark left") << 1;
+        QTest::newRow("one picture, dark top left corner") << 2;
+        QTest::newRow("one picture, bright top") << 3;
+        QTest::newRow("a different picture each time") << 4;
+        QTest::newRow("random pictures") << 5;
+    }
+
+    void placesSpreadTheWear()
+    {
+        QFETCH(int, kind);
+        std::mt19937 random(7);
+        std::uniform_real_distribution<double> luma(0.0, 1.0);
+        const QList<QRectF> crops { QRectF(0, 0, 1, 1) };
+        const auto gridFor = [&](int step) {
+            LumaGrid grid { 16, 9, { } };
+            for (int y = 0; y < grid.height; ++y) {
+                for (int x = 0; x < grid.width; ++x) {
+                    double value = 0;
+                    switch (kind) {
+                    case 0:
+                        return LumaGrid();
+                    case 1:
+                        value = x < 6 ? 0.05 : 0.95;
+                        break;
+                    case 2:
+                        value = x < 6 && y < 4 ? 0.0 : 1.0;
+                        break;
+                    case 3:
+                        value = y < 4 ? 1.0 : 0.1;
+                        break;
+                    case 4: // the dark side goes round the screen
+                        value = (step % 4 == 0          ? x < 6
+                                        : step % 4 == 1 ? y < 3
+                                        : step % 4 == 2 ? x > 9
+                                                        : y > 5)
+                            ? 0.0
+                            : 1.0;
+                        break;
+                    default:
+                        value = luma(random);
+                    }
+                    grid.values.append(value);
+                }
+            }
+            return grid;
+        };
+        QList<Anchor> placed;
+        QList<Anchor> recent;
+        for (int step = 0; step < 60; ++step) {
+            const LumaGrid grid = gridFor(step);
+            const Anchor next = nextAnchor(recent, grid, crops);
+            // Still picture-aware: as good as the best place it was allowed, near enough.
+            double best = 1e9;
+            for (int index = 0; index < kAnchorCount; ++index) {
+                const auto candidate = static_cast<Anchor>(index);
+                if (recent.mid(std::max<qsizetype>(0, recent.size() - kRecentPlaces))
+                        .contains(candidate)
+                    || (!recent.isEmpty()
+                        && creditsAnchor(candidate) == creditsAnchor(recent.last())))
+                    continue;
+                best = std::min(best, placeScore(grid, crops, candidate));
+            }
+            QVERIFY(placeScore(grid, crops, next) <= best + kNearTie + 1e-9);
+            // The credits move too.
+            if (!recent.isEmpty())
+                QVERIFY(creditsAnchor(next) != creditsAnchor(recent.last()));
+            placed.append(next);
+            recent.append(next);
+            if (recent.size() > kAnchorCount)
+                recent.removeFirst();
+        }
+        // Any six in a row are all different; any twelve (an hour of five-minute stays) visit at
+        // least six places and none more than twice.
+        for (qsizetype from = 0; from + 12 <= placed.size(); ++from) {
+            const QList<Anchor> six = placed.mid(from, kRecentPlaces + 1);
+            QCOMPARE(int(std::set<Anchor>(six.begin(), six.end()).size()), kRecentPlaces + 1);
+            const QList<Anchor> twelve = placed.mid(from, 12);
+            QVERIFY(std::set<Anchor>(twelve.begin(), twelve.end()).size() >= 6);
+            for (int index = 0; index < kAnchorCount; ++index)
+                QVERIFY(twelve.count(static_cast<Anchor>(index)) <= 2);
+        }
     }
 
     void tintsCycleAndWhiteStaysWhite()
@@ -388,6 +504,12 @@ private Q_SLOTS:
         plan.configure(params(true, TextColor::Shifting, 0), 4500);
         QVERIFY(plan.shown());
         QCOMPARE(plan.params().fadeMs, qint64(0));
+        // From a fixed place back to moving: the next place is another one.
+        plan.configure(params(false, TextColor::White, 0), 5000);
+        QCOMPARE(plan.anchor(), Anchor::Left);
+        plan.configure(params(true, TextColor::White, 0), 6000);
+        plan.relocate(7000);
+        QVERIFY(plan.anchor() != Anchor::Left);
     }
 
     void scrimsFollowThePictureBehind()

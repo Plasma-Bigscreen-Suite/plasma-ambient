@@ -264,7 +264,8 @@ private Q_SLOTS:
                                << invalid << u"twice"_s;
         QJsonArray many;
         for (int i = 0; i < 21; ++i)
-            many.append(QStringLiteral("6f1c2a3b-1d2e-4f50-8a9b-0c1d2e3f4a%1").arg(i, 2, 10, u'0'));
+            many.append(QStringLiteral("6f1c2a3b-1d2e-4f50-8a9b-0c1d2e3f4a%1")
+                    .arg(i, 2, 10, QLatin1Char('0')));
         QTest::newRow("too many") << QJsonObject { { u"people"_s, many } } << invalid
                                   << u"at most 20"_s;
         QTest::newRow("bad date") << QJsonObject { { u"taken_after"_s, u"2020-02-30"_s } }

@@ -31,8 +31,10 @@ std::optional<Anchor> parseAnchor(const QString &position);
 // `relocate_minutes`.
 QJsonObject protectionPreset(Protection protection);
 
-// Where the credits go while the clock is at `clock`: the other side of the screen (top and
-// bottom swap; the middle of the left and right edges swap), so the two never meet.
+// Where the credits go while the clock is at `clock`: the other side of the screen, so the two
+// never meet. Top and bottom swap; from the middle of the left or right edge the credits go to
+// the far corner of the other edge (bottom right, top left), since two blocks side by side in
+// the middle would not fit across a screen when each takes nearly half its width.
 Anchor creditsAnchor(Anchor clock);
 // Where a block at `anchor` sits between the margins: 0, 0.5 or 1 across and down.
 QPointF anchorAlignment(Anchor anchor);
@@ -59,10 +61,17 @@ struct RegionLight {
 
 RegionLight regionLight(const LumaGrid &grid, const QList<QRectF> &crops, const QRectF &region);
 
-// The clock's next anchor; never `previous`. With a grid, the place where the clock and the
-// credits sit over the darkest and calmest parts of the picture; without one (or when every place
-// is alike), three steps on clockwise, which visits all eight places before repeating.
-Anchor nextAnchor(std::optional<Anchor> previous, const LumaGrid &grid, const QList<QRectF> &crops);
+// The clock's next anchor, after the places in `recent` (oldest first, the current one last).
+// The last kRecentPlaces places are never taken again, so any kRecentPlaces + 1 places in a row
+// are all different and no place holds more than one stay in six; nor is the place whose credits
+// would stay where they are. Of the places left, the one
+// where the clock and the credits sit over the darkest and calmest parts of the picture wins;
+// places within kNearTie of it count as alike, and of those the one used longest ago wins. With
+// no grid (a video, the fallback) every place is alike, so the one left alone longest wins,
+// starting three steps on clockwise.
+constexpr int kRecentPlaces = 5;
+constexpr double kNearTie = 0.1;
+Anchor nextAnchor(const QList<Anchor> &recent, const LumaGrid &grid, const QList<QRectF> &crops);
 
 struct Rgb {
     double r = 1.0;
@@ -135,6 +144,7 @@ private:
     QList<QRectF> m_crops { QRectF(0, 0, 1, 1) };
     Phase m_phase = Phase::Shown;
     Anchor m_anchor = Anchor::BottomRight;
+    QList<Anchor> m_recent; // the places taken, oldest first, at most eight
     int m_step = 0;
     qint64 m_placedAt = 0;
     qint64 m_fadeEnd = 0;

@@ -3,7 +3,8 @@
 # "user" archive (the Qt the televisions run) and installs the packages of the given profiles.
 # `contract` also installs the suite's contract kit (ci/contract-kit.txt) into /opt/kit-venv;
 # `sdk` installs Qt 6.8.3 from the Qt SDK into /opt/qt with aqtinstall (ci/sdk.txt), for the
-# release build.
+# release build and the tests on that Qt (with Qt Multimedia, which the tests' videos use; the
+# release build does not link it).
 # The keyring is vendored and pinned by hash; its primary key fingerprint is
 # 444D ABCF 3667 D028 3F89 4EDD E6D4 7362 5575 1E5D.
 set -eu
@@ -39,6 +40,6 @@ case " $* " in
     *" sdk "*)
         [ -d /opt/qt/6.8.3/gcc_64 ] || {
             python3 -m venv /opt/aqt-venv && /opt/aqt-venv/bin/pip install --quiet -r "$here/sdk.txt"
-            /opt/aqt-venv/bin/aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O /opt/qt
+            /opt/aqt-venv/bin/aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia -O /opt/qt
         } ;;
 esac
