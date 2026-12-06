@@ -238,13 +238,18 @@ private Q_SLOTS:
         file.close();
         app.cache().add(u"commons-1"_s, { });
         QCOMPARE(cell(4), u"2 MB of 1 GB"_s);
-        model->activate(model->locate(u"clear_cache"_s));
-        model->togglePicked(1);
+        // OK, then Down from Cancel to the button, and OK.
+        model->locate(u"clear_cache"_s);
+        model->key(Qt::Key_Return);
+        model->key(Qt::Key_Down);
+        model->key(Qt::Key_Return);
         QCOMPARE(app.cache().totalBytes(), 0);
         // A new Immich server goes to the client.
-        model->activate(model->locate(u"immich_server"_s));
+        model->locate(u"immich_server"_s);
+        model->key(Qt::Key_Return);
         QVERIFY(model->submitText(u"https://immich.example"_s));
-        model->activate(model->locate(u"immich_key"_s));
+        model->locate(u"immich_key"_s);
+        model->key(Qt::Key_Return);
         QVERIFY(model->submitText(u"k"_s));
         QVERIFY(app.immich().configured());
     }

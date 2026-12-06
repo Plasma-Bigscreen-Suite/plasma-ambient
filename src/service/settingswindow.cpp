@@ -24,36 +24,30 @@ const auto kSettingsUrl = QStringLiteral("qrc:/qt/qml/org/bigscreen/ambient/Sett
 
 } // namespace
 
-ThemeIconProvider::ThemeIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) { }
+IconImages::IconImages() : QQuickImageProvider(QQuickImageProvider::Image) { }
 
-QImage ThemeIconProvider::requestImage(const QString &id, QSize *size, const QSize &requested)
+QImage IconImages::requestImage(const QString &id, QSize *size, const QSize &requested)
 {
-    const QSize wanted = requested.isEmpty() ? QSize(48, 48) : requested;
-    const QString name = id.section(u'/', 0, 0);
-    // A theme without the icon, or without an SVG engine, gives a null image: the letter shows.
-    QImage image = QIcon::fromTheme(name).pixmap(wanted).toImage();
+    // Before its layout an Image may ask for nothing at all.
+    const int asked = qMax(requested.width(), requested.height());
+    const int side = asked > 0 ? asked : 64;
+    QIcon icon = QIcon::fromTheme(id);
+    if (icon.isNull())
+        icon = QIcon::fromTheme(QLatin1String(kFallbackIcon));
+    QImage image = icon.pixmap(side, side).toImage();
     if (image.isNull()) {
-        image = QImage(wanted, QImage::Format_ARGB32_Premultiplied);
+        // No icon theme at all: a light disc, so the layout keeps its shape.
+        image = QImage(side, side, QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::transparent);
         QPainter painter(&image);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0x5e, 0xa2, 0xff));
-        painter.drawRoundedRect(image.rect(), wanted.width() / 4.0, wanted.height() / 4.0);
-        QFont font = painter.font();
-        font.setPixelSize(wanted.height() * 3 / 5);
-        font.setBold(true);
-        painter.setFont(font);
-        painter.setPen(Qt::white);
-        painter.drawText(image.rect(), Qt::AlignCenter, id.section(u'/', 1, 1));
+        painter.setBrush(QColor(255, 255, 255, 200));
+        painter.drawEllipse(QRectF(side * 0.15, side * 0.15, side * 0.7, side * 0.7));
     }
     *size = image.size();
     return image;
 }
-
-namespace {
-
-} // namespace
 
 SettingsWindow::SettingsWindow(Controller &controller, SettingsStore &store, ImmichClient &immich,
     SettingsHooks hooks, QObject *parent)
@@ -96,7 +90,7 @@ QWindow *SettingsWindow::window() const
 QString SettingsWindow::checkView()
 {
     QQmlEngine engine;
-    engine.addImageProvider(QStringLiteral("themeicon"), new ThemeIconProvider);
+    engine.addImageProvider(QStringLiteral("icon"), new IconImages);
     QQmlComponent component(&engine, QUrl(kSettingsUrl));
     return component.isReady() ? QString() : component.errorString();
 }
@@ -131,7 +125,7 @@ bool SettingsWindow::open()
     if (QIcon::themeName().isEmpty() || QIcon::themeName() == QLatin1String("hicolor"))
         QIcon::setThemeName(QStringLiteral("breeze-dark"));
     QIcon::setFallbackThemeName(QStringLiteral("breeze"));
-    m_view->engine()->addImageProvider(QStringLiteral("themeicon"), new ThemeIconProvider);
+    m_view->engine()->addImageProvider(QStringLiteral("icon"), new IconImages);
     m_view->setTitle(QStringLiteral("Ambient settings"));
     m_view->setColor(QColor(0x14, 0x18, 0x1f));
     m_view->setResizeMode(QQuickView::SizeRootObjectToView);
@@ -169,30 +163,34 @@ QStringList SettingsWindow::screenshots(const QString &directory)
         if (grab(file))
             written.append(file);
     };
-    // Every section, focused on its first row, then the sections column.
+    // The sections column on each section, then one page of every kind.
     for (int section = 0; section < model.sections().size(); ++section) {
-        model.selectSection(section);
         shot(QStringLiteral("section-%1")
                 .arg(model.sections()
                         .at(section)
                         .toMap()
-                        .value(QStringLiteral("label"))
+                        .value(QStringLiteral("title"))
                         .toString()
                         .toLower()
                         .replace(u' ', u'-')));
+        model.key(Qt::Key_Down);
     }
-    model.back();
-    shot(QStringLiteral("sections-focused"));
-    model.enterRows();
-    // A choice page, a number page, a text entry, a secret entry and a confirmation.
-    for (const char *key : { "style", "interval", "taken_after", "immich_key", "reset_all" }) {
-        model.activate(model.locate(QString::fromLatin1(key)));
-        if (model.area() == QLatin1String("page") && model.picker() == QLatin1String("taken_after"))
-            model.togglePicked(0); // "Change…" opens the text entry
-        shot(QStringLiteral("page-%1").arg(QString::fromLatin1(key).replace(u'_', u'-')));
-        model.back();
-    }
-    model.selectSection(0);
+    const auto page = [&](const char *key, std::initializer_list<int> keys, const char *name) {
+        model.locate(QString::fromLatin1(key));
+        for (const int pressed : keys)
+            model.key(pressed);
+        shot(QString::fromLatin1(name));
+    };
+    page("show_clock", { }, "rows-on-screen");
+    page("style", { Qt::Key_Return }, "style-choices");
+    page("interval", { }, "rows-pictures");
+    page("taken_after", { Qt::Key_Return, Qt::Key_Down, Qt::Key_Return }, "date-entry");
+    page("immich_key", { Qt::Key_Return }, "key-entry");
+    page("immich_server", { }, "rows-immich");
+    page("music_players", { Qt::Key_Return }, "list");
+    page("reset_all", { Qt::Key_Return }, "reset-confirm");
+    model.locate(QStringLiteral("preview"));
+    model.key(Qt::Key_Escape);
     return written;
 }
 

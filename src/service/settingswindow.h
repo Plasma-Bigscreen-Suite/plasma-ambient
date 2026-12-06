@@ -16,11 +16,14 @@ class QWindow;
 
 namespace ambient {
 
-// `image://themeicon/<name>/<letter>`: the icon theme's icon, or the letter on a rounded square
-// when the theme has none, so a missing icon never leaves a hole.
-class ThemeIconProvider : public QQuickImageProvider {
+inline constexpr auto kFallbackIcon = "dialog-information";
+
+// `image://icon/<name>`: a freedesktop icon from the current theme. A name the theme does not have
+// falls back to a generic icon, and without any icon theme to a drawn disc, so a missing icon
+// never leaves a hole.
+class IconImages : public QQuickImageProvider {
 public:
-    ThemeIconProvider();
+    IconImages();
     QImage requestImage(const QString &id, QSize *size, const QSize &requested) override;
 };
 

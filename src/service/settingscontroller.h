@@ -1,13 +1,18 @@
-// The model behind the settings window, for a remote with Up, Down, Left, Right, OK and Back.
-// The window shows a status card on top, the sections on the left and the rows of the open
-// section on the right; a row's page (its values and "Reset to default", the Immich albums,
-// people and tags, a confirmation) or a text entry replaces the rows. Every change goes through
-// the same validation as `configure` and is saved by the controller, so it applies at once. The
-// Immich key is write-only: no property, row or signal ever carries it.
+// The settings window's model and its navigation, for a remote with six keys: Up, Down, Left,
+// Right, OK and Back. The window has a status card, a column of sections, the selected section's
+// rows, and sub-pages (the values of a choice, the entries of a list, the Immich albums, people or
+// tags to mark, a text entry, a confirmation). Every key goes to key(); this class decides what it
+// does, so the view (qml/Settings.qml) only shows what is exposed here. It is the suite's settings
+// pattern, shared with Glance and Assist.
+//
+// Every change goes through the validation of `configure` and Controller::applySettings, which
+// saves and applies it at once. The Immich key is write-only: no property, row or signal ever
+// carries it.
 #pragma once
 
 #include "settingsstore.h"
 
+#include <QColor>
 #include <QObject>
 #include <QVariantList>
 
@@ -31,129 +36,125 @@ struct SettingsHooks {
 
 class SettingsController : public QObject {
     Q_OBJECT
-    // [{"label", "iconSource"}]; the open one.
+    // Lines {"label", "value"}: version, service, bridge, Immich, the cache.
+    Q_PROPERTY(QVariantList status READ status NOTIFY statusChanged)
+    // The sections {"title", "icon"} and the selected one.
     Q_PROPERTY(QVariantList sections READ sections CONSTANT)
-    Q_PROPERTY(int section READ section NOTIFY sectionChanged)
-    // The open section's rows: {"key", "label", "value" (display text), "kind", "help" (one
-    // line, with the default), "adjustable" (Left and Right change it)}. Kinds: "action",
-    // "toggle", "choice", "number", "text", "secret", "picker", "date", "names".
+    Q_PROPERTY(int section READ section NOTIFY focusChanged)
+    // "sections", "rows", "choices", "list", "picker", "entry" or "confirm".
+    Q_PROPERTY(QString page READ page NOTIFY focusChanged)
+    // The selected section's rows {"key", "label", "hint", "value", "kind", "enabled"}. Kinds:
+    // "switch", "choice", "stepper", "list", "action", "text", "secret", "picker", "date".
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
-    // The status card: [{"label", "value"}].
-    Q_PROPERTY(QVariantList status READ status NOTIFY rowsChanged)
-    // Where the keys go: "sections", "rows", "page" or "edit".
-    Q_PROPERTY(QString area READ area NOTIFY areaChanged)
-    // The heading: the window's name, or the row whose page or edit is open.
-    Q_PROPERTY(QString title READ title NOTIFY areaChanged)
-    // What the keys do now: [{"key", "action"}] for the hint bar.
-    Q_PROPERTY(QVariantList hints READ hints NOTIFY hintsChanged)
-    // The last result or problem, one line.
+    Q_PROPERTY(int row READ row NOTIFY focusChanged)
+    // A sub-page: its title, one line about it, its items {"label", "selected", "destructive"}
+    // and the focused item.
+    Q_PROPERTY(QString pageTitle READ pageTitle NOTIFY focusChanged)
+    Q_PROPERTY(QString pageHint READ pageHint NOTIFY focusChanged)
+    Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    Q_PROPERTY(int item READ item NOTIFY focusChanged)
+    // The text entry: the text it starts from (the server address; never the key), example text,
+    // Qt::InputMethodHints for the on-screen keyboard, and whether it is a secret.
+    Q_PROPERTY(QString editText READ editText NOTIFY focusChanged)
+    Q_PROPERTY(QString editPlaceholder READ editPlaceholder NOTIFY focusChanged)
+    Q_PROPERTY(int editHints READ editHints NOTIFY focusChanged)
+    Q_PROPERTY(bool editSecret READ editSecret NOTIFY focusChanged)
+    // What OK, Back, Left and Right do now, for the hint bar.
+    Q_PROPERTY(QString hint READ hint NOTIFY focusChanged)
+    // The last result or problem, one line; cleared on every page change.
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
-    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
-    // The key being edited as text or "", and how: the text it starts from (never the key), the
-    // input method hints, whether it is a secret (password echo) and the placeholder.
-    Q_PROPERTY(QString editing READ editing NOTIFY areaChanged)
-    Q_PROPERTY(QString editText READ editText NOTIFY areaChanged)
-    Q_PROPERTY(int editHints READ editHints NOTIFY areaChanged)
-    Q_PROPERTY(bool editSecret READ editSecret NOTIFY areaChanged)
-    Q_PROPERTY(QString editPlaceholder READ editPlaceholder NOTIFY areaChanged)
-    // The open page (a setting's key, or "confirm") or "", its items {"id", "name",
-    // "selected"}, whether several can be marked, the item the cursor starts on and what the
-    // page is about.
-    Q_PROPERTY(QString picker READ picker NOTIFY pickerChanged)
-    Q_PROPERTY(QVariantList pickerItems READ pickerItems NOTIFY pickerChanged)
-    Q_PROPERTY(bool pickerMulti READ pickerMulti NOTIFY pickerChanged)
-    Q_PROPERTY(int pickerIndex READ pickerIndex NOTIFY pickerChanged)
-    Q_PROPERTY(QString pageHelp READ pageHelp NOTIFY areaChanged)
-    // The overscan setting as a fraction of the screen, and how long focus moves take (0 with
-    // reduced or no motion).
-    Q_PROPERTY(double safeArea READ safeArea NOTIFY rowsChanged)
-    Q_PROPERTY(int moveDuration READ moveDuration NOTIFY rowsChanged)
+    // An Immich request is under way.
+    Q_PROPERTY(bool busy READ busy NOTIFY messageChanged)
+    // The preview of the screen with the current settings, shown for the sections whose settings
+    // are visual: {"clock", "date", "music"} (bools) and "style" (its label).
+    Q_PROPERTY(bool previewShown READ previewShown NOTIFY focusChanged)
+    Q_PROPERTY(QVariantMap preview READ preview NOTIFY rowsChanged)
+    // The window follows the motion and overscan settings too.
+    Q_PROPERTY(int motionMs READ motionMs NOTIFY rowsChanged)
+    Q_PROPERTY(double overscan READ overscan NOTIFY rowsChanged)
+    // The system's highlight colour, for the focus.
+    Q_PROPERTY(QColor accent READ accent CONSTANT)
 
 public:
     SettingsController(Controller &controller, SettingsStore &store, ImmichClient &immich,
         SettingsHooks hooks, QObject *parent = nullptr);
 
-    QVariantList sections() const;
-    int section() const { return m_section; }
-    QVariantList rows() const;
     QVariantList status() const;
-    QString area() const;
-    QString title() const;
-    QVariantList hints() const;
-    QString message() const { return m_message; }
-    bool busy() const { return m_busy; }
-    QString editing() const;
+    QVariantList sections() const;
+    int section() const;
+    QString page() const;
+    QVariantList rows() const;
+    int row() const;
+    QString pageTitle() const;
+    QString pageHint() const;
+    QVariantList items() const;
+    int item() const;
     QString editText() const;
-    int editHints() const;
-    bool editSecret() const { return m_editing == QLatin1String("immich_key"); }
     QString editPlaceholder() const;
-    QString picker() const { return m_picker; }
-    QVariantList pickerItems() const;
-    bool pickerMulti() const { return m_multi; }
-    int pickerIndex() const;
-    QString pageHelp() const;
-    double safeArea() const;
-    int moveDuration() const;
+    int editHints() const;
+    bool editSecret() const;
+    QString hint() const;
+    QString message() const;
+    bool busy() const;
+    bool previewShown() const;
+    QVariantMap preview() const;
+    int motionMs() const;
+    double overscan() const;
+    QColor accent() const;
 
     // Whether the suite's bridge is on the bus.
     void setBridgePresent(bool present);
-    // Opens the section that holds `key` and returns the key's row in it, or -1.
-    int locate(const QString &key);
+    // Puts the cursor on the row of `key` (its section, page "rows"); false when there is none.
+    // For tests and screenshots: the remote gets there with key().
+    bool locate(const QString &key);
 
-    // The cursor of the sections column moved.
-    Q_INVOKABLE void selectSection(int section);
-    // The cursor of the rows moved (for the hints).
-    Q_INVOKABLE void setRow(int row);
-    // Right or OK on a section.
-    Q_INVOKABLE void enterRows();
-    // Left (-1) or Right (+1) on a row; a held key moves numbers faster.
-    Q_INVOKABLE void step(int row, int delta, bool autoRepeat = false);
-    // OK on a row.
-    Q_INVOKABLE void activate(int row);
-    // Ends the text edit. false (and a message) when the text is refused; the edit stays open.
+    // A key from the remote (Qt::Key); `autoRepeat` while it is held. true when it was used.
+    Q_INVOKABLE bool key(int key, bool autoRepeat = false);
+    // OK in the text entry. false (and a message) when the text is refused; the entry stays open.
     Q_INVOKABLE bool submitText(const QString &text);
-    // OK on an item of the open page.
-    Q_INVOKABLE void togglePicked(int index);
-    // Back: leaves the edit or the page (a page of several marks saves them), then the rows,
-    // then asks for the window to close.
-    Q_INVOKABLE void back();
 
 Q_SIGNALS:
-    void sectionChanged();
+    void statusChanged();
     void rowsChanged();
-    void areaChanged();
-    void hintsChanged();
+    void itemsChanged();
+    void focusChanged();
     void messageChanged();
-    void busyChanged();
-    void pickerChanged();
     void closeRequested();
     // Ambient was started from "Preview now"; the window steps aside until it ends.
     void previewStarted();
 
 private:
-    enum class Area { Sections, Rows, Page, Edit };
-    struct PickerItem {
+    enum class Page { Sections, Rows, Choices, List, Picker, Entry, Confirm };
+    struct Marked {
         QString id;
         QString name;
         bool selected = false;
     };
 
-    QString keyAt(int row) const;
+    QString currentKey() const;
+    QString currentKind() const;
     QString valueText(const QString &key, const QJsonValue &value) const;
+    QStringList listValues() const;
+    int itemCount() const;
     bool apply(const QJsonObject &arguments);
     bool applyValue(const QString &key, const QJsonValue &value);
-    void setArea(Area area);
     void setMessage(const QString &message);
     void setBusy(bool busy);
-    void setEditing(const QString &key);
-    void runAction(const QString &key);
-    void confirmed(const QString &action);
+    void changed();
+    void go(Page page, int item = 0);
+    void move(int *index, int delta, int count);
+    void step(int delta, bool autoRepeat);
+    void activateRow();
+    void openChoices();
+    void chooseItem();
+    void chooseListItem();
+    void toggleMark();
+    void ask(const QString &action, const QString &question, const QString &button);
+    void confirmed();
     void testConnection();
-    void preview();
-    void openOptions(const QString &key);
-    void openPicker(const QString &key);
-    void showPage(const QString &key, bool multi, const QList<PickerItem> &items);
-    void closePage();
+    void startPreview();
+    void openPicker();
+    void savePicker();
     bool saveSecrets(const Secrets &secrets);
 
     Controller &m_controller;
@@ -163,19 +164,24 @@ private:
     Secrets m_secrets;
     QStringList m_collectionIds;
     QStringList m_collectionNames;
+    Page m_page = Page::Sections;
+    int m_section = 0;
+    int m_row = 0;
+    int m_item = 0;
+    int m_repeats = 0;
+    Page m_entryFrom = Page::Rows; // where Back from the text entry goes
+    // The confirmation: what it does, its question and its button; and where it came from.
+    QString m_confirmAction;
+    QString m_confirmQuestion;
+    QString m_confirmButton;
+    Page m_confirmFrom = Page::Rows;
+    int m_confirmItem = 0;
+    // The open picker's entries, and chosen ids the server did not list (kept).
+    QList<Marked> m_marked;
+    QStringList m_unlisted;
     QString m_message;
     bool m_busy = false;
     bool m_bridgePresent = false;
-    int m_section = 0;
-    int m_row = 0;
-    int m_repeats = 0; // Left or Right held down
-    Area m_area = Area::Rows;
-    QString m_editing;
-    QString m_picker;
-    QString m_action; // the action a confirmation page asks about
-    bool m_multi = false;
-    QList<PickerItem> m_items;
-    QStringList m_unlisted; // chosen ids the server did not list; kept
 };
 
 // The text of an Immich result for the settings window; `permission` names what a 403 lacked.

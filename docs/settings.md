@@ -9,19 +9,26 @@ closes when the session locks.
 The window is made for the remote: Up, Down, Left, Right, OK and Back are all it needs. At the
 top a status card shows the version, whether Ambient runs (or is showing pictures), whether the
 Home Assistant bridge (`bigscreen-bridge`) runs, whether Immich answers, and how much space the
-downloaded pictures take. Below it the sections are on the left and the open section's settings
-on the right; a bar at the bottom says what the keys do for the row under the cursor, and the row
-under the cursor shows a one-line explanation with its default.
+downloaded pictures take. Below it the sections are on the left and the selected section's
+settings on the right, each with a one-line explanation; for Pictures and On screen a small
+preview shows the screen with the current clock, date, song and edge margin. A line above the
+bottom bar shows the last result ("Saved", or why a value was refused), and the bar says what the
+keys do on the focused row and what its default is.
 
-- In the sections: Up and Down choose, Right or OK enters the section, Back closes the window.
-- On a setting: Left and Right change it at once (held down, numbers move faster); OK switches an
-  on/off setting, or opens the list of all values with "Reset to default" at its end; Back goes
-  back to the sections. Left on a row that has no value goes back to the sections as well.
-- Text (the Immich address and key, dates, names) is typed with the on-screen keyboard; OK saves,
-  Back leaves without saving. The API key is shown as dots while typed and never again
+- In the sections: Up and Down choose, Right or OK opens the section, Back closes the window.
+- On a setting: Left and Right change it at once (held down, numbers move faster; on an on/off
+  setting Left is off and Right is on); OK switches an on/off setting, or opens the list of all
+  values, whose first item is "Default: ..."; Back (or Left on a row without a value) goes back to
+  the sections.
+- A list (music players, ignored keep-awake apps) opens on "Add…", followed by its entries and
+  "Remove all"; OK on an entry removes it, "Default: ..." puts the default list back.
+- Albums, people and tags open the server's list: OK marks or unmarks, Back saves; "Default: ..."
+  clears the choice.
+- Text (the Immich address and key, dates, list entries) is typed with the on-screen keyboard;
+  OK saves, Back leaves without saving. The API key is shown as dots while typed and never again
   afterwards (the row says "Saved").
-- Clearing the cache, resetting all settings and forgetting Immich ask first; the cursor starts
-  on "Cancel".
+- Removing list entries, clearing the cache, resetting all settings and forgetting Immich ask
+  first; the cursor starts on "Cancel", and Back cancels too.
 
 Every change is saved at once and applies without a restart.
 
@@ -52,8 +59,8 @@ Every change is saved at once and applies without a restart.
 | Immich | Share photo details | `expose_photo_details` | Off (default), On: whether `state` (and so Home Assistant) shows an Immich photo's title and place |
 | Immich | Forget Immich | | Deletes the address and the key; the pictures become scenic again |
 | Advanced | Space for pictures | `cache_limit_mb` | 64 MB to 64 GB, default 1 GB |
-| Advanced | Music players | `music_players` | MPRIS players (the part after `org.mpris.MediaPlayer2.`) that play music, separated by commas. Music does not keep Ambient away; every other player counts as video. |
-| Advanced | Ignored keep-awake apps | `ignored_inhibitors` | Applications whose "do not sleep" requests are ignored, separated by commas; default `org.kde.plasmashell` |
+| Advanced | Music players | `music_players` | MPRIS players (the part after `org.mpris.MediaPlayer2.`) that play music, added one at a time. Music does not keep Ambient away; every other player counts as video. |
+| Advanced | Ignored keep-awake apps | `ignored_inhibitors` | Applications whose "do not sleep" requests are ignored, added one at a time; default `org.kde.plasmashell` |
 | Advanced | Clear cache | | Deletes the downloaded pictures; new ones are fetched while Ambient runs |
 | Advanced | Reset all settings | | Every setting back to its default; the Immich address and key stay |
 
