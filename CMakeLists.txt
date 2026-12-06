@@ -19,6 +19,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus Network Qml Quick WaylandClient)
 qt_standard_project_setup(REQUIRES 6.8)
+# Installed programs find Qt through the system's loader paths only, never beside themselves.
+set(CMAKE_SKIP_INSTALL_RPATH ON)
 if(QT_KNOWN_POLICY_QTP0006)
     qt_policy(SET QTP0006 NEW)
 endif()
