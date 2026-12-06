@@ -1,6 +1,10 @@
 #include "nowplaying.h"
 
+#include <QRegularExpression>
 #include <QTest>
+
+#include <cmath>
+#include <limits>
 
 using namespace ambient;
 using namespace Qt::StringLiterals;
@@ -59,6 +63,39 @@ private Q_SLOTS:
         QCOMPARE(formatDuration(187'400'000), u"3:07"_s);
         QCOMPARE(formatDuration(3723'000'000LL), u"1:02:03"_s);
         QCOMPARE(formatDuration(-5), u"0:00"_s);
+        // Microsecond values that are not whole seconds round down.
+        QCOMPARE(formatDuration(23'999'999), u"0:23"_s);
+        QCOMPARE(formatDuration(199'000'001), u"3:19"_s);
+        QCOMPARE(formatDuration(1), u"0:00"_s);
+        QCOMPARE(formatDuration(59'999'999), u"0:59"_s);
+        QCOMPARE(formatDuration(60'000'000), u"1:00"_s);
+        QCOMPARE(formatDuration(3'599'999'999LL), u"59:59"_s);
+        QCOMPARE(formatDuration(3'600'000'000LL), u"1:00:00"_s);
+        QCOMPARE(formatDuration(36'005'000'000LL), u"10:00:05"_s);
+        // Very large values stop at 99:59:59; the largest one does not overflow.
+        QCOMPARE(formatDuration(360'000'000'000LL), u"99:59:59"_s);
+        QCOMPARE(formatDuration(std::numeric_limits<qint64>::max()), u"99:59:59"_s);
+        QCOMPARE(formatDuration(std::numeric_limits<qint64>::min()), u"0:00"_s);
+    }
+
+    void formatsFractionalSeconds()
+    {
+        QCOMPARE(formatSeconds(23.0), u"0:23"_s);
+        QCOMPARE(formatSeconds(23.999), u"0:23"_s);
+        QCOMPARE(formatSeconds(199.5), u"3:19"_s);
+        QCOMPARE(formatSeconds(0.000001), u"0:00"_s);
+        QCOMPARE(formatSeconds(0.0), u"0:00"_s);
+        QCOMPARE(formatSeconds(-0.5), u"0:00"_s);
+        QCOMPARE(formatSeconds(std::nan("")), u"0:00"_s);
+        QCOMPARE(formatSeconds(std::numeric_limits<double>::infinity()), u"99:59:59"_s);
+        QCOMPARE(formatSeconds(-std::numeric_limits<double>::infinity()), u"0:00"_s);
+        QCOMPARE(formatSeconds(1e300), u"99:59:59"_s);
+        QCOMPARE(formatSeconds(3723.75), u"1:02:03"_s);
+        // Only digits and colons, whatever the value.
+        static const QRegularExpression shape(u"^\\d{1,2}(:\\d{2}){1,2}$"_s);
+        for (const double value : { 0.1, 1.5, 61.25, 3599.9, 86399.99, 1e9 })
+            QVERIFY2(
+                shape.match(formatSeconds(value)).hasMatch(), qPrintable(formatSeconds(value)));
     }
 };
 
