@@ -15,7 +15,7 @@ printf 'Types: deb\nURIs: http://archive.neon.kde.org/user\nSuites: noble\nCompo
 packages="build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-multimedia libwayland-dev dbus-daemon dbus-bin python3-venv"
 for profile in "$@"; do
     case "$profile" in
-        test) packages="$packages qt6-wayland libgl1-mesa-dri openssl ca-certificates" ;;
+        test) packages="$packages qt6-wayland libgl1-mesa-dri openssl ca-certificates curl" ;;
         lint) packages="$packages shellcheck" ;;
         kwin) packages="$packages kwin-wayland libegl-mesa0" ;;
         contract) packages="$packages git" ;;
