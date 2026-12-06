@@ -14,6 +14,7 @@ namespace ambient {
 class Activation;
 class AmbientWindow;
 class HttpClient;
+class IdleSource;
 class ImmichClient;
 class MediaCache;
 class ScenicClient;
@@ -25,7 +26,6 @@ class SettingsStore;
 struct Secrets;
 class SystemClock;
 class ViewBridge;
-class WaylandIdleNotifier;
 
 inline constexpr int kExitOk = 0;
 inline constexpr int kExitFailure = 1;
@@ -66,7 +66,7 @@ private:
     std::unique_ptr<ScenicClient> m_scenic;
     std::unique_ptr<ImmichClient> m_immich;
     std::unique_ptr<Slideshow> m_slideshow;
-    std::unique_ptr<WaylandIdleNotifier> m_idle;
+    std::unique_ptr<IdleSource> m_idle;
     std::unique_ptr<Activation> m_activation;
     std::unique_ptr<SettingsWindow> m_settingsWindow;
 };

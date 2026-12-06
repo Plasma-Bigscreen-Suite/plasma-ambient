@@ -24,6 +24,9 @@ add_library(ambient_service STATIC
     waylandidlenotifier.cpp
 )
 ambient_strict(ambient_service)
+if(AMBIENT_TEST_HOOKS)
+    target_sources(ambient_service PRIVATE fifoidlesource.cpp)
+endif()
 # The protocol code the scanner generates is not ours: it is compiled in its own target without
 # our warning flags or instrumentation.
 add_library(ambient_wayland_protocols STATIC)

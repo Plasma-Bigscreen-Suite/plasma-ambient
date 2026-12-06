@@ -1,0 +1,472 @@
+// The real service and the real command line as child processes on the test's private bus, with
+// a private home and XDG directories, offscreen. Fake web servers and fake peers (players,
+// Glance, Assist, the screen saver) live in this process; idleness comes through the test hook
+// PLASMA_AMBIENT_IDLE_FIFO.
+#include "fakecomponent.h"
+#include "fakeimmich.h"
+#include "fakemprisplayer.h"
+#include "fakescenic.h"
+#include "fakescreensaver.h"
+
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <csignal>
+#include <sys/stat.h>
+
+using namespace fake;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+const QString kServiceBinary
+    = QStringLiteral(AMBIENT_BINARY_DIR "/src/service/plasma-ambient-service");
+const QString kCliBinary = QStringLiteral(AMBIENT_BINARY_DIR "/src/cli/plasma-ambient");
+const QString kName = u"org.bigscreen.Ambient"_s;
+
+bool registered()
+{
+    return QDBusConnection::sessionBus().interface()->isServiceRegistered(kName);
+}
+
+struct CliResult {
+    int code = -1;
+    QJsonObject reply;
+    QString err;
+    QJsonObject result() const { return reply[u"result"_s].toObject(); }
+    QString error() const { return reply[u"error"_s][u"code"_s].toString(); }
+};
+
+} // namespace
+
+class TestEndToEnd : public QObject {
+    Q_OBJECT
+
+private:
+    std::unique_ptr<QTemporaryDir> m_home;
+    std::unique_ptr<QProcess> m_service;
+    QFile m_idle;
+
+    QString path(const QString &relative) const { return m_home->filePath(relative); }
+    QString cacheDir() const { return path(u"cache/plasma-ambient"_s); }
+    QString configDir() const { return path(u"config/plasma-ambient"_s); }
+
+    QProcessEnvironment environment() const
+    {
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"HOME"_s, m_home->path());
+        env.insert(u"XDG_CONFIG_HOME"_s, path(u"config"_s));
+        env.insert(u"XDG_DATA_HOME"_s, path(u"data"_s));
+        env.insert(u"XDG_CACHE_HOME"_s, path(u"cache"_s));
+        env.insert(u"XDG_STATE_HOME"_s, path(u"state"_s));
+        env.insert(u"XDG_RUNTIME_DIR"_s, path(u"run"_s));
+        env.insert(u"PLASMA_AMBIENT_ENDPOINTS"_s, path(u"endpoints.json"_s));
+        env.insert(u"PLASMA_AMBIENT_IDLE_FIFO"_s, path(u"idle"_s));
+        return env;
+    }
+
+    void writeEndpoints(const ambient::Endpoints &endpoints)
+    {
+        QJsonArray origins;
+        for (const QString &origin : endpoints.downloadOrigins)
+            origins.append(origin);
+        const QJsonObject json { { u"commons"_s, endpoints.commons.toString() },
+            { u"nasa"_s, endpoints.nasa.toString() },
+            { u"releases"_s, u"http://127.0.0.1:9/releases"_s },
+            { u"download_origins"_s, origins } };
+        writeFile(path(u"endpoints.json"_s), QJsonDocument(json).toJson());
+    }
+
+    void writeOfflineEndpoints()
+    {
+        QFile::remove(path(u"endpoints.json"_s));
+        QVERIFY(QFile::copy(
+            QStringLiteral(AMBIENT_FIXTURES "/endpoints-offline.json"), path(u"endpoints.json"_s)));
+    }
+
+    static bool writeFile(const QString &file, const QByteArray &content)
+    {
+        QDir().mkpath(QFileInfo(file).path());
+        QFile out(file);
+        return out.open(QIODevice::WriteOnly | QIODevice::Truncate) && out.write(content) >= 0;
+    }
+
+    bool startService()
+    {
+        m_service = std::make_unique<QProcess>();
+        m_service->setProcessEnvironment(environment());
+        m_service->setProcessChannelMode(QProcess::ForwardedChannels);
+        m_service->start(kServiceBinary, { });
+        if (!QTest::qWaitFor(registered, 15000))
+            return false;
+        m_idle.close();
+        m_idle.setFileName(path(u"idle"_s));
+        return m_idle.open(QIODevice::WriteOnly | QIODevice::Unbuffered);
+    }
+
+    // SIGTERM; true when the service exited cleanly and gave up its name.
+    bool stopService()
+    {
+        m_idle.close();
+        if (!m_service)
+            return true;
+        ::kill(static_cast<pid_t>(m_service->processId()), SIGTERM);
+        const bool exited = m_service->waitForFinished(15000);
+        const bool clean = exited && m_service->exitStatus() == QProcess::NormalExit
+            && m_service->exitCode() == 0;
+        m_service.reset();
+        return clean && QTest::qWaitFor([] { return !registered(); }, 5000);
+    }
+
+    void idle(bool value)
+    {
+        const QByteArray line = value ? "idle\n" : "active\n";
+        QCOMPARE(m_idle.write(line), line.size());
+    }
+
+    // Runs the command line while this process keeps serving its fakes.
+    CliResult cli(const QStringList &arguments)
+    {
+        QProcess process;
+        process.setProcessEnvironment(environment());
+        process.start(kCliBinary, arguments);
+        CliResult result;
+        if (!QTest::qWaitFor([&process] { return process.state() == QProcess::NotRunning; }, 20000))
+            return result;
+        result.code = process.exitCode();
+        result.reply = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        result.err = QString::fromUtf8(process.readAllStandardError());
+        return result;
+    }
+
+    QJsonObject state() { return cli({ u"state"_s }).result(); }
+    QString session() { return state()[u"state"_s].toString(); }
+
+    // Waits `ms` and returns the session then: for "does not start" checks, which have to wait.
+    QString sessionAfter(int ms)
+    {
+        QTest::qWait(ms);
+        return session();
+    }
+
+    static QSet<QString> downloaded(const FakeImmich &immich)
+    {
+        static const QRegularExpression media(u"^/api/assets/([^/]+)/thumbnail$"_s);
+        QSet<QString> ids;
+        for (const SeenRequest &request : immich.server.requests) {
+            const QRegularExpressionMatch match = media.match(QString::fromUtf8(request.path()));
+            if (match.hasMatch())
+                ids.insert(match.captured(1));
+        }
+        return ids;
+    }
+
+    // People 1 and 2; assets 1 (person 1), 2 (person 2), 3 (both), 4 (nobody), 5 (person 1,
+    // archived) and 6 (both, in the trash).
+    static void fillPeople(FakeImmich &immich)
+    {
+        const QString p1 = FakeImmich::uuid(101);
+        const QString p2 = FakeImmich::uuid(102);
+        immich.people = { { p1, u"Ada"_s }, { p2, u"Ben"_s } };
+        const auto asset = [](int n, const QStringList &people) {
+            FakeAsset a;
+            a.id = FakeImmich::uuid(n);
+            a.people = people;
+            return a;
+        };
+        immich.assets = { asset(1, { p1 }), asset(2, { p2 }), asset(3, { p1, p2 }), asset(4, { }) };
+        FakeAsset archived = asset(5, { p1 });
+        archived.visibility = u"archive"_s;
+        FakeAsset trashed = asset(6, { p1, p2 });
+        trashed.trashed = true;
+        immich.assets << archived << trashed;
+    }
+
+    void anyVersusAll(FakeImmich::Shape shape)
+    {
+        FakeImmich immich(shape);
+        fillPeople(immich);
+        const QJsonObject secrets { { u"immich_url"_s, immich.base().toString() },
+            { u"immich_api_key"_s, immich.key } };
+        QVERIFY(writeFile(configDir() + u"/secrets.json"_s, QJsonDocument(secrets).toJson()));
+        QFile::setPermissions(
+            configDir() + u"/secrets.json"_s, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        const QString people = FakeImmich::uuid(101) + u',' + FakeImmich::uuid(102);
+        const QSet<QString> any { FakeImmich::uuid(1), FakeImmich::uuid(2), FakeImmich::uuid(3) };
+        const QSet<QString> all { FakeImmich::uuid(3) };
+
+        for (const auto &[match, expected] :
+            { std::pair { u"any"_s, any }, std::pair { u"all"_s, all } }) {
+            QDir(cacheDir()).removeRecursively();
+            immich.server.requests.clear();
+            QVERIFY(startService());
+            QTRY_VERIFY_WITH_TIMEOUT(state()[u"immich"_s][u"configured"_s].toBool(), 10000);
+            QCOMPARE(cli({ u"configure"_s, u"source=immich"_s, u"people="_s + people,
+                             u"people_match="_s + match, u"interval=5"_s })
+                         .code,
+                0);
+            QCOMPARE(cli({ u"start"_s }).code, 0);
+            // One new picture is fetched each time one is shown.
+            QTRY_COMPARE_WITH_TIMEOUT(downloaded(immich), expected, 30000);
+            QTest::qWait(1000);
+            QCOMPARE(downloaded(immich), expected); // and nothing else
+            QVERIFY(state()[u"immich"_s][u"connected"_s].toBool());
+            QVERIFY(stopService());
+        }
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        m_home = std::make_unique<QTemporaryDir>();
+        QVERIFY(QDir().mkpath(path(u"run"_s)));
+        QFile::setPermissions(path(u"run"_s),
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QCOMPARE(::mkfifo(QFile::encodeName(path(u"idle"_s)).constData(), 0600), 0);
+        writeOfflineEndpoints();
+    }
+
+    void cleanup()
+    {
+        QVERIFY(stopService());
+        m_home.reset();
+    }
+
+    void startStopNextThroughTheCli()
+    {
+        QVERIFY(startService());
+        QCOMPARE(session(), u"idle"_s);
+        CliResult result = cli({ u"next"_s });
+        QCOMPARE(result.code, 1);
+        QCOMPARE(result.error(), u"not_ready"_s);
+        QCOMPARE(cli({ u"start"_s, u"--reason"_s, u"remote"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
+        QCOMPARE(cli({ u"next"_s }).code, 0);
+        QCOMPARE(cli({ u"plasma-ambient://stop"_s }).code, 0);
+        QCOMPARE(session(), u"idle"_s);
+        // Without the service the command line says so.
+        QVERIFY(stopService());
+        result = cli({ u"state"_s });
+        QCOMPARE(result.code, 3);
+        QVERIFY(result.err.contains(u"is plasma-ambient-service running?"_s));
+    }
+
+    void configureRoundTripAndPersistence()
+    {
+        QVERIFY(startService());
+        CliResult result
+            = cli({ u"configure"_s, u"interval=60"_s, u"show_clock=false"_s, u"style=pan"_s });
+        QCOMPARE(result.code, 0);
+        QCOMPARE(result.result()[u"interval"_s].toInt(), 60);
+        result = cli({ u"configure"_s, u"interval=1"_s });
+        QCOMPARE(result.code, 1);
+        QCOMPARE(result.error(), u"invalid_request"_s);
+        QVERIFY(stopService());
+        QVERIFY(QFile::exists(configDir() + u"/settings.json"_s));
+        QVERIFY(startService());
+        const QJsonObject after = state();
+        QCOMPARE(after[u"interval"_s].toInt(), 60);
+        QCOMPARE(after[u"show_clock"_s].toBool(), false);
+        QCOMPARE(after[u"style"_s].toString(), u"pan"_s);
+    }
+
+    void idleStartsAndInputStops()
+    {
+        QVERIFY(startService());
+        idle(true);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        idle(false);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        // Disabled: idleness does not start it, a command still does.
+        QCOMPARE(cli({ u"configure"_s, u"enabled=false"_s }).code, 0);
+        idle(true);
+        QCOMPARE(sessionAfter(1000), u"idle"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
+    }
+
+    void videoPlayingBlocksAndMusicAllows()
+    {
+        FakeMprisPlayer video(u"vacuumtube"_s);
+        video.status = u"Playing"_s;
+        QVERIFY(video.publish());
+        QVERIFY(startService());
+        idle(true);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        // The video stops: nothing blocks any more.
+        video.setStatus(u"Stopped"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        idle(false);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+
+        FakeMprisPlayer music(u"sendspin"_s);
+        music.status = u"Playing"_s;
+        music.title = u"A song"_s;
+        music.artists = { u"A band"_s };
+        music.lengthUs = 180000000;
+        QVERIFY(music.publish());
+        QTest::qWait(500);
+        idle(true);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        // A video starting ends an idle session.
+        video.setStatus(u"Playing"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+    }
+
+    void glanceFullscreenBlocks()
+    {
+        FakeComponent glance(u"org.bigscreen.Glance"_s);
+        glance.state = u"fullscreen"_s;
+        QVERIFY(glance.publish());
+        QVERIFY(startService());
+        idle(true);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        glance.setState(u"passive"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        // A manual start overrides Glance.
+        idle(false);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        glance.setState(u"interactive"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
+    }
+
+    void assistBusyBlocks()
+    {
+        FakeComponent assist(u"org.bigscreen.Assist"_s);
+        assist.state = u"listening"_s;
+        QVERIFY(assist.publish());
+        QVERIFY(startService());
+        idle(true);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        // Assist goes away: an absent peer counts as idle.
+        assist.unpublish();
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+    }
+
+    void lockStopsAndRefusesStart()
+    {
+        FakeScreenSaver screenSaver;
+        QVERIFY(screenSaver.publish());
+        QVERIFY(startService());
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
+        screenSaver.setActive(true);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        const CliResult refused = cli({ u"start"_s });
+        QCOMPARE(refused.code, 1);
+        QCOMPARE(refused.error(), u"locked"_s);
+        // The settings window is refused too, without an error to the caller.
+        QCOMPARE(cli({ u"settings"_s }).code, 0);
+        screenSaver.setActive(false);
+        QTRY_COMPARE_WITH_TIMEOUT(cli({ u"start"_s }).code, 0, 10000);
+        QCOMPARE(session(), u"active"_s);
+    }
+
+    void offlinePlaysFromCacheThenFallback()
+    {
+        // Online: a scenic picture arrives in the cache and on screen.
+        FakeScenic scenic;
+        writeEndpoints(scenic.endpoints());
+        QVERIFY(startService());
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state()[u"current"_s].isObject(), 20000);
+        QVERIFY(stopService());
+        QVERIFY(!QDir(cacheDir()).isEmpty());
+
+        // Offline: the cache plays.
+        writeOfflineEndpoints();
+        QVERIFY(startService());
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state()[u"current"_s].isObject(), 10000);
+        const QJsonObject current = state()[u"current"_s].toObject();
+        QCOMPARE(current[u"kind"_s].toString(), u"image"_s);
+        QVERIFY(!current[u"attribution"_s].toString().isEmpty());
+        QVERIFY(stopService());
+
+        // Offline with an empty cache: the gradient, still running, nothing current.
+        QVERIFY(QDir(cacheDir()).removeRecursively());
+        QVERIFY(startService());
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTest::qWait(2000);
+        const QJsonObject fallback = state();
+        QCOMPARE(fallback[u"state"_s].toString(), u"active"_s);
+        QVERIFY(fallback[u"current"_s].isNull());
+    }
+
+    void immichAnyVersusAll_filterServer() { anyVersusAll(FakeImmich::Shape::Filter); }
+    void immichAnyVersusAll_flatServer() { anyVersusAll(FakeImmich::Shape::Flat); }
+
+    void secondInstanceExits()
+    {
+        QVERIFY(startService());
+        QProcess second;
+        second.setProcessEnvironment(environment());
+        second.start(kServiceBinary, { });
+        QVERIFY(second.waitForFinished(15000));
+        QCOMPARE(second.exitCode(), 3);
+        QVERIFY(second.readAllStandardError().contains("already owned"));
+        QCOMPARE(session(), u"idle"_s);
+    }
+
+    void sigtermExitsCleanly()
+    {
+        QVERIFY(startService());
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QVERIFY(stopService());
+        QVERIFY(!registered());
+    }
+
+    void getStateOverTheBusMatchesTheContractKeys()
+    {
+        QVERIFY(startService());
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            kName, u"/org/bigscreen/Ambient"_s, kName, u"Execute"_s);
+        call << uR"({"id":"e2e-1","command":"get_state"})"_s;
+        const QDBusMessage reply = QDBusConnection::sessionBus().call(call, QDBus::BlockWithGui);
+        QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+        const QJsonObject answer
+            = QJsonDocument::fromJson(reply.arguments().constFirst().toString().toUtf8()).object();
+        QCOMPARE(answer[u"id"_s].toString(), u"e2e-1"_s);
+        QCOMPARE(answer[u"ok"_s].toBool(), true);
+        const QJsonObject result = answer[u"result"_s].toObject();
+        QStringList keys = result.keys();
+        keys.sort();
+        QStringList contract { u"protocol"_s, u"component"_s, u"version"_s, u"ready"_s, u"state"_s,
+            u"capabilities"_s, u"enabled"_s, u"source"_s, u"collection"_s, u"collections"_s,
+            u"style"_s, u"interval"_s, u"show_clock"_s, u"show_date"_s, u"show_music"_s,
+            u"idle_timeout"_s, u"immich"_s, u"current"_s };
+        contract.sort();
+        QCOMPARE(keys, contract);
+        QStringList immichKeys = result[u"immich"_s].toObject().keys();
+        immichKeys.sort();
+        QCOMPARE(immichKeys,
+            (QStringList { u"albums"_s, u"configured"_s, u"connected"_s, u"favorites"_s,
+                u"people"_s, u"people_match"_s }));
+        QCOMPARE(result[u"component"_s].toString(), u"ambient"_s);
+        QCOMPARE(result[u"protocol"_s].toInt(), 1);
+        QCOMPARE(result[u"version"_s].toString(), QStringLiteral(AMBIENT_VERSION));
+        QCOMPARE(result[u"ready"_s].toBool(), true);
+        // The properties agree.
+        QDBusMessage get = QDBusMessage::createMethodCall(
+            kName, u"/org/bigscreen/Ambient"_s, u"org.freedesktop.DBus.Properties"_s, u"GetAll"_s);
+        get << kName;
+        const QDBusMessage properties
+            = QDBusConnection::sessionBus().call(get, QDBus::BlockWithGui);
+        const QVariantMap map = qdbus_cast<QVariantMap>(properties.arguments().constFirst());
+        QCOMPARE(map.value(u"State"_s).toString(), u"idle"_s);
+        QCOMPARE(map.value(u"Version"_s).toString(), QStringLiteral(AMBIENT_VERSION));
+        QCOMPARE(map.value(u"Protocol"_s).toInt(), 1);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestEndToEnd)
+#include "test_endtoend.moc"
