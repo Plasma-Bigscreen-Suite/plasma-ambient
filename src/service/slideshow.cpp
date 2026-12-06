@@ -211,6 +211,14 @@ void Slideshow::pictureFailed()
     next();
 }
 
+void Slideshow::clearCache()
+{
+    const QStringList removed = m_cache.evict(0, { m_current });
+    m_cache.save();
+    qCInfo(lcSlides) << "the cache was cleared," << removed.size() << "items removed";
+    rebuildPlaylist();
+}
+
 void Slideshow::refill()
 {
     if (!m_active || busy() || m_clock.monotonicMs() < m_retryAt)

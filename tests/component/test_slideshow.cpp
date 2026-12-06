@@ -129,6 +129,26 @@ private Q_SLOTS:
         QVERIFY(f.bridge.hasPicture());
     }
 
+    void clearCacheKeepsOnlyWhatIsOnScreen()
+    {
+        Fixture f;
+        f.cacheItem(u"commons-1"_s);
+        f.cacheItem(u"commons-2"_s);
+        f.cacheItem(u"commons-3"_s);
+        f.slideshow.clearCache();
+        QCOMPARE(f.cache.keys().size(), 0);
+        QCOMPARE(f.cache.totalBytes(), 0);
+        QVERIFY(f.slideshow.playlistItems().isEmpty());
+        f.cacheItem(u"commons-4"_s);
+        f.cacheItem(u"commons-5"_s);
+        f.slideshow.setActive(true);
+        const QString shown = f.slideshow.currentKey();
+        QVERIFY(!shown.isEmpty());
+        f.slideshow.clearCache();
+        QCOMPARE(f.cache.keys(), QStringList { shown });
+        QVERIFY(QFile::exists(f.cache.filePath(shown)));
+    }
+
     void fallbackWhenCacheEmptyAndOffline()
     {
         Fixture f;

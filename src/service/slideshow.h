@@ -40,6 +40,8 @@ public:
     void next();
     // The view could not show the current item: it leaves the cache and the next one shows.
     void pictureFailed();
+    // Empties the cache, all but what is on screen; new items are fetched as usual.
+    void clearCache();
 
     QString currentKey() const { return m_current; }
     QStringList playlistItems() const { return m_playlist.items(); }
