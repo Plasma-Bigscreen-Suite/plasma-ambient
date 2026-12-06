@@ -46,6 +46,15 @@ QVariant busProperty(const QString &name)
     return reply.arguments().value(0).value<QDBusVariant>().variant();
 }
 
+QString startedBy()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        service, path, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+    call << service + u".Local"_s << u"StartedBy"_s;
+    const QDBusMessage reply = client().call(call, QDBus::BlockWithGui);
+    return reply.arguments().value(0).value<QDBusVariant>().variant().toString();
+}
+
 QJsonObject execute(const QString &request)
 {
     QDBusMessage call = QDBusMessage::createMethodCall(service, path, service, u"Execute"_s);
@@ -252,6 +261,21 @@ private Q_SLOTS:
         model->key(Qt::Key_Return);
         QVERIFY(model->submitText(u"k"_s));
         QVERIFY(app.immich().configured());
+    }
+
+    void startedBySaysWhetherTheUpdaterMaySwitch()
+    {
+        QTemporaryDir temp;
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus(),
+            QDBusConnection(QString()), temp.filePath(u"data"_s));
+        QCOMPARE(app.start(), kExitOk);
+        QCOMPARE(startedBy(), u"none"_s);
+        app.controller().updateInputs([](PolicyInputs &inputs) { inputs.idle = true; });
+        QCOMPARE(app.controller().session(), Session::Idle);
+        QCOMPARE(startedBy(), u"idle"_s);
+        app.controller().updateInputs([](PolicyInputs &inputs) { inputs.idle = false; });
+        QVERIFY(execute(u"{\"id\":\"s9\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+        QCOMPARE(startedBy(), u"request"_s);
     }
 
     void openSettingsIsOnTheLocalInterfaceOnly()

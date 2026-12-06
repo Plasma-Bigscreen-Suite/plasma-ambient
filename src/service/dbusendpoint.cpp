@@ -12,7 +12,7 @@ DBusEndpoint::DBusEndpoint(Controller &controller, QDBusConnection bus, QObject 
     : QObject(parent), m_bus(bus)
 {
     new AmbientAdaptor(this, controller, bus);
-    new LocalAdaptor(this);
+    new LocalAdaptor(this, controller);
 }
 
 DBusEndpoint::~DBusEndpoint()
@@ -74,9 +74,22 @@ void AmbientAdaptor::announceState(const QString &state)
     m_bus.send(signal);
 }
 
-LocalAdaptor::LocalAdaptor(DBusEndpoint *endpoint)
-    : QDBusAbstractAdaptor(endpoint), m_endpoint(endpoint)
+LocalAdaptor::LocalAdaptor(DBusEndpoint *endpoint, Controller &controller)
+    : QDBusAbstractAdaptor(endpoint), m_endpoint(endpoint), m_controller(controller)
 {
+}
+
+QString LocalAdaptor::startedBy() const
+{
+    switch (m_controller.session()) {
+    case Session::Idle:
+        return QStringLiteral("idle");
+    case Session::Manual:
+        return QStringLiteral("request");
+    case Session::None:
+        break;
+    }
+    return QStringLiteral("none");
 }
 
 void LocalAdaptor::OpenSettings()

@@ -59,14 +59,20 @@ private:
 class LocalAdaptor : public QDBusAbstractAdaptor {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.bigscreen.Ambient.Local")
+    // Who started what is on screen: "idle" (Ambient itself, the television was idle), "request"
+    // (the remote, a voice command, Home Assistant, the command line) or "none". The updater
+    // switches releases under the first, never under the second.
+    Q_PROPERTY(QString StartedBy READ startedBy)
 public:
-    explicit LocalAdaptor(DBusEndpoint *endpoint);
+    LocalAdaptor(DBusEndpoint *endpoint, Controller &controller);
+    QString startedBy() const;
 
 public Q_SLOTS:
     void OpenSettings();
 
 private:
     DBusEndpoint *m_endpoint;
+    Controller &m_controller;
 };
 
 } // namespace ambient
