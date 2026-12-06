@@ -81,6 +81,8 @@ struct NamedId {
 };
 
 QList<NamedId> parseAlbums(const QJsonArray &response);
+// GET /api/tags: each tag by its full path ("Places/Alps"), sorted by it.
+QList<NamedId> parseTags(const QJsonArray &response);
 
 struct PeoplePage {
     QList<NamedId> people;

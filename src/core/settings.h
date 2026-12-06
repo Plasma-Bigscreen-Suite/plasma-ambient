@@ -34,6 +34,11 @@ struct KeySpec {
 const QList<KeySpec> &settingKeys();
 const KeySpec *findSettingKey(const QString &name);
 
+// Who changes a setting. `Remote` is a `configure` command (D-Bus, the command line, a link, the
+// bridge); `Local` is the settings window on the television, which may also change the keys that
+// are otherwise only read from the settings file.
+enum class Origin { Remote, Local };
+
 class Settings {
 public:
     Settings();
@@ -73,7 +78,7 @@ public:
 
 private:
     friend struct ConfigureResult configure(
-        const Settings &, const QJsonObject &, const QStringList &);
+        const Settings &, const QJsonObject &, const QStringList &, Origin);
     friend Settings settingsFromJson(const QJsonObject &, const QStringList &);
 
     bool flag(const char *key) const;
@@ -92,8 +97,8 @@ struct ConfigureResult {
 };
 
 // Applies the arguments of a `configure` command. All of them are checked before any is applied.
-ConfigureResult configure(
-    const Settings &current, const QJsonObject &arguments, const QStringList &collections);
+ConfigureResult configure(const Settings &current, const QJsonObject &arguments,
+    const QStringList &collections, Origin origin = Origin::Remote);
 
 // Reads a settings file. A key that is missing or not valid keeps its default.
 Settings settingsFromJson(const QJsonObject &stored, const QStringList &collections);

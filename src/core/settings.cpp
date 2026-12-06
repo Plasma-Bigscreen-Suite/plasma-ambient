@@ -346,14 +346,14 @@ QStringList Settings::list(const char *key) const
     return items;
 }
 
-ConfigureResult configure(
-    const Settings &current, const QJsonObject &arguments, const QStringList &collections)
+ConfigureResult configure(const Settings &current, const QJsonObject &arguments,
+    const QStringList &collections, Origin origin)
 {
     ConfigureResult result;
     result.settings = current;
     for (auto it = arguments.begin(); it != arguments.end(); ++it) {
         const KeySpec *spec = findSettingKey(it.key());
-        if (!spec || spec->fileOnly) {
+        if (!spec || (spec->fileOnly && origin == Origin::Remote)) {
             result.message = QStringLiteral("unknown argument: ") + it.key().left(64);
             return result;
         }

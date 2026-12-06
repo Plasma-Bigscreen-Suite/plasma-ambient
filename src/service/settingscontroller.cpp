@@ -3,11 +3,16 @@
 #include "controller.h"
 #include "immich.h"
 #include "immichclient.h"
+#include "motion.h"
 #include "scenic.h"
 #include "settings.h"
 
+#include <QGuiApplication>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLoggingCategory>
+#include <QPalette>
+#include <QUuid>
 
 #include <algorithm>
 #include <array>
@@ -20,33 +25,117 @@ namespace {
 
 using namespace Qt::StringLiterals;
 
+struct SectionSpec {
+    const char *title;
+    const char *icon;
+};
+
+constexpr std::array kSections {
+    SectionSpec { "General", "preferences-desktop-screensaver" },
+    SectionSpec { "Pictures", "image-x-generic" },
+    SectionSpec { "On screen", "preferences-desktop-display" },
+    SectionSpec { "Immich", "photo" },
+    SectionSpec { "Advanced", "preferences-other" },
+};
+
 struct RowSpec {
     const char *key;
     const char *label;
     const char *kind;
+    int section;
+    const char *hint;
 };
 
+// Every row, section by section. A setting's key is its key in the settings file.
 constexpr std::array kRows {
-    RowSpec { "enabled", "Start when idle", "toggle" },
-    RowSpec { "source", "Pictures from", "choice" },
-    RowSpec { "collection", "Collection", "choice" },
-    RowSpec { "style", "Motion style", "choice" },
-    RowSpec { "interval", "Each picture for", "number" },
-    RowSpec { "idle_timeout", "Start after", "number" },
-    RowSpec { "show_clock", "Clock", "toggle" },
-    RowSpec { "show_date", "Date", "toggle" },
-    RowSpec { "show_music", "Playing song", "toggle" },
-    RowSpec { "motion", "Movement", "choice" },
-    RowSpec { "cache_limit_mb", "Space for pictures", "number" },
-    RowSpec { "immich_server", "Immich server", "text" },
-    RowSpec { "immich_key", "Immich API key", "secret" },
-    RowSpec { "test_connection", "Test connection", "action" },
-    RowSpec { "albums", "Albums", "picker" },
-    RowSpec { "people", "People", "picker" },
-    RowSpec { "people_match", "With several people", "choice" },
-    RowSpec { "favorites", "Favourites only", "toggle" },
-    RowSpec { "media", "Show", "choice" },
+    RowSpec { "preview", "Preview now", "action", 0,
+        "Starts Ambient now; any key ends it and comes back here" },
+    RowSpec { "enabled", "Start when idle", "switch", 0,
+        "Off: Ambient starts only when asked (Preview, a command, Home Assistant)" },
+    RowSpec { "idle_timeout", "Start after", "stepper", 0,
+        "How long without a key press before Ambient starts" },
+    RowSpec { "idle_source", "Keep-awake requests", "choice", 0,
+        "Whether an application asking the screen to stay on keeps Ambient away" },
+    RowSpec { "paused_video_timeout", "Paused video waits", "stepper", 0,
+        "How long a paused video keeps Ambient away" },
+    RowSpec { "source", "Pictures from", "choice", 1,
+        "Scenic pictures from Wikimedia Commons and NASA, or your own Immich photos" },
+    RowSpec { "collection", "Collection", "choice", 1, "Which scenic pictures to show" },
+    RowSpec { "style", "Motion style", "choice", 1, "How each picture moves while it shows" },
+    RowSpec { "interval", "Each picture for", "stepper", 1,
+        "How long one picture stays before the next" },
+    RowSpec { "show_clock", "Clock", "switch", 2, "Shows the time in a corner" },
+    RowSpec { "show_date", "Date", "switch", 2, "Shows the date under the clock" },
+    RowSpec { "show_music", "Playing song", "switch", 2,
+        "Shows the song that is playing, with its cover" },
+    RowSpec { "motion", "Movement", "choice", 2,
+        "Less movement in Ambient and in this window; None keeps everything still" },
+    RowSpec { "overscan", "Edge margin", "stepper", 2,
+        "Keeps text clear of the screen's edges; this window follows it" },
+    RowSpec { "immich_server", "Immich server", "text", 3,
+        "The address of your Immich server, for example https://photos.example.org" },
+    RowSpec { "immich_key", "Immich API key", "secret", 3,
+        "An API key made in Immich (Account settings, API keys); never shown again" },
+    RowSpec { "test_connection", "Test connection", "action", 3,
+        "Asks the server for photos, albums and people with this key" },
+    RowSpec { "albums", "Albums", "picker", 3,
+        "Only photos in these albums; none chosen means all photos" },
+    RowSpec {
+        "people", "People", "picker", 3, "Only photos of these people; none chosen means anyone" },
+    RowSpec { "people_match", "With several people", "choice", 3,
+        "Whether a photo needs any or all of the chosen people" },
+    RowSpec {
+        "tags", "Tags", "picker", 3, "Only photos with any of these tags; none chosen means any" },
+    RowSpec {
+        "favorites", "Favourites only", "switch", 3, "Only photos marked as favourite in Immich" },
+    RowSpec { "taken_after", "Taken after", "date", 3, "Only photos taken on or after this date" },
+    RowSpec {
+        "taken_before", "Taken before", "date", 3, "Only photos taken on or before this date" },
+    RowSpec { "media", "Show", "choice", 3, "Photos, videos, or both" },
+    RowSpec { "expose_photo_details", "Share photo details", "switch", 3,
+        "Lets Home Assistant read the title and place of the photo on screen" },
+    RowSpec { "forget_immich", "Forget Immich", "action", 3,
+        "Deletes the server address and the key from this television" },
+    RowSpec { "cache_limit_mb", "Space for pictures", "stepper", 4,
+        "The most disk space downloaded pictures may take" },
+    RowSpec { "music_players", "Music players", "list", 4,
+        "Players whose playback does not keep Ambient away (MPRIS names)" },
+    RowSpec { "ignored_inhibitors", "Ignored keep-awake apps", "list", 4,
+        "Applications whose keep-awake requests are ignored" },
+    RowSpec { "clear_cache", "Clear cache", "action", 4,
+        "Deletes the downloaded pictures; new ones are fetched while Ambient runs" },
+    RowSpec { "reset_all", "Reset all settings", "action", 4,
+        "Every setting back to its default; the Immich server and key stay" },
 };
+
+QList<const RowSpec *> sectionRows(int section)
+{
+    QList<const RowSpec *> rows;
+    for (const RowSpec &spec : kRows) {
+        if (spec.section == section)
+            rows.append(&spec);
+    }
+    return rows;
+}
+
+const RowSpec *findRow(const QString &key)
+{
+    for (const RowSpec &spec : kRows) {
+        if (key == QLatin1String(spec.key))
+            return &spec;
+    }
+    return nullptr;
+}
+
+QString kindOf(const QString &key)
+{
+    return QString::fromLatin1(findRow(key)->kind);
+}
+
+QString labelOf(const QString &key)
+{
+    return QString::fromLatin1(findRow(key)->label);
+}
 
 const QHash<QString, QString> &choiceLabels()
 {
@@ -65,18 +154,37 @@ const QHash<QString, QString> &choiceLabels()
         { u"media/photos"_s, u"Photos"_s },
         { u"media/videos"_s, u"Videos"_s },
         { u"media/both"_s, u"Photos and videos"_s },
+        { u"idle_source/honour_inhibitors"_s, u"Respected"_s },
+        { u"idle_source/input_only"_s, u"Ignored"_s },
     };
     return labels;
 }
 
-QList<int> presets(const QString &key)
+// The values Left, Right and the choices page go through.
+QList<QJsonValue> optionsOf(const QString &key, const QStringList &collections)
 {
-    if (key == "interval"_L1)
-        return { 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800, 3600 };
-    if (key == "idle_timeout"_L1)
-        return { 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 14400, 28800,
-            86400 };
-    return { 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536 };
+    QList<QJsonValue> options;
+    if (key == "collection"_L1) {
+        for (const QString &id : collections)
+            options.append(id);
+    } else if (kindOf(key) == "choice"_L1) {
+        for (const QString &choice : QString::fromLatin1(findSettingKey(key)->choices).split(u'|'))
+            options.append(choice);
+    } else {
+        QList<int> steps { 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536 };
+        if (key == "interval"_L1)
+            steps = { 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800, 3600 };
+        else if (key == "idle_timeout"_L1)
+            steps = { 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 14400, 28800,
+                86400 };
+        else if (key == "paused_video_timeout"_L1)
+            steps = { 0, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400 };
+        else if (key == "overscan"_L1)
+            steps = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        for (const int step : steps)
+            options.append(step);
+    }
+    return options;
 }
 
 QString duration(int seconds)
@@ -90,16 +198,34 @@ QString duration(int seconds)
                                : u"%1 h %2 min"_s.arg(seconds / 3600).arg(seconds % 3600 / 60);
 }
 
-QString size(int megabytes)
+QString size(qint64 megabytes)
 {
     if (megabytes < 1024)
         return u"%1 MB"_s.arg(megabytes);
     return u"%1 GB"_s.arg(QString::number(megabytes / 1024.0, 'g', 3));
 }
 
-int limitOf(const QString &picker)
+QString permissionOf(const QString &picker)
 {
-    return findSettingKey(picker)->maximum;
+    if (picker == "albums"_L1)
+        return u"album.read"_s;
+    return picker == "people"_L1 ? u"person.read"_s : u"tag.read"_s;
+}
+
+QVariantMap entry(const QString &label, bool selected = false, bool destructive = false)
+{
+    return { { u"label"_s, label }, { u"selected"_s, selected },
+        { u"destructive"_s, destructive } };
+}
+
+bool isOk(int key)
+{
+    return key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Select;
+}
+
+bool isBack(int key)
+{
+    return key == Qt::Key_Escape || key == Qt::Key_Back || key == Qt::Key_Backspace;
 }
 
 } // namespace
@@ -124,71 +250,366 @@ QString connectionMessage(ImmichResult result, const QString &permission)
 }
 
 SettingsController::SettingsController(Controller &controller, SettingsStore &store,
-    ImmichClient &immich, ApplySecrets applySecrets, QObject *parent)
+    ImmichClient &immich, SettingsHooks hooks, QObject *parent)
     : QObject(parent), m_controller(controller), m_store(store), m_immich(immich),
-      m_applySecrets(std::move(applySecrets)), m_secrets(m_store.loadSecrets())
+      m_hooks(std::move(hooks)), m_secrets(m_store.loadSecrets())
 {
     for (const Collection &collection : scenicCollections()) {
         m_collectionIds.append(collection.id);
         m_collectionNames.append(collection.name);
     }
-    connect(&m_controller, &Controller::settingsChanged, this, &SettingsController::rowsChanged);
+    connect(&m_controller, &Controller::settingsChanged, this, &SettingsController::changed);
+    connect(&m_controller, &Controller::stateChanged, this, &SettingsController::statusChanged);
+    connect(&m_immich, &ImmichClient::connectedChanged, this, &SettingsController::statusChanged);
 }
 
-QString SettingsController::keyAt(int row) const
+// The settings changed (here or through `configure`): everything that shows them follows.
+void SettingsController::changed()
 {
-    return row >= 0 && row < int(kRows.size()) ? QString::fromLatin1(kRows[row].key) : QString();
+    Q_EMIT rowsChanged();
+    Q_EMIT statusChanged();
+    Q_EMIT itemsChanged();
+}
+
+QVariantList SettingsController::status() const
+{
+    const auto line = [](const QString &label, const QString &value) {
+        return QVariantMap { { u"label"_s, label }, { u"value"_s, value } };
+    };
+    QString immich = u"Not set up"_s;
+    if (m_immich.configured())
+        immich = m_immich.connected() ? u"Connected"_s : u"Not connected yet"_s;
+    return {
+        line(u"Version"_s, m_controller.version()),
+        line(u"Service"_s,
+            m_controller.session() == Session::None ? u"Running"_s : u"Showing pictures"_s),
+        line(u"Bridge"_s, m_bridgePresent ? u"Running"_s : u"Not running"_s),
+        line(u"Immich"_s, immich),
+        line(u"Pictures kept"_s,
+            u"%1 of %2"_s.arg(
+                size(m_hooks.cacheBytes() >> 20), size(m_controller.settings().cacheLimitMb()))),
+    };
+}
+
+QVariantList SettingsController::sections() const
+{
+    QVariantList sections;
+    for (const SectionSpec &spec : kSections) {
+        sections.append(QVariantMap { { u"title"_s, QString::fromLatin1(spec.title) },
+            { u"icon"_s, QString::fromLatin1(spec.icon) } });
+    }
+    return sections;
+}
+
+int SettingsController::section() const
+{
+    return m_section;
+}
+
+int SettingsController::row() const
+{
+    return m_row;
+}
+
+int SettingsController::item() const
+{
+    return m_item;
+}
+
+bool SettingsController::busy() const
+{
+    return m_busy;
+}
+
+QString SettingsController::message() const
+{
+    return m_message;
+}
+
+QString SettingsController::page() const
+{
+    switch (m_page) {
+    case Page::Sections:
+        return u"sections"_s;
+    case Page::Rows:
+        return u"rows"_s;
+    case Page::Choices:
+        return u"choices"_s;
+    case Page::List:
+        return u"list"_s;
+    case Page::Picker:
+        return u"picker"_s;
+    case Page::Entry:
+        return u"entry"_s;
+    case Page::Confirm:
+        break;
+    }
+    return u"confirm"_s;
+}
+
+QString SettingsController::currentKey() const
+{
+    return QString::fromLatin1(sectionRows(m_section).at(m_row)->key);
+}
+
+QString SettingsController::currentKind() const
+{
+    return kindOf(currentKey());
+}
+
+bool SettingsController::locate(const QString &key)
+{
+    const RowSpec *spec = findRow(key);
+    if (!spec)
+        return false;
+    m_section = spec->section;
+    m_row = int(sectionRows(m_section).indexOf(spec));
+    Q_EMIT rowsChanged();
+    go(Page::Rows);
+    return true;
+}
+
+// How a setting's value reads, in a row, on its page and in the hints.
+QString SettingsController::valueText(const QString &key, const QJsonValue &value) const
+{
+    const QString kind = kindOf(key);
+    if (kind == "switch"_L1)
+        return value.toBool() ? u"On"_s : u"Off"_s;
+    if (key == "collection"_L1)
+        return m_collectionNames.value(m_collectionIds.indexOf(value.toString()));
+    if (kind == "choice"_L1)
+        return choiceLabels().value(key + u'/' + value.toString());
+    if (key == "cache_limit_mb"_L1)
+        return size(value.toInt());
+    if (key == "overscan"_L1)
+        return u"%1 %"_s.arg(value.toInt());
+    if (key == "paused_video_timeout"_L1 && value.toInt() == 0)
+        return u"Not at all"_s;
+    if (kind == "stepper"_L1)
+        return duration(value.toInt());
+    if (kind == "date"_L1)
+        return value.isNull() ? u"Any date"_s : value.toString();
+    const qsizetype count = value.toArray().size();
+    if (kind == "list"_L1)
+        return count == 0 ? u"None"_s : u"%1 names"_s.arg(count);
+    // A picker.
+    if (count > 0)
+        return u"%1 chosen"_s.arg(count);
+    return key == "albums"_L1 ? u"All"_s : key == "people"_L1 ? u"Anyone"_s : u"Any"_s;
 }
 
 QVariantList SettingsController::rows() const
 {
-    const Settings &settings = m_controller.settings();
-    const QJsonObject values = settings.toJson();
+    const QJsonObject values = m_controller.settings().toJson();
     QVariantList rows;
-    for (const RowSpec &spec : kRows) {
-        const QString key = QString::fromLatin1(spec.key);
-        const QString kind = QString::fromLatin1(spec.kind);
+    for (const RowSpec *spec : sectionRows(m_section)) {
+        const QString key = QString::fromLatin1(spec->key);
         QString value;
-        if (kind == "toggle"_L1) {
-            value = values.value(key).toBool() ? u"On"_s : u"Off"_s;
-        } else if (key == "collection"_L1) {
-            value = m_collectionNames.value(m_collectionIds.indexOf(settings.collection()));
-        } else if (kind == "choice"_L1) {
-            value = choiceLabels().value(key + u'/' + values.value(key).toString());
-        } else if (key == "cache_limit_mb"_L1) {
-            value = size(values.value(key).toInt());
-        } else if (kind == "number"_L1) {
-            value = duration(values.value(key).toInt());
-        } else if (key == "immich_server"_L1) {
+        if (values.contains(key))
+            value = valueText(key, values.value(key));
+        else if (key == "immich_server"_L1)
             value = m_secrets.immichUrl.isEmpty() ? u"Not set"_s : m_secrets.immichUrl;
-        } else if (key == "immich_key"_L1) {
-            // Only whether there is one; never any of it.
-            value = m_secrets.immichApiKey.isEmpty() ? u"Not set"_s : u"••••••••"_s;
-        } else if (kind == "picker"_L1) {
-            const qsizetype count = values.value(key).toArray().size();
-            value = count == 0 ? (key == "albums"_L1 ? u"All"_s : u"Anyone"_s)
-                               : u"%1 chosen"_s.arg(count);
-        }
+        else if (key == "immich_key"_L1)
+            value = m_secrets.immichApiKey.isEmpty() ? u"Not set"_s : u"Saved"_s; // never any of it
         rows.append(
-            QVariantMap { { u"key"_s, key }, { u"label"_s, QString::fromLatin1(spec.label) },
-                { u"value"_s, value }, { u"kind"_s, kind } });
+            QVariantMap { { u"key"_s, key }, { u"label"_s, QString::fromLatin1(spec->label) },
+                { u"hint"_s, QString::fromLatin1(spec->hint) }, { u"value"_s, value },
+                { u"kind"_s, QString::fromLatin1(spec->kind) }, { u"enabled"_s, true } });
     }
     return rows;
 }
 
-QString SettingsController::editText() const
+QStringList SettingsController::listValues() const
 {
-    return m_editing == "immich_server"_L1 ? m_secrets.immichUrl : QString();
+    return m_controller.settings().toJson().value(currentKey()).toVariant().toStringList();
 }
 
-QVariantList SettingsController::pickerItems() const
+QVariantList SettingsController::items() const
 {
     QVariantList items;
-    for (const PickerItem &item : m_items) {
-        items.append(QVariantMap {
-            { u"id"_s, item.id }, { u"name"_s, item.name }, { u"selected"_s, item.selected } });
+    if (m_page == Page::Choices) {
+        const QString key = currentKey();
+        const QJsonValue current = m_controller.settings().toJson().value(key);
+        items.append(entry(u"Default: "_s + valueText(key, Settings().toJson().value(key))));
+        if (currentKind() == "date"_L1) {
+            items.append(entry(u"Enter a date…"_s, !current.isNull()));
+        } else {
+            for (const QJsonValue &option : optionsOf(key, m_collectionIds))
+                items.append(entry(valueText(key, option), option == current));
+        }
+    } else if (m_page == Page::List) {
+        const QStringList list = listValues();
+        const QStringList standard
+            = Settings().toJson().value(currentKey()).toVariant().toStringList();
+        items.append(entry(u"Default: "_s + standard.join(u", "_s)));
+        items.append(entry(u"Add…"_s));
+        for (const QString &value : list)
+            items.append(entry(value));
+        if (!list.isEmpty())
+            items.append(entry(u"Remove all"_s, false, true));
+    } else if (m_page == Page::Picker) {
+        items.append(entry(u"Default: "_s + valueText(currentKey(), QJsonArray())));
+        for (const Marked &marked : m_marked)
+            items.append(entry(marked.name, marked.selected));
+    } else if (m_page == Page::Confirm) {
+        items.append(entry(u"Cancel"_s));
+        items.append(entry(m_confirmButton, false, true));
     }
     return items;
+}
+
+int SettingsController::itemCount() const
+{
+    return int(items().size());
+}
+
+QString SettingsController::pageTitle() const
+{
+    if (m_page == Page::Confirm)
+        return m_confirmQuestion;
+    if (m_page == Page::Sections || m_page == Page::Rows)
+        return QString();
+    if (m_page == Page::Entry && currentKind() == "list"_L1)
+        return u"Add to %1"_s.arg(labelOf(currentKey()).toLower());
+    return labelOf(currentKey());
+}
+
+QString SettingsController::pageHint() const
+{
+    if (m_page == Page::Confirm)
+        return u"Cancel is selected; choose the other button to go ahead."_s;
+    if (m_page == Page::Sections || m_page == Page::Rows)
+        return QString();
+    const QString hint = QString::fromLatin1(findRow(currentKey())->hint);
+    if (m_page == Page::List)
+        return hint
+            + u" (%1 of %2)"_s.arg(listValues().size()).arg(findSettingKey(currentKey())->maximum);
+    return hint;
+}
+
+QString SettingsController::editText() const
+{
+    if (m_page != Page::Entry)
+        return { };
+    const QString kind = currentKind();
+    if (kind == "text"_L1)
+        return m_secrets.immichUrl;
+    // A date starts from the one set; the key and a new list entry from nothing.
+    return kind == "date"_L1 ? m_controller.settings().toJson().value(currentKey()).toString()
+                             : QString();
+}
+
+QString SettingsController::editPlaceholder() const
+{
+    const QString kind = currentKind();
+    if (kind == "text"_L1)
+        return u"https://photos.example.org"_s;
+    if (kind == "secret"_L1)
+        return u"API key"_s;
+    if (kind == "date"_L1)
+        return u"2024-06-30, or empty for any date"_s;
+    return currentKey() == "music_players"_L1 ? u"spotify"_s : u"org.kde.plasmashell"_s;
+}
+
+int SettingsController::editHints() const
+{
+    const QString kind = currentKind();
+    Qt::InputMethodHints hints = Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText;
+    if (kind == "text"_L1)
+        hints |= Qt::ImhUrlCharactersOnly;
+    else if (kind == "secret"_L1)
+        hints |= Qt::ImhHiddenText | Qt::ImhSensitiveData;
+    else if (kind == "date"_L1)
+        hints |= Qt::ImhPreferNumbers;
+    else
+        hints |= Qt::ImhPreferLowercase;
+    return int(hints);
+}
+
+bool SettingsController::editSecret() const
+{
+    return m_page == Page::Entry && currentKind() == "secret"_L1;
+}
+
+QString SettingsController::hint() const
+{
+    switch (m_page) {
+    case Page::Sections:
+        return u"Up/Down: section   OK or Right: open   Back: close"_s;
+    case Page::Choices:
+        return u"Up/Down: move   OK: choose   Back: cancel"_s;
+    case Page::List:
+        if (m_item == 0)
+            return u"Up/Down: move   OK: back to the default   Back: done"_s;
+        return m_item == 1 ? u"Up/Down: move   OK: add   Back: done"_s
+                           : u"Up/Down: move   OK: remove   Back: done"_s;
+    case Page::Picker:
+        return m_item == 0 ? u"Up/Down: move   OK: back to the default   Back: done"_s
+                           : u"Up/Down: move   OK: mark or unmark   Back: save"_s;
+    case Page::Entry:
+        return u"Type with the on-screen keyboard   OK: save   Back: cancel"_s;
+    case Page::Confirm:
+        return u"Up/Down: choose   OK: confirm   Back: cancel"_s;
+    case Page::Rows:
+        break;
+    }
+    // A value's default goes with what the keys do.
+    const QString key = currentKey();
+    const QString kind = currentKind();
+    const QJsonObject defaults = Settings().toJson();
+    const QString suffix = defaults.contains(key) && kind != "list"_L1
+        ? u"   Default: "_s + valueText(key, defaults.value(key))
+        : QString();
+    if (kind == "switch"_L1)
+        return u"OK: on/off   Left/Right: off/on   Back: sections"_s + suffix;
+    if (kind == "choice"_L1)
+        return u"Left/Right: change   OK: all choices   Back: sections"_s + suffix;
+    if (kind == "stepper"_L1)
+        return u"Left/Right: change (hold: faster)   OK: all values   Back: sections"_s + suffix;
+    if (kind == "date"_L1)
+        return u"OK: change   Left or Back: sections"_s + suffix;
+    if (kind == "list"_L1)
+        return u"OK: open the list   Left or Back: sections"_s;
+    if (kind == "picker"_L1)
+        return u"OK: choose from the server   Left or Back: sections"_s + suffix;
+    if (kind == "text"_L1 || kind == "secret"_L1)
+        return u"OK: type it   Left or Back: sections"_s;
+    return u"OK: do it   Left or Back: sections"_s;
+}
+
+bool SettingsController::previewShown() const
+{
+    return (m_section == 1 || m_section == 2)
+        && (m_page == Page::Sections || m_page == Page::Rows || m_page == Page::Choices);
+}
+
+QVariantMap SettingsController::preview() const
+{
+    const Settings &settings = m_controller.settings();
+    return { { u"clock"_s, settings.showClock() }, { u"date"_s, settings.showDate() },
+        { u"music"_s, settings.showMusic() },
+        { u"style"_s, valueText(u"style"_s, settings.style()) } };
+}
+
+int SettingsController::motionMs() const
+{
+    return parseMotion(m_controller.settings().motion()) == Motion::Full ? 150 : 0;
+}
+
+double SettingsController::overscan() const
+{
+    return m_controller.settings().overscan() / 100.0;
+}
+
+QColor SettingsController::accent() const
+{
+    return QGuiApplication::palette().color(QPalette::Highlight);
+}
+
+void SettingsController::setBridgePresent(bool present)
+{
+    m_bridgePresent = present;
+    Q_EMIT statusChanged();
 }
 
 void SettingsController::setMessage(const QString &message)
@@ -200,72 +621,296 @@ void SettingsController::setMessage(const QString &message)
 void SettingsController::setBusy(bool busy)
 {
     m_busy = busy;
-    Q_EMIT busyChanged();
+    Q_EMIT messageChanged();
 }
 
+// Through the validation of `configure`; the window may also change the keys otherwise only the
+// settings file sets.
 bool SettingsController::apply(const QJsonObject &arguments)
 {
-    // The rows offer only valid values, so a refusal here is not expected; it is shown all the
-    // same, and nothing is applied.
-    const ConfigureResult result = configure(m_controller.settings(), arguments, m_collectionIds);
+    const ConfigureResult result
+        = configure(m_controller.settings(), arguments, m_collectionIds, Origin::Local);
     if (!result.ok || !m_controller.applySettings(result.settings)) {
         setMessage(result.ok ? u"The settings could not be saved"_s : result.message);
         return false;
     }
-    Q_EMIT rowsChanged();
+    setMessage(u"Saved"_s);
     return true;
 }
 
-void SettingsController::step(int row, int delta)
+bool SettingsController::applyValue(const QString &key, const QJsonValue &value)
 {
-    const QString key = keyAt(row);
-    const QString kind = key.isEmpty() ? QString() : QString::fromLatin1(kRows[row].kind);
-    const QJsonObject values = m_controller.settings().toJson();
-    if (kind == "toggle"_L1) {
-        apply({ { key, !values.value(key).toBool() } });
-    } else if (kind == "choice"_L1) {
-        const QStringList choices = key == "collection"_L1
-            ? m_collectionIds
-            : QString::fromLatin1(findSettingKey(key)->choices).split(u'|');
-        const qsizetype count = choices.size();
-        const qsizetype index = choices.indexOf(values.value(key).toString());
-        const QString next = choices.at(((index + delta) % count + count) % count);
-        if (key == "source"_L1 && next == "immich"_L1 && !m_immich.configured()) {
-            setMessage(u"Enter the Immich server and key first"_s);
-            return;
-        }
-        apply({ { key, next } });
-    } else if (kind == "number"_L1) {
-        const int current = values.value(key).toInt();
-        const QList<int> steps = presets(key);
-        int next = current;
-        if (delta > 0) {
-            const auto it = std::upper_bound(steps.begin(), steps.end(), current);
-            if (it != steps.end())
-                next = *it;
+    if (key == "source"_L1 && value.toString() == "immich"_L1 && !m_immich.configured()) {
+        setMessage(u"Enter the Immich server and key first"_s);
+        return false;
+    }
+    return apply({ { key, value } });
+}
+
+void SettingsController::go(Page page, int item)
+{
+    m_page = page;
+    m_item = item;
+    setMessage(QString());
+    Q_EMIT itemsChanged();
+    Q_EMIT focusChanged();
+}
+
+void SettingsController::move(int *index, int delta, int count)
+{
+    *index = std::clamp(*index + delta, 0, count - 1);
+    Q_EMIT focusChanged();
+}
+
+bool SettingsController::key(int key, bool autoRepeat)
+{
+    if (!autoRepeat)
+        m_repeats = 0;
+    const int delta = key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : 0;
+    const bool sideways = key == Qt::Key_Left || key == Qt::Key_Right;
+    const int side = key == Qt::Key_Left ? -1 : 1;
+    if (m_page == Page::Sections) {
+        if (delta != 0) {
+            m_row = 0;
+            move(&m_section, delta, int(kSections.size()));
+            Q_EMIT rowsChanged();
+        } else if (isOk(key) || key == Qt::Key_Right) {
+            m_row = 0;
+            go(Page::Rows);
+        } else if (isBack(key)) {
+            Q_EMIT closeRequested();
         } else {
-            const auto it = std::lower_bound(steps.begin(), steps.end(), current);
-            if (it != steps.begin())
-                next = *(it - 1);
+            return false;
         }
-        if (next != current)
-            apply({ { key, next } });
+    } else if (m_page == Page::Rows) {
+        const QString kind = currentKind();
+        const bool value = kind == "switch"_L1 || kind == "choice"_L1 || kind == "stepper"_L1;
+        if (delta != 0)
+            move(&m_row, delta, int(sectionRows(m_section).size()));
+        else if (sideways && value)
+            step(side, autoRepeat);
+        else if (isOk(key))
+            activateRow();
+        else if (isBack(key) || key == Qt::Key_Left)
+            go(Page::Sections);
+        else
+            return false;
+    } else if (m_page == Page::Entry) {
+        // The text field has the other keys.
+        if (!isBack(key))
+            return false;
+        go(m_entryFrom, m_entryFrom == Page::Rows ? 0 : 1);
+    } else {
+        if (delta != 0 || (sideways && m_page == Page::Confirm))
+            move(&m_item, delta != 0 ? delta : side, itemCount());
+        else if (isOk(key))
+            chooseItem();
+        else if (isBack(key) && m_page == Page::Confirm)
+            go(m_confirmFrom, m_confirmItem);
+        else if (isBack(key) && m_page == Page::Picker)
+            savePicker();
+        else if (isBack(key))
+            go(Page::Rows);
+        else
+            return false;
+    }
+    return true;
+}
+
+void SettingsController::step(int delta, bool autoRepeat)
+{
+    const QString key = currentKey();
+    const QJsonValue current = m_controller.settings().toJson().value(key);
+    if (currentKind() == "switch"_L1) {
+        if (current.toBool() != (delta > 0))
+            applyValue(key, delta > 0);
+        return;
+    }
+    const QList<QJsonValue> options = optionsOf(key, m_collectionIds);
+    const int count = int(options.size());
+    if (currentKind() == "choice"_L1) {
+        const int index = int(options.indexOf(current));
+        applyValue(key, options.at(((index + delta) % count + count) % count));
+        return;
+    }
+    // A stepper goes faster while the key is held, and stops at its ends.
+    const int stride = autoRepeat ? std::min(1 + m_repeats++ / 4, 5) : 1;
+    const int value = current.toInt();
+    int below = 0;
+    while (below < count && options.at(below).toInt() < value)
+        ++below;
+    const bool exact = below < count && options.at(below).toInt() == value;
+    const int target = std::clamp(
+        delta > 0 ? (exact ? below : below - 1) + stride : below - stride, 0, count - 1);
+    if (options.at(target).toInt() != value)
+        applyValue(key, options.at(target));
+}
+
+void SettingsController::activateRow()
+{
+    const QString key = currentKey();
+    const QString kind = currentKind();
+    if (kind == "switch"_L1) {
+        applyValue(key, !m_controller.settings().toJson().value(key).toBool());
+    } else if (kind == "list"_L1) {
+        go(Page::List, 1);
+    } else if (kind == "text"_L1 || kind == "secret"_L1) {
+        m_entryFrom = Page::Rows;
+        go(Page::Entry);
+    } else if (kind == "picker"_L1) {
+        openPicker();
+    } else if (key == "test_connection"_L1) {
+        testConnection();
+    } else if (key == "preview"_L1) {
+        startPreview();
+    } else if (key == "forget_immich"_L1) {
+        if (m_secrets.immichUrl.isEmpty() && m_secrets.immichApiKey.isEmpty())
+            setMessage(u"Immich is not set up"_s);
+        else
+            ask(key, u"Forget Immich?"_s, u"Forget the server and the key"_s);
+    } else if (key == "clear_cache"_L1) {
+        ask(key, u"Clear the cache?"_s, u"Delete the downloaded pictures"_s);
+    } else if (key == "reset_all"_L1) {
+        ask(key, u"Reset every setting?"_s, u"Reset"_s);
+    } else {
+        openChoices(); // a choice, a stepper or a date
     }
 }
 
-void SettingsController::activate(int row)
+// The cursor starts on the value in use.
+void SettingsController::openChoices()
 {
-    const QString key = keyAt(row);
-    const QString kind = key.isEmpty() ? QString() : QString::fromLatin1(kRows[row].kind);
-    if (kind == "text"_L1 || kind == "secret"_L1) {
-        m_editing = key;
-        Q_EMIT editingChanged();
-    } else if (kind == "action"_L1) {
-        testConnection();
-    } else if (kind == "picker"_L1) {
-        openPicker(key);
-    } else if (!kind.isEmpty()) {
-        step(row, 1);
+    const QString key = currentKey();
+    const QJsonValue current = m_controller.settings().toJson().value(key);
+    int item = 0;
+    if (currentKind() == "date"_L1) {
+        item = current.isNull() ? 0 : 1;
+    } else {
+        const QList<QJsonValue> options = optionsOf(key, m_collectionIds);
+        item = int(options.indexOf(current)) + 1;
+    }
+    go(Page::Choices, item);
+}
+
+void SettingsController::chooseItem()
+{
+    const QString key = currentKey();
+    if (m_page == Page::Choices) {
+        if (m_item == 1 && currentKind() == "date"_L1) {
+            m_entryFrom = Page::Choices;
+            go(Page::Entry);
+            return;
+        }
+        const QJsonValue value = m_item == 0 ? Settings().toJson().value(key)
+                                             : optionsOf(key, m_collectionIds).at(m_item - 1);
+        go(Page::Rows);
+        applyValue(key, value);
+    } else if (m_page == Page::List) {
+        chooseListItem();
+    } else if (m_page == Page::Picker) {
+        toggleMark();
+    } else if (m_item == 0) {
+        go(m_confirmFrom, m_confirmItem);
+    } else {
+        confirmed();
+    }
+}
+
+void SettingsController::chooseListItem()
+{
+    const QStringList list = listValues();
+    if (m_item == 0) {
+        applyValue(currentKey(), Settings().toJson().value(currentKey()));
+    } else if (m_item == 1) {
+        m_entryFrom = Page::List;
+        go(Page::Entry);
+    } else if (m_item - 2 < list.size()) {
+        ask(u"remove"_s, u"Remove %1?"_s.arg(list.at(m_item - 2)), u"Remove"_s);
+    } else {
+        ask(u"clear"_s, u"Remove all %1?"_s.arg(labelOf(currentKey()).toLower()), u"Remove all"_s);
+    }
+}
+
+void SettingsController::toggleMark()
+{
+    if (m_item == 0) {
+        // Back to the default: nothing chosen.
+        for (Marked &marked : m_marked)
+            marked.selected = false;
+        m_unlisted.clear();
+        savePicker();
+        return;
+    }
+    Marked &marked = m_marked[m_item - 1];
+    if (!marked.selected) {
+        qsizetype chosen = m_unlisted.size();
+        for (const Marked &other : std::as_const(m_marked))
+            chosen += other.selected ? 1 : 0;
+        const int limit = findSettingKey(currentKey())->maximum;
+        if (chosen >= limit) {
+            setMessage(u"At most %1 %2"_s.arg(limit).arg(currentKey()));
+            return;
+        }
+    }
+    marked.selected = !marked.selected;
+    Q_EMIT itemsChanged();
+}
+
+void SettingsController::savePicker()
+{
+    QStringList ids;
+    for (const Marked &marked : std::as_const(m_marked)) {
+        if (marked.selected)
+            ids.append(marked.id);
+    }
+    ids.append(m_unlisted);
+    m_marked.clear();
+    m_unlisted.clear();
+    go(Page::Rows);
+    apply({ { currentKey(), QJsonArray::fromStringList(ids) } });
+}
+
+void SettingsController::ask(const QString &action, const QString &question, const QString &button)
+{
+    m_confirmAction = action;
+    m_confirmQuestion = question;
+    m_confirmButton = button;
+    m_confirmFrom = m_page;
+    m_confirmItem = m_item;
+    // Cancel first, and focused.
+    go(Page::Confirm, 0);
+}
+
+void SettingsController::confirmed()
+{
+    const QString key = currentKey();
+    if (m_confirmAction == "clear_cache"_L1) {
+        go(Page::Rows);
+        if (m_hooks.clearCache)
+            m_hooks.clearCache();
+        setMessage(u"The cache is empty"_s);
+        Q_EMIT statusChanged();
+    } else if (m_confirmAction == "reset_all"_L1) {
+        go(Page::Rows);
+        if (apply(Settings().toJson()))
+            setMessage(u"Every setting is back to its default"_s);
+    } else if (m_confirmAction == "forget_immich"_L1) {
+        go(Page::Rows);
+        if (!saveSecrets({ }))
+            return;
+        if (m_controller.settings().source() == "immich"_L1)
+            apply({ { u"source"_s, u"scenic"_s } });
+        setMessage(u"Immich was forgotten"_s);
+    } else {
+        // Removing one entry of a list, or all of them.
+        QStringList list = listValues();
+        if (m_confirmAction == "remove"_L1)
+            list.removeAt(m_confirmItem - 2);
+        else
+            list.clear();
+        // The cursor goes to the entry that took the removed one's place, else the one before.
+        go(Page::List, std::min(m_confirmItem, int(list.size()) + 1));
+        apply({ { key, QJsonArray::fromStringList(list) } });
     }
 }
 
@@ -277,40 +922,56 @@ bool SettingsController::saveSecrets(const Secrets &secrets)
     }
     m_secrets = secrets;
     qCInfo(lcSettingsWindow) << "the Immich server or key changed";
-    m_applySecrets(secrets);
+    if (m_hooks.applySecrets)
+        m_hooks.applySecrets(secrets);
     Q_EMIT rowsChanged();
+    Q_EMIT statusChanged();
     return true;
 }
 
 bool SettingsController::submitText(const QString &text)
 {
+    if (m_page != Page::Entry)
+        return false;
+    const QString key = currentKey();
+    const QString kind = currentKind();
+    const QString value = text.trimmed();
+    if (kind == "date"_L1) {
+        if (!applyValue(key, value.isEmpty() ? QJsonValue() : QJsonValue(value)))
+            return false;
+        go(Page::Rows);
+        setMessage(u"Saved"_s);
+        return true;
+    }
+    if (kind == "list"_L1) {
+        QStringList list = listValues();
+        list.append(value);
+        if (!applyValue(key, QJsonArray::fromStringList(list)))
+            return false;
+        go(Page::List, int(list.size()) + 1);
+        setMessage(u"Added "_s + value);
+        return true;
+    }
     Secrets secrets = m_secrets;
-    if (m_editing == "immich_server"_L1) {
-        if (text.trimmed().isEmpty()) {
-            secrets.immichUrl.clear();
-        } else {
-            QString problem;
-            const QUrl url = normaliseServerUrl(text, &problem);
-            if (url.isEmpty()) {
-                setMessage(problem);
-                return false;
-            }
-            secrets.immichUrl = url.toString();
-        }
-    } else if (m_editing == "immich_key"_L1) {
-        const QString key = text.trimmed();
-        if (key.size() > 512 || key.contains(u' ')) {
-            setMessage(u"That is not an API key"_s);
+    if (kind == "text"_L1 && value.isEmpty()) {
+        secrets.immichUrl.clear();
+    } else if (kind == "text"_L1) {
+        QString problem;
+        const QUrl url = normaliseServerUrl(text, &problem);
+        if (url.isEmpty()) {
+            setMessage(problem);
             return false;
         }
-        secrets.immichApiKey = key;
-    } else {
+        secrets.immichUrl = url.toString();
+    } else if (value.size() > 512 || value.contains(u' ')) {
+        setMessage(u"That is not an API key"_s);
         return false;
+    } else {
+        secrets.immichApiKey = value;
     }
     if (!saveSecrets(secrets))
         return false;
-    m_editing.clear();
-    Q_EMIT editingChanged();
+    go(Page::Rows);
     setMessage(u"Saved"_s);
     return true;
 }
@@ -348,80 +1009,58 @@ void SettingsController::testConnection()
     });
 }
 
-void SettingsController::openPicker(const QString &key)
+// The `start` command, as the remote or Home Assistant would send it; only the lock refuses it.
+void SettingsController::startPreview()
+{
+    const QJsonObject request { { u"id"_s, u"settings-"_s + QUuid::createUuid().toString() },
+        { u"command"_s, u"start"_s }, { u"reason"_s, u"settings_preview"_s } };
+    const QJsonObject reply = QJsonDocument::fromJson(
+        m_controller.execute(QJsonDocument(request).toJson(QJsonDocument::Compact)))
+                                  .object();
+    if (!reply.value("ok"_L1).toBool()) {
+        setMessage(u"Ambient cannot start: %1"_s.arg(
+            reply.value("error"_L1).toObject().value("message"_L1).toString()));
+        return;
+    }
+    Q_EMIT previewStarted();
+}
+
+void SettingsController::openPicker()
 {
     if (!m_immich.configured()) {
         setMessage(connectionMessage(ImmichResult::NotConfigured, { }));
         return;
     }
     setBusy(true);
+    setMessage(u"Asking the server…"_s);
+    const QString key = currentKey();
     const auto show = [this, key](ImmichResult result, const QList<NamedId> &listed) {
         setBusy(false);
         if (result != ImmichResult::Ok) {
-            setMessage(
-                connectionMessage(result, key == "albums"_L1 ? u"album.read"_s : u"person.read"_s));
+            setMessage(connectionMessage(result, permissionOf(key)));
             return;
         }
-        const QStringList chosen = key == "albums"_L1 ? m_controller.settings().albums()
-                                                      : m_controller.settings().people();
-        m_items.clear();
-        m_unlisted = chosen;
-        for (const NamedId &entry : listed) {
-            m_items.append({ entry.id, entry.name, chosen.contains(entry.id) });
-            m_unlisted.removeAll(entry.id);
+        // The cursor moved on while the server answered: nothing opens.
+        if (m_page != Page::Rows || currentKey() != key) {
+            setMessage(QString());
+            return;
         }
-        m_picker = key;
-        setMessage(QString());
-        Q_EMIT pickerChanged();
+        const QStringList chosen
+            = m_controller.settings().toJson().value(key).toVariant().toStringList();
+        m_marked.clear();
+        m_unlisted = chosen;
+        for (const NamedId &named : listed) {
+            m_marked.append({ named.id, named.name, chosen.contains(named.id) });
+            m_unlisted.removeAll(named.id);
+        }
+        go(Page::Picker, listed.isEmpty() ? 0 : 1);
     };
     if (key == "albums"_L1)
         m_immich.albums(show);
-    else
+    else if (key == "people"_L1)
         m_immich.people(show);
-}
-
-void SettingsController::togglePicked(int index)
-{
-    if (m_picker.isEmpty() || index < 0 || index >= m_items.size())
-        return;
-    PickerItem &item = m_items[index];
-    if (!item.selected) {
-        qsizetype chosen = m_unlisted.size();
-        for (const PickerItem &other : std::as_const(m_items))
-            chosen += other.selected ? 1 : 0;
-        const int limit = limitOf(m_picker);
-        if (chosen >= limit) {
-            setMessage(u"At most %1 %2"_s.arg(limit).arg(m_picker));
-            return;
-        }
-    }
-    item.selected = !item.selected;
-    Q_EMIT pickerChanged();
-}
-
-void SettingsController::back()
-{
-    if (!m_editing.isEmpty()) {
-        m_editing.clear();
-        Q_EMIT editingChanged();
-        return;
-    }
-    if (!m_picker.isEmpty()) {
-        QStringList ids;
-        for (const PickerItem &item : std::as_const(m_items)) {
-            if (item.selected)
-                ids.append(item.id);
-        }
-        ids.append(m_unlisted);
-        const QString key = m_picker;
-        m_picker.clear();
-        m_items.clear();
-        m_unlisted.clear();
-        Q_EMIT pickerChanged();
-        apply({ { key, QJsonArray::fromStringList(ids) } });
-        return;
-    }
-    Q_EMIT closeRequested();
+    else
+        m_immich.tags(show);
 }
 
 } // namespace ambient

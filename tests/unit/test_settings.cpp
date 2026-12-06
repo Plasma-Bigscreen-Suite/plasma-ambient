@@ -196,6 +196,23 @@ private Q_SLOTS:
         QVERIFY2(result.message.contains(message), qPrintable(result.message));
     }
 
+    void theSettingsWindowAlsoSetsFileOnlyKeys()
+    {
+        const QJsonObject local { { u"music_players"_s, QJsonArray { u"mpd"_s } },
+            { u"idle_source"_s, u"input_only"_s } };
+        const ConfigureResult result = configure(Settings(), local, { u"all"_s }, Origin::Local);
+        QVERIFY(result.ok);
+        QCOMPARE(result.settings.musicPlayers(), QStringList { u"mpd"_s });
+        QCOMPARE(result.settings.idleSource(), u"input_only"_s);
+        // With the same validation.
+        const ConfigureResult bad = configure(
+            Settings(), { { u"idle_source"_s, u"never"_s } }, { u"all"_s }, Origin::Local);
+        QVERIFY(!bad.ok);
+        QVERIFY(bad.message.contains(u"must be one of"_s));
+        // A command still cannot.
+        QVERIFY(!configure(Settings(), local, { u"all"_s }).ok);
+    }
+
     void storedFileKeepsDefaultsForBadValues()
     {
         const QJsonObject stored {

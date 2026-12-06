@@ -366,6 +366,17 @@ private Q_SLOTS:
         QCOMPARE(albums[0].count, 120);
     }
 
+    void parseTagsUsesTheFullPathSorted()
+    {
+        const QList<NamedId> tags = parseTags(fixture("tags.json").array());
+        QCOMPARE(tags.size(), 3);
+        // A tag without a path falls back to its name; the invalid id is dropped.
+        QCOMPARE(tags[0].name, u"Beach"_s);
+        QCOMPARE(tags[1].name, u"Places"_s);
+        QCOMPARE(tags[2].name, u"Places/Alps"_s);
+        QCOMPARE(tags[2].id, u"c3333333-3333-4333-8333-333333333333"_s);
+    }
+
     void parsePeopleSkipsHidden()
     {
         const PeoplePage first = parsePeople(fixture("people-page1.json").object());

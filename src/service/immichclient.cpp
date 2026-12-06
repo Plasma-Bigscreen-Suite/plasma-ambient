@@ -3,6 +3,7 @@
 #include "httpclient.h"
 #include "scenicclient.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QUrlQuery>
@@ -177,19 +178,28 @@ void ImmichClient::search(const ImmichFilters &filters, int size,
 
 void ImmichClient::albums(std::function<void(ImmichResult, const QList<NamedId> &)> done)
 {
+    list(QStringLiteral("/api/albums"), parseAlbums, std::move(done));
+}
+
+void ImmichClient::tags(std::function<void(ImmichResult, const QList<NamedId> &)> done)
+{
+    list(QStringLiteral("/api/tags"), parseTags, std::move(done));
+}
+
+void ImmichClient::list(const QString &path, QList<NamedId> (*parse)(const QJsonArray &),
+    std::function<void(ImmichResult, const QList<NamedId> &)> done)
+{
     if (!configured()) {
         done(ImmichResult::NotConfigured, { });
         return;
     }
-    send(request(QStringLiteral("/api/albums")),
-        [this, done](ImmichResult result, const HttpReply &reply) {
-            const QJsonDocument document = QJsonDocument::fromJson(reply.body);
-            if (result == ImmichResult::Ok && !document.isArray())
-                result = ImmichResult::Failed;
-            setConnected(result == ImmichResult::Ok);
-            done(result,
-                result == ImmichResult::Ok ? parseAlbums(document.array()) : QList<NamedId> { });
-        });
+    send(request(path), [this, parse, done](ImmichResult result, const HttpReply &reply) {
+        const QJsonDocument document = QJsonDocument::fromJson(reply.body);
+        if (result == ImmichResult::Ok && !document.isArray())
+            result = ImmichResult::Failed;
+        setConnected(result == ImmichResult::Ok);
+        done(result, result == ImmichResult::Ok ? parse(document.array()) : QList<NamedId> { });
+    });
 }
 
 void ImmichClient::people(std::function<void(ImmichResult, const QList<NamedId> &)> done)

@@ -1,11 +1,18 @@
-// The model behind the settings window: one list of rows the remote walks with Up and Down,
-// changes with Left and Right and opens with Enter. Every change goes through the same
-// validation as `configure` and is saved by the controller. The Immich key is write-only: no
-// property, row or signal ever carries it.
+// The settings window's model and its navigation, for a remote with six keys: Up, Down, Left,
+// Right, OK and Back. The window has a status card, a column of sections, the selected section's
+// rows, and sub-pages (the values of a choice, the entries of a list, the Immich albums, people or
+// tags to mark, a text entry, a confirmation). Every key goes to key(); this class decides what it
+// does, so the view (qml/Settings.qml) only shows what is exposed here. It is the suite's settings
+// pattern, shared with Glance and Assist.
+//
+// Every change goes through the validation of `configure` and Controller::applySettings, which
+// saves and applies it at once. The Immich key is write-only: no property, row or signal ever
+// carries it.
 #pragma once
 
 #include "settingsstore.h"
 
+#include <QColor>
 #include <QObject>
 #include <QVariantList>
 
@@ -15,87 +22,166 @@ namespace ambient {
 
 class Controller;
 class ImmichClient;
+struct NamedId;
 enum class ImmichResult;
+
+// What the settings window needs from the rest of the service.
+struct SettingsHooks {
+    // A new Immich server and key (or none) was saved. This and clearCache may be empty.
+    std::function<void(const Secrets &)> applySecrets;
+    // The bytes in the media cache, and emptying it.
+    std::function<qint64()> cacheBytes;
+    std::function<void()> clearCache;
+};
 
 class SettingsController : public QObject {
     Q_OBJECT
-    // Each row: {"key", "label", "value" (display text), "kind"}. Kinds: "toggle", "choice",
-    // "number" (Left/Right change them), "text", "secret" (Enter edits), "picker" (Enter opens
-    // a list), "action" (Enter runs it).
+    // Lines {"label", "value"}: version, service, bridge, Immich, the cache.
+    Q_PROPERTY(QVariantList status READ status NOTIFY statusChanged)
+    // The sections {"title", "icon"} and the selected one.
+    Q_PROPERTY(QVariantList sections READ sections CONSTANT)
+    Q_PROPERTY(int section READ section NOTIFY focusChanged)
+    // "sections", "rows", "choices", "list", "picker", "entry" or "confirm".
+    Q_PROPERTY(QString page READ page NOTIFY focusChanged)
+    // The selected section's rows {"key", "label", "hint", "value", "kind", "enabled"}. Kinds:
+    // "switch", "choice", "stepper", "list", "action", "text", "secret", "picker", "date".
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
-    // The last result or problem, one line.
+    Q_PROPERTY(int row READ row NOTIFY focusChanged)
+    // A sub-page: its title, one line about it, its items {"label", "selected", "destructive"}
+    // and the focused item.
+    Q_PROPERTY(QString pageTitle READ pageTitle NOTIFY focusChanged)
+    Q_PROPERTY(QString pageHint READ pageHint NOTIFY focusChanged)
+    Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    Q_PROPERTY(int item READ item NOTIFY focusChanged)
+    // The text entry: the text it starts from (the server address; never the key), example text,
+    // Qt::InputMethodHints for the on-screen keyboard, and whether it is a secret.
+    Q_PROPERTY(QString editText READ editText NOTIFY focusChanged)
+    Q_PROPERTY(QString editPlaceholder READ editPlaceholder NOTIFY focusChanged)
+    Q_PROPERTY(int editHints READ editHints NOTIFY focusChanged)
+    Q_PROPERTY(bool editSecret READ editSecret NOTIFY focusChanged)
+    // What OK, Back, Left and Right do now, for the hint bar.
+    Q_PROPERTY(QString hint READ hint NOTIFY focusChanged)
+    // The last result or problem, one line; cleared on every page change.
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
-    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
-    // The key being edited as text ("immich_server", "immich_key") or "".
-    Q_PROPERTY(QString editing READ editing NOTIFY editingChanged)
-    // The text an edit starts from: the server address; never the key.
-    Q_PROPERTY(QString editText READ editText NOTIFY editingChanged)
-    // The open picker ("albums", "people") or "", and its items {"id", "name", "selected"}.
-    Q_PROPERTY(QString picker READ picker NOTIFY pickerChanged)
-    Q_PROPERTY(QVariantList pickerItems READ pickerItems NOTIFY pickerChanged)
+    // An Immich request is under way.
+    Q_PROPERTY(bool busy READ busy NOTIFY messageChanged)
+    // The preview of the screen with the current settings, shown for the sections whose settings
+    // are visual: {"clock", "date", "music"} (bools) and "style" (its label).
+    Q_PROPERTY(bool previewShown READ previewShown NOTIFY focusChanged)
+    Q_PROPERTY(QVariantMap preview READ preview NOTIFY rowsChanged)
+    // The window follows the motion and overscan settings too.
+    Q_PROPERTY(int motionMs READ motionMs NOTIFY rowsChanged)
+    Q_PROPERTY(double overscan READ overscan NOTIFY rowsChanged)
+    // The system's highlight colour, for the focus.
+    Q_PROPERTY(QColor accent READ accent CONSTANT)
 
 public:
-    using ApplySecrets = std::function<void(const Secrets &)>;
-
     SettingsController(Controller &controller, SettingsStore &store, ImmichClient &immich,
-        ApplySecrets applySecrets, QObject *parent = nullptr);
+        SettingsHooks hooks, QObject *parent = nullptr);
 
+    QVariantList status() const;
+    QVariantList sections() const;
+    int section() const;
+    QString page() const;
     QVariantList rows() const;
-    QString message() const { return m_message; }
-    bool busy() const { return m_busy; }
-    QString editing() const { return m_editing; }
+    int row() const;
+    QString pageTitle() const;
+    QString pageHint() const;
+    QVariantList items() const;
+    int item() const;
     QString editText() const;
-    QString picker() const { return m_picker; }
-    QVariantList pickerItems() const;
+    QString editPlaceholder() const;
+    int editHints() const;
+    bool editSecret() const;
+    QString hint() const;
+    QString message() const;
+    bool busy() const;
+    bool previewShown() const;
+    QVariantMap preview() const;
+    int motionMs() const;
+    double overscan() const;
+    QColor accent() const;
 
-    // Left (-1) or Right (+1) on a row.
-    Q_INVOKABLE void step(int row, int delta);
-    // Enter on a row.
-    Q_INVOKABLE void activate(int row);
-    // Ends the text edit. false (and a message) when the text is refused; the edit stays open.
+    // Whether the suite's bridge is on the bus.
+    void setBridgePresent(bool present);
+    // Puts the cursor on the row of `key` (its section, page "rows"); false when there is none.
+    // For tests and screenshots: the remote gets there with key().
+    bool locate(const QString &key);
+
+    // A key from the remote (Qt::Key); `autoRepeat` while it is held. true when it was used.
+    Q_INVOKABLE bool key(int key, bool autoRepeat = false);
+    // OK in the text entry. false (and a message) when the text is refused; the entry stays open.
     Q_INVOKABLE bool submitText(const QString &text);
-    // Enter on a picker item.
-    Q_INVOKABLE void togglePicked(int index);
-    // Back: closes the edit or the picker (a picker saves its choice). At the top it asks for
-    // the window to close.
-    Q_INVOKABLE void back();
 
 Q_SIGNALS:
+    void statusChanged();
     void rowsChanged();
+    void itemsChanged();
+    void focusChanged();
     void messageChanged();
-    void busyChanged();
-    void editingChanged();
-    void pickerChanged();
     void closeRequested();
+    // Ambient was started from "Preview now"; the window steps aside until it ends.
+    void previewStarted();
 
 private:
-    struct PickerItem {
+    enum class Page { Sections, Rows, Choices, List, Picker, Entry, Confirm };
+    struct Marked {
         QString id;
         QString name;
         bool selected = false;
     };
 
-    QString keyAt(int row) const;
+    QString currentKey() const;
+    QString currentKind() const;
+    QString valueText(const QString &key, const QJsonValue &value) const;
+    QStringList listValues() const;
+    int itemCount() const;
     bool apply(const QJsonObject &arguments);
+    bool applyValue(const QString &key, const QJsonValue &value);
     void setMessage(const QString &message);
     void setBusy(bool busy);
+    void changed();
+    void go(Page page, int item = 0);
+    void move(int *index, int delta, int count);
+    void step(int delta, bool autoRepeat);
+    void activateRow();
+    void openChoices();
+    void chooseItem();
+    void chooseListItem();
+    void toggleMark();
+    void ask(const QString &action, const QString &question, const QString &button);
+    void confirmed();
     void testConnection();
-    void openPicker(const QString &key);
+    void startPreview();
+    void openPicker();
+    void savePicker();
     bool saveSecrets(const Secrets &secrets);
 
     Controller &m_controller;
     SettingsStore &m_store;
     ImmichClient &m_immich;
-    ApplySecrets m_applySecrets;
+    SettingsHooks m_hooks;
     Secrets m_secrets;
     QStringList m_collectionIds;
     QStringList m_collectionNames;
+    Page m_page = Page::Sections;
+    int m_section = 0;
+    int m_row = 0;
+    int m_item = 0;
+    int m_repeats = 0;
+    Page m_entryFrom = Page::Rows; // where Back from the text entry goes
+    // The confirmation: what it does, its question and its button; and where it came from.
+    QString m_confirmAction;
+    QString m_confirmQuestion;
+    QString m_confirmButton;
+    Page m_confirmFrom = Page::Rows;
+    int m_confirmItem = 0;
+    // The open picker's entries, and chosen ids the server did not list (kept).
+    QList<Marked> m_marked;
+    QStringList m_unlisted;
     QString m_message;
     bool m_busy = false;
-    QString m_editing;
-    QString m_picker;
-    QList<PickerItem> m_items;
-    QStringList m_unlisted; // chosen ids the server did not list; kept
+    bool m_bridgePresent = false;
 };
 
 // The text of an Immich result for the settings window; `permission` names what a 403 lacked.

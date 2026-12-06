@@ -13,6 +13,7 @@ Ambient can show photos (and, if you choose, videos) from your own
    | `asset.view` | downloading them |
    | `album.read` | the album list in the settings |
    | `person.read` | the people list in the settings |
+   | `tag.read` | the tag list in the settings (optional: without it tags are chosen with `configure`) |
    | `face.read` | keeping faces in frame while the picture moves (optional: without it photos still show) |
 
    Nothing else is needed. Ambient never changes anything on the server.
@@ -35,8 +36,10 @@ checked. With `http` the key crosses the network unencrypted: use it only inside
 - **Albums**: a photo in any of the chosen albums. None chosen: the whole library.
 - **People**: with **Any of them**, a photo with at least one of the chosen people; with **All of
   them**, only photos with every one of them.
-- **Favourites only**, **tags** (any of them), **taken_after** and **taken_before** narrow it
-  further. Tags and dates are set with `plasma-ambient configure` (see [settings.md](settings.md)).
+- **Favourites only**, **Tags** (any of them), **Taken after** and **Taken before** narrow it
+  further. All of them are in the settings window's Immich section, and also accepted by
+  `plasma-ambient configure` (see [settings.md](settings.md)).
+- **Forget Immich** in the settings deletes the address and the key from the television.
 - Only photos on your timeline are shown: never archived, hidden, locked or deleted ones.
 - **Show** chooses photos, videos or both. Videos play muted.
 

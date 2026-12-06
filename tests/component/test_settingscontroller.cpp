@@ -7,7 +7,9 @@
 #include "settingswindow.h"
 #include "testrandom.h"
 
+#include <QDir>
 #include <QFile>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMetaProperty>
@@ -23,50 +25,61 @@ using fake::FakeImmich;
 
 namespace {
 
-enum Row {
-    Enabled,
-    Source,
-    CollectionRow,
-    Style,
-    Interval,
-    IdleTimeout,
-    Clock,
-    Date,
-    Music,
-    MotionRow,
-    Cache,
-    Server,
-    Key,
-    Test,
-    Albums,
-    People,
-    PeopleMatch,
-    Favorites,
-    MediaRow,
-};
-
 struct Fixture {
     explicit Fixture(const QString &directory = QString())
         : store(directory.isEmpty() ? temp.filePath(u"config"_s) : directory),
-          controller(store, u"1.0.0"_s),
-          model(controller, store, immich, [this](const Secrets &secrets) {
-              applied.append(secrets);
-              QString problem;
-              const QUrl url = normaliseServerUrl(secrets.immichUrl, &problem);
-              immich.setServer(url, secrets.immichApiKey);
-          })
+          controller(store, u"1.0.0"_s), model(controller, store, immich, hooks())
     {
     }
 
-    QString value(int row) const
+    SettingsHooks hooks()
     {
-        return model.rows().at(row).toMap().value(u"value"_s).toString();
+        return { [this](const Secrets &secrets) {
+                    applied.append(secrets);
+                    QString problem;
+                    immich.setServer(
+                        normaliseServerUrl(secrets.immichUrl, &problem), secrets.immichApiKey);
+                },
+            [this] { return bytes; }, [this] { ++cleared; } };
+    }
+
+    // Puts the cursor on the row of `key` and returns the row.
+    QVariantMap at(const QString &key)
+    {
+        model.locate(key);
+        return model.rows().at(model.row()).toMap();
+    }
+    QString value(const QString &key) { return at(key).value(u"value"_s).toString(); }
+    QString status(int cell) const
+    {
+        return model.status().at(cell).toMap().value(u"value"_s).toString();
+    }
+    bool press(int key, bool held = false) { return model.key(key, held); }
+    QStringList labels() const
+    {
+        QStringList labels;
+        for (const QVariant &item : model.items())
+            labels.append(item.toMap().value(u"label"_s).toString());
+        return labels;
+    }
+    // Moves to the item labelled `label` with Up and Down, and presses OK.
+    void choose(const QString &label)
+    {
+        const int target = int(labels().indexOf(label));
+        QVERIFY2(target >= 0, qPrintable(u"no item "_s + label));
+        while (model.item() < target)
+            press(Qt::Key_Down);
+        while (model.item() > target)
+            press(Qt::Key_Up);
+        press(Qt::Key_Return);
     }
     void setUp(const FakeImmich &server, const QString &key)
     {
-        model.activate(Server);
+        at(u"immich_server"_s);
+        press(Qt::Key_Return);
         QVERIFY(model.submitText(server.base().toString()));
-        model.activate(Key);
+        at(u"immich_key"_s);
+        press(Qt::Key_Return);
         QVERIFY(model.submitText(key));
     }
     // Waits until the controller is no longer busy.
@@ -81,8 +94,18 @@ struct Fixture {
     HttpClient http;
     ImmichClient immich { http, ambient::test::seeded(1) };
     QList<Secrets> applied;
+    qint64 bytes = 0;
+    int cleared = 0;
     SettingsController model;
 };
+
+QStringList keysOf(const QVariantList &list, const char *field = "key")
+{
+    QStringList keys;
+    for (const QVariant &item : list)
+        keys.append(item.toMap().value(QString::fromLatin1(field)).toString());
+    return keys;
+}
 
 void typeText(QWindow *window, const QString &text)
 {
@@ -90,91 +113,478 @@ void typeText(QWindow *window, const QString &text)
         QTest::keyClick(window, c.toLatin1());
 }
 
+// Kept when AMBIENT_SCREENSHOTS names a directory.
+void keep(SettingsWindow &window, const QString &name)
+{
+    const QString directory = qEnvironmentVariable("AMBIENT_SCREENSHOTS");
+    if (directory.isEmpty())
+        return;
+    window.window()->showNormal();
+    window.window()->setGeometry(0, 0, 1920, 1080);
+    QTest::qWait(400);
+    QVERIFY(window.grab(directory + u"/walk-"_s + name + u".png"_s));
+}
+
 } // namespace
 
 class TestSettingsController : public QObject {
     Q_OBJECT
 private Q_SLOTS:
+    void sectionsHoldEveryRow()
+    {
+        Fixture f;
+        QCOMPARE(keysOf(f.model.sections(), "title"),
+            (QStringList {
+                u"General"_s, u"Pictures"_s, u"On screen"_s, u"Immich"_s, u"Advanced"_s }));
+        QCOMPARE(f.model.sections().at(0).toMap().value(u"icon"_s).toString(),
+            u"preferences-desktop-screensaver"_s);
+        // The window opens on the first section.
+        QCOMPARE(f.model.page(), u"sections"_s);
+        QCOMPARE(f.model.section(), 0);
+        const QList<QStringList> expected {
+            { u"preview"_s, u"enabled"_s, u"idle_timeout"_s, u"idle_source"_s,
+                u"paused_video_timeout"_s },
+            { u"source"_s, u"collection"_s, u"style"_s, u"interval"_s },
+            { u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"motion"_s, u"overscan"_s },
+            { u"immich_server"_s, u"immich_key"_s, u"test_connection"_s, u"albums"_s, u"people"_s,
+                u"people_match"_s, u"tags"_s, u"favorites"_s, u"taken_after"_s, u"taken_before"_s,
+                u"media"_s, u"expose_photo_details"_s, u"forget_immich"_s },
+            { u"cache_limit_mb"_s, u"music_players"_s, u"ignored_inhibitors"_s, u"clear_cache"_s,
+                u"reset_all"_s },
+        };
+        QSignalSpy focus(&f.model, &SettingsController::focusChanged);
+        QStringList every;
+        for (int i = 0; i < expected.size(); ++i) {
+            QCOMPARE(f.model.section(), i);
+            QCOMPARE(keysOf(f.model.rows()), expected[i]);
+            every += expected[i];
+            QVERIFY(f.press(Qt::Key_Down));
+        }
+        QCOMPARE(f.model.section(), 4); // Down at the end stays
+        for (int i = 0; i < 6; ++i)
+            f.press(Qt::Key_Up);
+        QCOMPARE(f.model.section(), 0);
+        QVERIFY(focus.size() >= 11);
+        // Every key of the settings is a row: nothing is only in the file.
+        for (const KeySpec &spec : settingKeys())
+            QVERIFY2(every.contains(QString::fromLatin1(spec.name)), spec.name);
+        QVERIFY(!f.model.locate(u"nothing"_s));
+        // Keys the window does not use are left alone, on every page.
+        QVERIFY(!f.press(Qt::Key_A));
+        QVERIFY(!f.press(Qt::Key_Left));
+        QVERIFY(f.press(Qt::Key_Right));
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.row(), 0);
+        QVERIFY(!f.press(Qt::Key_A));
+        f.at(u"style"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(!f.press(Qt::Key_A));
+        QVERIFY(!f.press(Qt::Key_Left));
+        // OK opens the rows too; Back goes up a level.
+        f.press(Qt::Key_Escape);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"sections"_s);
+        QCOMPARE(f.model.section(), 1);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.row(), 0);
+        f.press(Qt::Key_Back);
+        QSignalSpy close(&f.model, &SettingsController::closeRequested);
+        f.press(Qt::Key_Back);
+        QCOMPARE(close.size(), 1);
+    }
+
     void rowsReflectSettings()
     {
         Fixture f;
-        QCOMPARE(f.model.rows().size(), 19);
-        QCOMPARE(f.value(Enabled), u"On"_s);
-        QCOMPARE(f.value(Source), u"Scenic collections"_s);
-        QCOMPARE(f.value(CollectionRow), u"Everything"_s);
-        QCOMPARE(f.value(Style), u"Ken Burns"_s);
-        QCOMPARE(f.value(Interval), u"45 s"_s);
-        QCOMPARE(f.value(IdleTimeout), u"5 min"_s);
-        QCOMPARE(f.value(Clock), u"On"_s);
-        QCOMPARE(f.value(MotionRow), u"Full"_s);
-        QCOMPARE(f.value(Cache), u"1 GB"_s);
-        QCOMPARE(f.value(Server), u"Not set"_s);
-        QCOMPARE(f.value(Key), u"Not set"_s);
-        QCOMPARE(f.value(Test), QString());
-        QCOMPARE(f.value(Albums), u"All"_s);
-        QCOMPARE(f.value(People), u"Anyone"_s);
-        QCOMPARE(f.value(PeopleMatch), u"Any of them"_s);
-        QCOMPARE(f.value(Favorites), u"Off"_s);
-        QCOMPARE(f.value(MediaRow), u"Photos"_s);
-        QCOMPARE(f.model.rows().at(Key).toMap().value(u"kind"_s).toString(), u"secret"_s);
+        QCOMPARE(f.value(u"enabled"_s), u"On"_s);
+        QCOMPARE(f.value(u"source"_s), u"Scenic collections"_s);
+        QCOMPARE(f.value(u"collection"_s), u"Everything"_s);
+        QCOMPARE(f.value(u"style"_s), u"Ken Burns"_s);
+        QCOMPARE(f.value(u"interval"_s), u"45 s"_s);
+        QCOMPARE(f.value(u"idle_timeout"_s), u"5 min"_s);
+        QCOMPARE(f.value(u"idle_source"_s), u"Respected"_s);
+        QCOMPARE(f.value(u"paused_video_timeout"_s), u"5 min"_s);
+        QCOMPARE(f.value(u"motion"_s), u"Full"_s);
+        QCOMPARE(f.value(u"overscan"_s), u"5 %"_s);
+        QCOMPARE(f.value(u"cache_limit_mb"_s), u"1 GB"_s);
+        QCOMPARE(f.value(u"immich_server"_s), u"Not set"_s);
+        QCOMPARE(f.value(u"immich_key"_s), u"Not set"_s);
+        QCOMPARE(f.value(u"test_connection"_s), QString());
+        QCOMPARE(f.value(u"albums"_s), u"All"_s);
+        QCOMPARE(f.value(u"people"_s), u"Anyone"_s);
+        QCOMPARE(f.value(u"tags"_s), u"Any"_s);
+        QCOMPARE(f.value(u"people_match"_s), u"Any of them"_s);
+        QCOMPARE(f.value(u"favorites"_s), u"Off"_s);
+        QCOMPARE(f.value(u"taken_after"_s), u"Any date"_s);
+        QCOMPARE(f.value(u"media"_s), u"Photos"_s);
+        QCOMPARE(f.value(u"music_players"_s), u"13 names"_s);
+        QCOMPARE(f.value(u"ignored_inhibitors"_s), u"1 names"_s);
+        const QVariantMap interval = f.at(u"interval"_s);
+        QCOMPARE(interval.value(u"label"_s).toString(), u"Each picture for"_s);
+        QCOMPARE(interval.value(u"kind"_s).toString(), u"stepper"_s);
+        QCOMPARE(
+            interval.value(u"hint"_s).toString(), u"How long one picture stays before the next"_s);
+        QVERIFY(interval.value(u"enabled"_s).toBool());
+        QCOMPARE(f.at(u"albums"_s).value(u"kind"_s).toString(), u"picker"_s);
+        QCOMPARE(f.at(u"immich_key"_s).value(u"kind"_s).toString(), u"secret"_s);
+        // The preview, the window's motion and margin follow the settings.
+        QCOMPARE(f.model.preview(),
+            (QVariantMap { { u"clock"_s, true }, { u"date"_s, true }, { u"music"_s, true },
+                { u"style"_s, u"Ken Burns"_s } }));
+        QCOMPARE(f.model.overscan(), 0.05);
+        QCOMPARE(f.model.motionMs(), 150);
+        QVERIFY(f.model.accent().isValid());
         // A change from elsewhere (configure over the bus) shows.
         QSignalSpy changed(&f.model, &SettingsController::rowsChanged);
         f.controller.execute(R"({"id":"c1","command":"configure","interval":90,
-            "idle_timeout":5400,"albums":["a1","a2"],"cache_limit_mb":512})");
+            "idle_timeout":5400,"albums":["a1","a2"],"cache_limit_mb":512,
+            "paused_video_timeout":0,"taken_after":"2024-06-30","overscan":2,"motion":"reduced",
+            "show_date":false,"style":"pan"})");
         QVERIFY(changed.size() >= 1);
-        QCOMPARE(f.value(Interval), u"1 min 30 s"_s);
-        QCOMPARE(f.value(IdleTimeout), u"1 h 30 min"_s);
-        QCOMPARE(f.value(Albums), u"2 chosen"_s);
-        QCOMPARE(f.value(Cache), u"512 MB"_s);
+        QCOMPARE(f.value(u"interval"_s), u"1 min 30 s"_s);
+        QCOMPARE(f.value(u"idle_timeout"_s), u"1 h 30 min"_s);
+        QCOMPARE(f.value(u"albums"_s), u"2 chosen"_s);
+        QCOMPARE(f.value(u"cache_limit_mb"_s), u"512 MB"_s);
+        QCOMPARE(f.value(u"paused_video_timeout"_s), u"Not at all"_s);
+        QCOMPARE(f.value(u"taken_after"_s), u"2024-06-30"_s);
+        QCOMPARE(f.model.overscan(), 0.02);
+        QCOMPARE(f.model.motionMs(), 0);
+        QCOMPARE(f.model.preview().value(u"date"_s).toBool(), false);
+        QCOMPARE(f.model.preview().value(u"style"_s).toString(), u"Pan"_s);
     }
 
-    void changeAppliesThroughTheSameValidation()
+    void previewOnlyForTheVisualSections()
     {
         Fixture f;
-        f.model.step(Enabled, 1);
-        QCOMPARE(f.value(Enabled), u"Off"_s);
+        QVERIFY(!f.model.previewShown());
+        f.press(Qt::Key_Down);
+        QVERIFY(f.model.previewShown()); // Pictures, on the sections
+        f.at(u"show_clock"_s);
+        QVERIFY(f.model.previewShown());
+        f.at(u"motion"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.previewShown()); // and while choosing a value
+        f.at(u"immich_server"_s);
+        QVERIFY(!f.model.previewShown());
+        f.at(u"music_players"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(!f.model.previewShown());
+    }
+
+    void statusCard()
+    {
+        FakeImmich server;
+        Fixture f;
+        QCOMPARE(keysOf(f.model.status(), "label"),
+            (QStringList {
+                u"Version"_s, u"Service"_s, u"Bridge"_s, u"Immich"_s, u"Pictures kept"_s }));
+        QCOMPARE(f.status(0), u"1.0.0"_s);
+        QCOMPARE(f.status(1), u"Running"_s);
+        QCOMPARE(f.status(2), u"Not running"_s);
+        QCOMPARE(f.status(3), u"Not set up"_s);
+        QCOMPARE(f.status(4), u"0 MB of 1 GB"_s);
+        f.model.setBridgePresent(true);
+        QCOMPARE(f.status(2), u"Running"_s);
+        f.bytes = qint64(300) << 20;
+        QCOMPARE(f.status(4), u"300 MB of 1 GB"_s);
+        QSignalSpy changed(&f.model, &SettingsController::statusChanged);
+        f.controller.execute(R"({"id":"s1","command":"start"})");
+        QVERIFY(!changed.isEmpty());
+        QCOMPARE(f.status(1), u"Showing pictures"_s);
+        f.setUp(server, server.key);
+        QCOMPARE(f.status(3), u"Not connected yet"_s);
+        f.at(u"test_connection"_s);
+        f.press(Qt::Key_Return);
+        f.settle();
+        QCOMPARE(f.status(3), u"Connected"_s);
+    }
+
+    void leftAndRightChangeAtOnce()
+    {
+        Fixture f;
+        f.at(u"enabled"_s);
+        QVERIFY(f.press(Qt::Key_Left)); // a switch: Left is off
+        QCOMPARE(f.model.message(), u"Saved"_s);
+        QCOMPARE(f.value(u"enabled"_s), u"Off"_s);
         QVERIFY(!f.store.load({ u"all"_s }).enabled());
-        f.model.activate(Enabled); // Enter on a toggle changes it too
-        QCOMPARE(f.value(Enabled), u"On"_s);
-        f.model.step(Interval, 1);
+        f.press(Qt::Key_Left); // already off
+        QCOMPARE(f.value(u"enabled"_s), u"Off"_s);
+        f.press(Qt::Key_Return); // OK switches it
+        QCOMPARE(f.value(u"enabled"_s), u"On"_s);
+        f.press(Qt::Key_Right); // already on
+        QCOMPARE(f.value(u"enabled"_s), u"On"_s);
+        f.at(u"interval"_s);
+        f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().interval(), 60);
-        f.model.step(Interval, -1);
-        f.model.step(Interval, -1);
+        f.press(Qt::Key_Left);
+        f.press(Qt::Key_Left);
         QCOMPARE(f.controller.settings().interval(), 30);
         // Between two steps: the next one up or down.
         f.controller.execute(R"({"id":"c2","command":"configure","interval":50})");
-        f.model.step(Interval, -1);
+        f.press(Qt::Key_Left);
         QCOMPARE(f.controller.settings().interval(), 45);
+        f.controller.execute(R"({"id":"c2b","command":"configure","interval":50})");
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().interval(), 60);
+        // Held down, numbers speed up: one step for four repeats, then two.
+        f.controller.execute(R"({"id":"c2c","command":"configure","interval":5})");
+        f.press(Qt::Key_Right);
+        for (int i = 0; i < 4; ++i)
+            f.press(Qt::Key_Right, true);
+        QCOMPARE(f.controller.settings().interval(), 45);
+        f.press(Qt::Key_Right, true);
+        QCOMPARE(f.controller.settings().interval(), 90);
+        f.press(Qt::Key_Left); // released: one again
+        QCOMPARE(f.controller.settings().interval(), 60);
         // At the ends nothing moves.
         f.controller.execute(R"({"id":"c3","command":"configure","interval":3600})");
-        f.model.step(Interval, 1);
+        f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().interval(), 3600);
         f.controller.execute(R"({"id":"c4","command":"configure","interval":5})");
-        f.model.step(Interval, -1);
+        f.press(Qt::Key_Left);
         QCOMPARE(f.controller.settings().interval(), 5);
-        f.model.step(Cache, 1);
-        QCOMPARE(f.value(Cache), u"2 GB"_s);
-        f.model.step(IdleTimeout, 1);
+        f.at(u"cache_limit_mb"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.value(u"cache_limit_mb"_s), u"2 GB"_s);
+        f.at(u"idle_timeout"_s);
+        f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().idleTimeout(), 600);
+        f.at(u"paused_video_timeout"_s);
+        f.press(Qt::Key_Left);
+        QCOMPARE(f.controller.settings().pausedVideoTimeout(), 120);
+        f.at(u"overscan"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().overscan(), 6);
         // Choices wrap around.
-        f.model.step(Style, -1);
+        f.at(u"style"_s);
+        f.press(Qt::Key_Left);
         QCOMPARE(f.controller.settings().style(), u"still"_s);
-        f.model.step(Style, 1);
+        f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().style(), u"kenburns"_s);
-        f.model.step(CollectionRow, 1);
+        f.at(u"collection"_s);
+        f.press(Qt::Key_Right);
         QVERIFY(f.controller.settings().collection() != u"all"_s);
-        f.model.step(MediaRow, 1);
-        QCOMPARE(f.value(MediaRow), u"Videos"_s);
+        f.at(u"media"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.value(u"media"_s), u"Videos"_s);
+        // A key otherwise only the settings file sets, applied and saved at once.
+        f.at(u"idle_source"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().idleSource(), u"input_only"_s);
+        QCOMPARE(f.store.load({ u"all"_s }).idleSource(), u"input_only"_s);
         // Immich cannot be chosen before it is set up.
-        f.model.step(Source, 1);
+        f.at(u"source"_s);
+        f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().source(), u"scenic"_s);
         QCOMPARE(f.model.message(), u"Enter the Immich server and key first"_s);
-        // Rows that do not exist, and rows Left/Right do not change.
-        f.model.step(99, 1);
-        f.model.step(-1, 1);
-        f.model.activate(99);
-        f.model.step(Albums, 1);
-        QCOMPARE(f.value(Albums), u"All"_s);
+        // Right on a row without a value does nothing; Left goes back to the sections.
+        f.at(u"albums"_s);
+        QVERIFY(!f.press(Qt::Key_Right));
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QVERIFY(f.press(Qt::Key_Left));
+        QCOMPARE(f.model.page(), u"sections"_s);
+        // Up and Down stop at the ends of the rows.
+        f.at(u"preview"_s);
+        f.press(Qt::Key_Up);
+        QCOMPARE(f.model.row(), 0);
+        f.at(u"paused_video_timeout"_s);
+        f.press(Qt::Key_Down);
+        QCOMPARE(f.model.row(), 4);
+    }
+
+    void choicePagesStartWithTheDefault()
+    {
+        Fixture f;
+        f.at(u"style"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"choices"_s);
+        QCOMPARE(f.model.pageTitle(), u"Motion style"_s);
+        QCOMPARE(f.model.pageHint(), u"How each picture moves while it shows"_s);
+        QCOMPARE(f.labels(),
+            (QStringList {
+                u"Default: Ken Burns"_s, u"Ken Burns"_s, u"Pan"_s, u"Cross-fade"_s, u"Still"_s }));
+        QCOMPARE(f.model.item(), 1); // the cursor starts on the value in use
+        QVERIFY(f.model.items().at(1).toMap().value(u"selected"_s).toBool());
+        f.press(Qt::Key_Up);
+        f.press(Qt::Key_Up);
+        QCOMPARE(f.model.item(), 0);
+        f.choose(u"Pan"_s);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.row(), 2); // back on the row
+        QCOMPARE(f.controller.settings().style(), u"pan"_s);
+        QCOMPARE(f.model.message(), u"Saved"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.item(), 2);
+        f.choose(u"Default: Ken Burns"_s);
+        QCOMPARE(f.controller.settings().style(), u"kenburns"_s);
+        // Numbers list their steps.
+        f.at(u"overscan"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels().size(), 12);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        QCOMPARE(f.model.item(), 11); // Down at the end stays
+        f.choose(u"0 %"_s);
+        QCOMPARE(f.controller.settings().overscan(), 0);
+        f.at(u"collection"_s);
+        f.press(Qt::Key_Return);
+        f.choose(u"Forests"_s);
+        QCOMPARE(f.value(u"collection"_s), u"Forests"_s);
+        // Back leaves without a change.
+        f.at(u"interval"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.controller.settings().interval(), 45);
+        // A date: the default, or a date of one's own.
+        f.at(u"taken_after"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels(), (QStringList { u"Default: Any date"_s, u"Enter a date…"_s }));
+        QCOMPARE(f.model.item(), 0);
+    }
+
+    void datesAreTypedAndValidated()
+    {
+        Fixture f;
+        f.at(u"taken_after"_s);
+        f.press(Qt::Key_Return);
+        f.choose(u"Enter a date…"_s);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QCOMPARE(f.model.pageTitle(), u"Taken after"_s);
+        QCOMPARE(f.model.pageHint(), u"Only photos taken on or after this date"_s);
+        QCOMPARE(f.model.editText(), QString());
+        QCOMPARE(f.model.editPlaceholder(), u"2024-06-30, or empty for any date"_s);
+        QVERIFY(f.model.editHints() & Qt::ImhPreferNumbers);
+        QVERIFY(!f.model.editSecret());
+        // The text field has the other keys.
+        QVERIFY(!f.press(Qt::Key_Left));
+        // The validation of `configure` refuses it, says why, and the entry stays open.
+        QVERIFY(!f.model.submitText(u"2024-02-30"_s));
+        QCOMPARE(f.model.message(), u"taken_after must be a date such as 2024-06-30, or null"_s);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        // Back returns to the choices, on the item that opened the entry.
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"choices"_s);
+        QCOMPARE(f.model.item(), 1);
+        QCOMPARE(f.model.message(), QString());
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.submitText(u" 2024-06-01 "_s));
+        QCOMPARE(f.controller.settings().takenAfter(), u"2024-06-01"_s);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.message(), u"Saved"_s);
+        // Later than "taken before" is refused as a whole.
+        f.at(u"taken_before"_s);
+        f.press(Qt::Key_Return);
+        f.choose(u"Enter a date…"_s);
+        QVERIFY(!f.model.submitText(u"2024-01-01"_s));
+        QCOMPARE(f.model.message(), u"taken_after is later than taken_before"_s);
+        QVERIFY(f.model.submitText(u"2024-12-31"_s));
+        // The entry starts from the date set; empty is any date.
+        f.at(u"taken_after"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.item(), 1);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.editText(), u"2024-06-01"_s);
+        QVERIFY(f.model.submitText(QString()));
+        QVERIFY(f.controller.settings().takenAfter().isEmpty());
+        f.at(u"taken_before"_s);
+        f.press(Qt::Key_Return);
+        f.choose(u"Default: Any date"_s);
+        QVERIFY(f.controller.settings().takenBefore().isEmpty());
+        // Nothing open: nothing to submit, and no text.
+        QVERIFY(!f.model.submitText(u"x"_s));
+        QCOMPARE(f.model.editText(), QString());
+    }
+
+    void listsAddRemoveAndReset()
+    {
+        Fixture f;
+        f.at(u"music_players"_s);
+        QCOMPARE(f.model.hint(), u"OK: open the list   Left or Back: sections"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"list"_s);
+        QCOMPARE(f.model.item(), 1); // on "Add…"
+        QCOMPARE(f.model.pageTitle(), u"Music players"_s);
+        QVERIFY(f.model.pageHint().endsWith(u" (13 of 32)"_s));
+        QStringList labels = f.labels();
+        QCOMPARE(labels.size(), 16);
+        QVERIFY(labels.first().startsWith(u"Default: sendspin, spotify, mpd"_s));
+        QCOMPARE(labels.at(1), u"Add…"_s);
+        QCOMPARE(labels.at(2), u"sendspin"_s);
+        QCOMPARE(labels.last(), u"Remove all"_s);
+        QVERIFY(f.model.items().last().toMap().value(u"destructive"_s).toBool());
+        QCOMPARE(f.model.hint(), u"Up/Down: move   OK: add   Back: done"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QCOMPARE(f.model.pageTitle(), u"Add to music players"_s);
+        QCOMPARE(f.model.editText(), QString());
+        QCOMPARE(f.model.editPlaceholder(), u"spotify"_s);
+        QVERIFY(f.model.editHints() & Qt::ImhPreferLowercase);
+        QVERIFY(!f.model.submitText(u"not/valid"_s));
+        QCOMPARE(f.model.message(), u"music_players has an item that is not valid"_s);
+        QVERIFY(!f.model.submitText(u"spotify"_s));
+        QCOMPARE(f.model.message(), u"music_players names an item twice"_s);
+        QVERIFY(f.model.submitText(u" kodi "_s));
+        QCOMPARE(f.model.page(), u"list"_s);
+        QCOMPARE(f.model.message(), u"Added kodi"_s);
+        QCOMPARE(f.model.item(), 15); // on the new entry
+        QCOMPARE(f.labels().at(15), u"kodi"_s);
+        QCOMPARE(f.controller.settings().musicPlayers().size(), 14);
+        // OK on an entry asks before removing it; Cancel is focused.
+        QCOMPARE(f.model.hint(), u"Up/Down: move   OK: remove   Back: done"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"confirm"_s);
+        QCOMPARE(f.model.pageTitle(), u"Remove kodi?"_s);
+        QCOMPARE(f.labels(), (QStringList { u"Cancel"_s, u"Remove"_s }));
+        QCOMPARE(f.model.item(), 0);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"list"_s);
+        QCOMPARE(f.model.item(), 14); // the entry before it
+        QCOMPARE(f.controller.settings().musicPlayers().size(), 13);
+        // Remove all, after Back from its question.
+        f.press(Qt::Key_Down);
+        QCOMPARE(f.model.item(), 15);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.pageTitle(), u"Remove all music players?"_s);
+        f.press(Qt::Key_Back);
+        QCOMPARE(f.model.page(), u"list"_s);
+        QCOMPARE(f.model.item(), 15);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.controller.settings().musicPlayers().isEmpty());
+        QCOMPARE(f.labels().size(), 2); // the default and "Add…"
+        QCOMPARE(f.labels().at(1), u"Add…"_s);
+        QCOMPARE(f.model.item(), 1);
+        // The default back.
+        f.press(Qt::Key_Up);
+        QCOMPARE(f.model.hint(), u"Up/Down: move   OK: back to the default   Back: done"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.controller.settings().musicPlayers().size(), 13);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.value(u"music_players"_s), u"13 names"_s);
+        // Back from the entry of a list goes to "Add…".
+        f.at(u"ignored_inhibitors"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.editPlaceholder(), u"org.kde.plasmashell"_s);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"list"_s);
+        QCOMPARE(f.model.item(), 1);
+        // The bus still cannot set what only the television sets.
+        const QJsonObject reply = QJsonDocument::fromJson(
+            f.controller.execute(R"({"id":"r1","command":"configure","music_players":["x"]})"))
+                                      .object();
+        QVERIFY(!reply.value(u"ok"_s).toBool());
     }
 
     void unsavedChangeSaysSo()
@@ -185,57 +595,75 @@ private Q_SLOTS:
         blocker.close();
         Fixture f(temp.filePath(u"file/config"_s));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot create"_s));
-        f.model.step(Enabled, 1);
+        f.at(u"enabled"_s);
+        f.press(Qt::Key_Return);
         QCOMPARE(f.model.message(), u"The settings could not be saved"_s);
-        QCOMPARE(f.value(Enabled), u"On"_s);
-        f.model.activate(Server);
+        QCOMPARE(f.value(u"enabled"_s), u"On"_s);
+        f.at(u"immich_server"_s);
+        f.press(Qt::Key_Return);
         QVERIFY(!f.model.submitText(u"https://immich.example"_s));
         QCOMPARE(f.model.message(), u"The Immich settings could not be saved"_s);
-        QCOMPARE(f.model.editing(), u"immich_server"_s);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        // A confirmed reset that cannot be saved says so.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot create"_s));
+        f.at(u"reset_all"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"The settings could not be saved"_s);
     }
 
-    void invalidServerAddressIsRefusedWithAMessage()
+    void serverAddressIsTypedAndChecked()
     {
         Fixture f;
-        QVERIFY(!f.model.submitText(u"https://x"_s)); // nothing is being edited
-        QSignalSpy editing(&f.model, &SettingsController::editingChanged);
-        f.model.activate(Server);
-        QCOMPARE(f.model.editing(), u"immich_server"_s);
+        f.at(u"immich_server"_s);
+        QCOMPARE(f.model.hint(), u"OK: type it   Left or Back: sections"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QCOMPARE(f.model.pageTitle(), u"Immich server"_s);
         QCOMPARE(f.model.editText(), QString());
+        QCOMPARE(f.model.editPlaceholder(), u"https://photos.example.org"_s);
+        QVERIFY(f.model.editHints() & Qt::ImhUrlCharactersOnly);
         QVERIFY(!f.model.submitText(u"ftp://immich.example"_s));
         QVERIFY(f.model.message().contains(u"http://"_s));
-        QCOMPARE(f.model.editing(), u"immich_server"_s);
+        QCOMPARE(f.model.page(), u"entry"_s);
         QVERIFY(f.model.submitText(u" https://immich.example:2283/api/ "_s));
-        QCOMPARE(f.model.editing(), QString());
+        QCOMPARE(f.model.page(), u"rows"_s);
         QCOMPARE(f.model.message(), u"Saved"_s);
-        QCOMPARE(f.value(Server), u"https://immich.example:2283"_s);
+        QCOMPARE(f.value(u"immich_server"_s), u"https://immich.example:2283"_s);
         QCOMPARE(f.store.loadSecrets().immichUrl, u"https://immich.example:2283"_s);
         QCOMPARE(f.applied.size(), 1);
-        f.model.activate(Server);
+        f.press(Qt::Key_Return);
         QCOMPARE(f.model.editText(), u"https://immich.example:2283"_s);
-        // Back leaves the edit unchanged.
-        f.model.back();
-        QCOMPARE(f.model.editing(), QString());
-        QCOMPARE(editing.size(), 4);
+        // Back leaves the entry unchanged, on the row.
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.row(), 0);
+        QCOMPARE(f.applied.size(), 1);
         // An empty address forgets the server.
-        f.model.activate(Server);
+        f.press(Qt::Key_Return);
         QVERIFY(f.model.submitText(QString()));
-        QCOMPARE(f.value(Server), u"Not set"_s);
+        QCOMPARE(f.value(u"immich_server"_s), u"Not set"_s);
     }
 
     void keyIsWriteOnly()
     {
         const QString key = u"secret-key-123"_s;
         Fixture f;
-        f.model.activate(Key);
-        QCOMPARE(f.model.editing(), u"immich_key"_s);
+        f.at(u"immich_key"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.editSecret());
+        QCOMPARE(f.model.editPlaceholder(), u"API key"_s);
+        QVERIFY(f.model.editHints() & Qt::ImhSensitiveData);
+        QVERIFY(f.model.editHints() & Qt::ImhHiddenText);
         QVERIFY(!f.model.submitText(u"two words"_s));
         QVERIFY(!f.model.submitText(QString(513, u'k')));
         QCOMPARE(f.model.message(), u"That is not an API key"_s);
         QVERIFY(f.model.submitText(key));
         QCOMPARE(f.store.loadSecrets().immichApiKey, key);
-        f.model.activate(Key);
-        // Nothing the view can read holds it: no property, no row, not the edit's text.
+        QVERIFY(!f.model.editSecret());
+        f.press(Qt::Key_Return);
+        // Nothing the view can read holds it: no property, no row, not the entry's text.
         QCOMPARE(f.model.editText(), QString());
         const QMetaObject *meta = f.model.metaObject();
         for (int i = 0; i < meta->propertyCount(); ++i) {
@@ -248,10 +676,12 @@ private Q_SLOTS:
             if (meta->method(i).methodType() == QMetaMethod::Signal)
                 QVERIFY(meta->method(i).parameterCount() == 0);
         }
-        QCOMPARE(f.value(Key), u"••••••••"_s);
+        QVERIFY(!QJsonDocument(f.controller.getState()).toJson().contains(key.toUtf8()));
+        QCOMPARE(f.value(u"immich_key"_s), u"Saved"_s);
         // An empty key forgets it.
+        f.press(Qt::Key_Return);
         QVERIFY(f.model.submitText(QString()));
-        QCOMPARE(f.value(Key), u"Not set"_s);
+        QCOMPARE(f.value(u"immich_key"_s), u"Not set"_s);
     }
 
     void testConnectionReportsEachError_data()
@@ -293,7 +723,9 @@ private Q_SLOTS:
             odd.route(u"/api/albums"_s, { 200, "{}" });
             f.immich.setServer(QUrl(odd.origin()), u"k"_s);
         }
-        f.model.activate(Test);
+        f.at(u"test_connection"_s);
+        QCOMPARE(f.model.hint(), u"OK: do it   Left or Back: sections"_s);
+        f.press(Qt::Key_Return);
         f.settle();
         QCOMPARE(f.model.message(), expected);
     }
@@ -305,10 +737,12 @@ private Q_SLOTS:
             { FakeImmich::uuid(0x202), u"Garden"_s } };
         server.people
             = { { FakeImmich::uuid(0x101), u"Ann"_s }, { FakeImmich::uuid(0x102), u"Ben"_s } };
+        server.tags = { { FakeImmich::uuid(0x301), u"Places/Alps"_s } };
         Fixture f;
         // Not set up: no picker.
-        f.model.activate(Albums);
-        QCOMPARE(f.model.picker(), QString());
+        f.at(u"albums"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"rows"_s);
         QCOMPARE(f.model.message(), u"Enter the server and the key first"_s);
         f.setUp(server, server.key);
         // An album the server no longer lists stays chosen.
@@ -316,48 +750,103 @@ private Q_SLOTS:
         f.controller.execute(
             (u"{\"id\":\"c5\",\"command\":\"configure\",\"albums\":[\""_s + gone + u"\"]}"_s)
                 .toUtf8());
-        f.model.activate(Albums);
+        f.at(u"albums"_s);
+        QCOMPARE(f.model.hint(),
+            u"OK: choose from the server   Left or Back: sections   Default: All"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.busy());
+        QCOMPARE(f.model.message(), u"Asking the server…"_s);
         f.settle();
-        QCOMPARE(f.model.picker(), u"albums"_s);
-        const QVariantList items = f.model.pickerItems();
-        QCOMPARE(items.size(), 2);
-        QCOMPARE(items[0].toMap().value(u"name"_s).toString(), u"Holiday"_s);
-        QCOMPARE(items[0].toMap().value(u"selected"_s).toBool(), false);
-        f.model.togglePicked(1);
-        f.model.togglePicked(7); // nothing there
-        QVERIFY(f.model.pickerItems()[1].toMap().value(u"selected"_s).toBool());
-        f.model.back();
-        QCOMPARE(f.model.picker(), QString());
+        QCOMPARE(f.model.page(), u"picker"_s);
+        QCOMPARE(f.model.item(), 1);
+        QCOMPARE(f.model.pageTitle(), u"Albums"_s);
+        QCOMPARE(f.labels(), (QStringList { u"Default: All"_s, u"Holiday"_s, u"Garden"_s }));
+        QVERIFY(!f.model.items().at(1).toMap().value(u"selected"_s).toBool());
+        QCOMPARE(f.model.hint(), u"Up/Down: move   OK: mark or unmark   Back: save"_s);
+        f.choose(u"Garden"_s);
+        QVERIFY(f.model.items().at(2).toMap().value(u"selected"_s).toBool());
+        f.press(Qt::Key_Back); // saves
+        QCOMPARE(f.model.page(), u"rows"_s);
         QCOMPARE(f.controller.settings().albums(), (QStringList { FakeImmich::uuid(0x202), gone }));
-        QCOMPARE(f.value(Albums), u"2 chosen"_s);
-
-        f.model.activate(People);
+        QCOMPARE(f.value(u"albums"_s), u"2 chosen"_s);
+        // The default clears the choice, the unlisted one too.
+        f.press(Qt::Key_Return);
         f.settle();
-        QCOMPARE(f.model.picker(), u"people"_s);
-        f.model.togglePicked(0);
-        f.model.togglePicked(0); // and off again
-        f.model.togglePicked(1);
-        f.model.back();
-        QCOMPARE(f.controller.settings().people(), QStringList { FakeImmich::uuid(0x102) });
-        f.model.togglePicked(0); // no picker open
+        f.press(Qt::Key_Up);
+        QCOMPARE(f.model.hint(), u"Up/Down: move   OK: back to the default   Back: done"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QVERIFY(f.controller.settings().albums().isEmpty());
+
+        f.at(u"people"_s);
+        f.press(Qt::Key_Return);
+        f.settle();
+        QCOMPARE(f.model.page(), u"picker"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return); // and off again
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Escape);
         QCOMPARE(f.controller.settings().people(), QStringList { FakeImmich::uuid(0x102) });
 
-        // A picker the key may not read.
+        f.at(u"tags"_s);
+        f.press(Qt::Key_Return);
+        f.settle();
+        QCOMPARE(f.labels(), (QStringList { u"Default: Any"_s, u"Places/Alps"_s }));
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.controller.settings().tags(), QStringList { FakeImmich::uuid(0x301) });
+        QCOMPARE(f.value(u"tags"_s), u"1 chosen"_s);
+
+        // A server with nothing to choose: only the default.
+        server.tags.clear();
+        f.press(Qt::Key_Return);
+        f.settle();
+        QCOMPARE(f.labels(), QStringList { u"Default: Any"_s });
+        QCOMPARE(f.model.item(), 0);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.controller.settings().tags(), QStringList { FakeImmich::uuid(0x301) });
+
+        // Pickers the key may not read.
+        server.permissions.remove(u"tag.read"_s);
+        f.press(Qt::Key_Return);
+        f.settle();
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.message(), u"The key lacks the permission tag.read"_s);
         server.permissions.remove(u"person.read"_s);
-        f.model.activate(People);
+        f.at(u"people"_s);
+        f.press(Qt::Key_Return);
         f.settle();
-        QCOMPARE(f.model.picker(), QString());
         QCOMPARE(f.model.message(), u"The key lacks the permission person.read"_s);
         server.permissions.remove(u"album.read"_s);
-        f.model.activate(Albums);
+        f.at(u"albums"_s);
+        f.press(Qt::Key_Return);
         f.settle();
         QCOMPARE(f.model.message(), u"The key lacks the permission album.read"_s);
 
         // Now Immich can be the source.
-        f.model.step(Source, 1);
+        f.at(u"source"_s);
+        f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().source(), u"immich"_s);
-        f.model.step(PeopleMatch, 1);
-        QCOMPARE(f.value(PeopleMatch), u"All of them"_s);
+        f.at(u"people_match"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.value(u"people_match"_s), u"All of them"_s);
+    }
+
+    void pickerAnsweredLateDoesNotOpen()
+    {
+        FakeImmich server;
+        server.albums = { { FakeImmich::uuid(0x201), u"Holiday"_s } };
+        server.delays.insert(u"/api/albums"_s, 300);
+        Fixture f;
+        f.setUp(server, server.key);
+        f.at(u"albums"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down); // the cursor moves on while the server answers
+        f.settle();
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.row(), 4);
+        QCOMPARE(f.model.message(), QString());
     }
 
     void limitsOf50AlbumsAnd20People()
@@ -370,45 +859,208 @@ private Q_SLOTS:
         server.peoplePageSize = 500;
         Fixture f;
         f.setUp(server, server.key);
-        f.model.activate(People);
+        f.at(u"people"_s);
+        f.press(Qt::Key_Return);
         f.settle();
-        for (int i = 0; i < 21; ++i)
-            f.model.togglePicked(i);
+        for (int i = 0; i < 21; ++i) {
+            f.press(Qt::Key_Return);
+            f.press(Qt::Key_Down);
+        }
         QCOMPARE(f.model.message(), u"At most 20 people"_s);
-        QVERIFY(!f.model.pickerItems()[20].toMap().value(u"selected"_s).toBool());
-        f.model.togglePicked(0); // taking one off is always allowed
-        f.model.togglePicked(20);
-        QVERIFY(f.model.pickerItems()[20].toMap().value(u"selected"_s).toBool());
-        f.model.back();
+        QVERIFY(!f.model.items().at(21).toMap().value(u"selected"_s).toBool());
+        while (f.model.item() > 1)
+            f.press(Qt::Key_Up);
+        f.press(Qt::Key_Return); // taking one off is always allowed
+        f.choose(u"P20"_s);
+        QVERIFY(f.model.items().at(21).toMap().value(u"selected"_s).toBool());
+        f.press(Qt::Key_Back);
         QCOMPARE(f.controller.settings().people().size(), 20);
-        f.model.activate(Albums);
+        f.at(u"albums"_s);
+        f.press(Qt::Key_Return);
         f.settle();
-        for (int i = 0; i < 51; ++i)
-            f.model.togglePicked(i);
+        for (int i = 0; i < 51; ++i) {
+            f.press(Qt::Key_Return);
+            f.press(Qt::Key_Down);
+        }
         QCOMPARE(f.model.message(), u"At most 50 albums"_s);
-        f.model.back();
+        f.press(Qt::Key_Back);
         QCOMPARE(f.controller.settings().albums().size(), 50);
+    }
+
+    void destructiveActionsAskFirstAndDefaultToCancel()
+    {
+        FakeImmich server;
+        Fixture f;
+        f.at(u"clear_cache"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"confirm"_s);
+        QCOMPARE(f.model.pageTitle(), u"Clear the cache?"_s);
+        QCOMPARE(f.model.pageHint(), u"Cancel is selected; choose the other button to go ahead."_s);
+        QCOMPARE(f.model.hint(), u"Up/Down: choose   OK: confirm   Back: cancel"_s);
+        QCOMPARE(f.labels(), (QStringList { u"Cancel"_s, u"Delete the downloaded pictures"_s }));
+        QVERIFY(f.model.items().at(1).toMap().value(u"destructive"_s).toBool());
+        QCOMPARE(f.model.item(), 0);
+        f.press(Qt::Key_Return); // Cancel
+        QCOMPARE(f.cleared, 0);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.model.row(), 3);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Back); // Back is Cancel too
+        QCOMPARE(f.cleared, 0);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Right); // Left and Right move between the buttons
+        QCOMPARE(f.model.item(), 1);
+        f.press(Qt::Key_Left);
+        QCOMPARE(f.model.item(), 0);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.cleared, 1);
+        QCOMPARE(f.model.message(), u"The cache is empty"_s);
+
+        f.controller.execute(R"({"id":"c6","command":"configure","interval":90,"style":"pan"})");
+        f.at(u"reset_all"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.pageTitle(), u"Reset every setting?"_s);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.controller.settings(), Settings());
+        QCOMPARE(f.model.message(), u"Every setting is back to its default"_s);
+
+        f.at(u"forget_immich"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Immich is not set up"_s);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        f.setUp(server, server.key);
+        f.at(u"source"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().source(), u"immich"_s);
+        f.at(u"forget_immich"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.pageTitle(), u"Forget Immich?"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.store.loadSecrets().configured());
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Immich was forgotten"_s);
+        QVERIFY(!f.store.loadSecrets().configured());
+        QVERIFY(f.store.loadSecrets().immichApiKey.isEmpty());
+        QVERIFY(!f.immich.configured());
+        QCOMPARE(f.controller.settings().source(), u"scenic"_s);
+        // Only a server address: forgotten without changing the source.
+        f.at(u"immich_server"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.submitText(server.base().toString()));
+        f.at(u"forget_immich"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.value(u"immich_server"_s), u"Not set"_s);
+    }
+
+    void forgettingThatCannotBeSavedSaysSo()
+    {
+        QTemporaryDir temp;
+        Fixture f(temp.filePath(u"config"_s));
+        f.at(u"immich_server"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.submitText(u"https://immich.example"_s));
+        // The folder becomes a file: nothing can be saved there.
+        QVERIFY(QDir(temp.filePath(u"config"_s)).removeRecursively());
+        QFile blocker(temp.filePath(u"config"_s));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        f.at(u"forget_immich"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"The Immich settings could not be saved"_s);
+        QCOMPARE(f.value(u"immich_server"_s), u"https://immich.example"_s);
+    }
+
+    void previewStartsAmbient()
+    {
+        Fixture f;
+        QSignalSpy started(&f.model, &SettingsController::previewStarted);
+        f.at(u"preview"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(f.controller.session(), Session::Manual);
+        f.controller.endByInput();
+        f.controller.updateInputs([](PolicyInputs &inputs) { inputs.locked = true; });
+        f.press(Qt::Key_Return);
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(f.model.message(), u"Ambient cannot start: the session is locked"_s);
+    }
+
+    void hintsSayWhatTheKeysDoAndTheDefault()
+    {
+        Fixture f;
+        QCOMPARE(f.model.hint(), u"Up/Down: section   OK or Right: open   Back: close"_s);
+        f.at(u"enabled"_s);
+        QCOMPARE(
+            f.model.hint(), u"OK: on/off   Left/Right: off/on   Back: sections   Default: On"_s);
+        f.at(u"style"_s);
+        QCOMPARE(f.model.hint(),
+            u"Left/Right: change   OK: all choices   Back: sections   Default: Ken Burns"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.hint(), u"Up/Down: move   OK: choose   Back: cancel"_s);
+        f.at(u"interval"_s);
+        QCOMPARE(f.model.hint(),
+            u"Left/Right: change (hold: faster)   OK: all values   Back: sections   Default: 45 s"_s);
+        f.at(u"taken_after"_s);
+        QCOMPARE(f.model.hint(), u"OK: change   Left or Back: sections   Default: Any date"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.hint(), u"Type with the on-screen keyboard   OK: save   Back: cancel"_s);
+        f.at(u"immich_key"_s);
+        QCOMPARE(f.model.hint(), u"OK: type it   Left or Back: sections"_s);
+    }
+
+    void messageClearsOnEveryPageChange()
+    {
+        Fixture f;
+        f.at(u"enabled"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Saved"_s);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.message(), QString());
+        f.press(Qt::Key_Return); // the rows again, on the first
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Saved"_s);
+        f.press(Qt::Key_Down); // moving within a page keeps it
+        QCOMPARE(f.model.message(), u"Saved"_s);
+        f.press(Qt::Key_Return); // opens the values
+        QCOMPARE(f.model.message(), QString());
     }
 
     void connectedIsSaid() { QCOMPARE(connectionMessage(ImmichResult::Ok, { }), u"Connected"_s); }
 
     void openSettingsCreatesOneWindowAndBackClosesIt()
     {
-        QTemporaryDir temp;
-        SettingsStore store(temp.path());
-        Controller controller(store, u"1.0.0"_s);
-        HttpClient http;
-        ImmichClient immich(http, ambient::test::seeded(1));
-        SettingsWindow window(controller, store, immich, [](const Secrets &) { });
+        Fixture f;
+        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
         QSignalSpy open(&window, &SettingsWindow::openChanged);
         QVERIFY(!window.window());
+        QVERIFY(!window.grab(f.temp.filePath(u"closed.png"_s)));
+        window.setBridgePresent(true); // remembered for the window to come
         QVERIFY(window.open());
         QWindow *first = window.window();
         QVERIFY(first);
+        QCOMPARE(window.model()->status().at(2).toMap().value(u"value"_s).toString(), u"Running"_s);
+        window.setBridgePresent(false);
+        QCOMPARE(
+            window.model()->status().at(2).toMap().value(u"value"_s).toString(), u"Not running"_s);
         QVERIFY(window.open());
         QCOMPARE(window.window(), first);
         QCOMPARE(open.size(), 1);
-        window.model()->back();
+        QVERIFY(window.grab(f.temp.filePath(u"open.png"_s)));
+        window.model()->key(Qt::Key_Right); // into the rows
+        window.model()->key(Qt::Key_Escape); // to the sections
+        QVERIFY(window.window());
+        window.model()->key(Qt::Key_Escape);
         QTRY_VERIFY(!window.window());
         QVERIFY(!window.model());
         QCOMPARE(open.size(), 2);
@@ -418,88 +1070,299 @@ private Q_SLOTS:
 
     void settingsWindowRefusedWhileLocked()
     {
-        QTemporaryDir temp;
-        SettingsStore store(temp.path());
-        Controller controller(store, u"1.0.0"_s);
-        HttpClient http;
-        ImmichClient immich(http, ambient::test::seeded(1));
-        SettingsWindow window(controller, store, immich, [](const Secrets &) { });
-        controller.updateInputs([](PolicyInputs &inputs) { inputs.locked = true; });
+        Fixture f;
+        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        f.controller.updateInputs([](PolicyInputs &inputs) { inputs.locked = true; });
         QVERIFY(!window.open());
         QVERIFY(!window.window());
+        QVERIFY(window.screenshots(f.temp.filePath(u"shots"_s)).isEmpty());
     }
 
-    void keyNavigationOverTheWholeList()
+    void previewHidesTheWindowUntilAmbientEnds()
+    {
+        Fixture f;
+        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        QVERIFY(window.open());
+        QWindow *view = window.window();
+        QVERIFY(QTest::qWaitForWindowExposed(view));
+        window.model()->locate(u"preview"_s);
+        window.model()->key(Qt::Key_Return);
+        QVERIFY(window.previewing());
+        QVERIFY(!view->isVisible());
+        QCOMPARE(f.controller.state(), u"active"_s);
+        f.controller.endByInput();
+        QVERIFY(!window.previewing());
+        QVERIFY(view->isVisible());
+        QVERIFY(QTest::qWaitForWindowExposed(view));
+        // A session that ends while the window is not previewing changes nothing.
+        f.controller.execute(R"({"id":"s2","command":"start"})");
+        f.controller.endByInput();
+        QVERIFY(view->isVisible());
+        window.close();
+        QVERIFY(!window.previewing());
+    }
+
+    void iconsNeverLeaveAHole()
+    {
+        IconImages icons;
+        QSize size;
+        // Without any icon theme: a light disc.
+        const QString theme = QIcon::themeName();
+        const QString fallback = QIcon::fallbackThemeName();
+        QIcon::setThemeName(u"no-such-theme"_s);
+        QIcon::setFallbackThemeName(u"no-such-theme"_s);
+        const QImage disc = icons.requestImage(u"no-such-icon-anywhere"_s, &size, { });
+        QIcon::setThemeName(theme);
+        QIcon::setFallbackThemeName(fallback);
+        QCOMPARE(size, QSize(64, 64));
+        QCOMPARE(qAlpha(disc.pixel(0, 0)), 0);
+        QVERIFY(qAlpha(disc.pixel(32, 32)) > 0);
+        const QImage image = icons.requestImage(u"no-such-icon-anywhere"_s, &size, QSize(96, 96));
+        QVERIFY(!image.isNull());
+        QCOMPARE(size, QSize(96, 96));
+    }
+
+    void screenshotsOfEveryPage()
+    {
+        Fixture f;
+        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        const QStringList files = window.screenshots(f.temp.filePath(u"shots"_s));
+        QCOMPARE(files.size(), 13);
+        QVERIFY(files.first().endsWith(u"/01-section-general.png"_s));
+        QVERIFY(files.at(4).endsWith(u"/05-section-advanced.png"_s));
+        QCOMPARE(QImage(files.last()).size(), QSize(1920, 1080));
+        QCOMPARE(window.model()->page(), u"sections"_s);
+    }
+
+    // The whole window with key presses only: every section and every row gets the focus (the
+    // view shows it), and every setting changes through keys alone.
+    void keyOnlyWalkOverEverySection()
     {
         FakeImmich server;
         server.albums = { { FakeImmich::uuid(0x201), u"Holiday"_s } };
-        QTemporaryDir temp;
-        SettingsStore store(temp.path());
-        Controller controller(store, u"1.0.0"_s);
-        HttpClient http;
-        ImmichClient immich(http, ambient::test::seeded(1));
-        SettingsWindow window(controller, store, immich, [&immich](const Secrets &secrets) {
-            QString problem;
-            immich.setServer(normaliseServerUrl(secrets.immichUrl, &problem), secrets.immichApiKey);
-        });
+        server.people = { { FakeImmich::uuid(0x101), u"Ann"_s } };
+        server.tags = { { FakeImmich::uuid(0x301), u"Alps"_s } };
+        Fixture f;
+        f.bytes = qint64(200) << 20;
+        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
         QVERIFY(window.open());
         auto *view = qobject_cast<QQuickView *>(window.window());
+        view->showNormal();
+        view->setGeometry(0, 0, 1920, 1080);
         QVERIFY(QTest::qWaitForWindowExposed(view));
-        auto *rows = view->rootObject()->findChild<QQuickItem *>(u"settingsRows"_s);
-        QVERIFY(rows);
-        QTRY_VERIFY(rows->hasActiveFocus());
-        // Down to the end and back up.
-        for (int i = 0; i < 25; ++i)
-            QTest::keyClick(view, Qt::Key_Down);
-        QCOMPARE(rows->property("currentIndex").toInt(), MediaRow);
-        for (int i = 0; i < 25; ++i)
-            QTest::keyClick(view, Qt::Key_Up);
-        QCOMPARE(rows->property("currentIndex").toInt(), Enabled);
-        // Left and Right change; Enter on a toggle too.
-        QTest::keyClick(view, Qt::Key_Right);
-        QVERIFY(!controller.settings().enabled());
-        QTest::keyClick(view, Qt::Key_Return);
-        QVERIFY(controller.settings().enabled());
-        for (int i = 0; i < Interval; ++i)
-            QTest::keyClick(view, Qt::Key_Down);
-        QTest::keyClick(view, Qt::Key_Left);
-        QCOMPARE(controller.settings().interval(), 30);
-        // The cursor stays where it was.
-        QCOMPARE(rows->property("currentIndex").toInt(), Interval);
-        // The server and the key through the text entry.
-        for (int i = Interval; i < Server; ++i)
-            QTest::keyClick(view, Qt::Key_Down);
-        QTest::keyClick(view, Qt::Key_Return);
-        auto *entry = view->rootObject()->findChild<QQuickItem *>(u"settingsEntry"_s);
-        QTRY_VERIFY(entry->hasActiveFocus());
-        typeText(view, server.base().toString());
-        QTest::keyClick(view, Qt::Key_Return);
-        QTRY_VERIFY(!entry->isVisible());
-        QCOMPARE(store.loadSecrets().immichUrl, server.base().toString());
-        QTest::keyClick(view, Qt::Key_Down);
-        QTest::keyClick(view, Qt::Key_Return);
-        QTRY_VERIFY(entry->hasActiveFocus());
-        typeText(view, server.key);
-        QTest::keyClick(view, Qt::Key_Return);
-        QTRY_VERIFY(!entry->isVisible());
-        // Back from an edit changes nothing.
-        QTest::keyClick(view, Qt::Key_Return);
-        QTRY_VERIFY(entry->hasActiveFocus());
-        QTest::keyClick(view, Qt::Key_Escape);
-        QTRY_VERIFY(!entry->isVisible());
-        QCOMPARE(store.loadSecrets().immichApiKey, server.key);
-        // The album picker.
-        QTest::keyClick(view, Qt::Key_Down);
-        QTest::keyClick(view, Qt::Key_Down);
-        QTest::keyClick(view, Qt::Key_Return);
-        auto *picker = view->rootObject()->findChild<QQuickItem *>(u"settingsPicker"_s);
-        QTRY_VERIFY(picker->hasActiveFocus());
-        QTest::keyClick(view, Qt::Key_Return);
-        QTest::keyClick(view, Qt::Key_Back);
-        QTRY_VERIFY(rows->hasActiveFocus());
-        QCOMPARE(controller.settings().albums(), QStringList { FakeImmich::uuid(0x201) });
-        // Back at the top closes.
-        QTest::keyClick(view, Qt::Key_Escape);
+        SettingsController &model = *window.model();
+        QQuickItem *root = view->rootObject();
+        auto *sections = root->findChild<QQuickItem *>(u"settingsSections"_s);
+        auto *rows = root->findChild<QQuickItem *>(u"settingsRows"_s);
+        auto *items = root->findChild<QQuickItem *>(u"settingsItems"_s);
+        auto *entry = root->findChild<QQuickItem *>(u"settingsEntry"_s);
+        QVERIFY(sections && rows && items && entry);
+        QTRY_VERIFY(root->hasActiveFocus());
+        const auto key = [view](Qt::Key k) { QTest::keyClick(view, k); };
+        // The view's focused delegate is the model's.
+        const auto shown = [](QQuickItem *list) {
+            auto *item = list->property("currentItem").value<QQuickItem *>();
+            return item && item->property("focused").toBool();
+        };
+        const auto onRow = [&](int index) {
+            QTRY_VERIFY(root->hasActiveFocus());
+            QCOMPARE(model.page(), u"rows"_s);
+            QCOMPARE(model.row(), index);
+            QTRY_COMPARE(rows->property("currentIndex").toInt(), index);
+            QVERIFY(shown(rows));
+        };
+        const auto onItem = [&](const QString &page, int index) {
+            QTRY_COMPARE(model.page(), page);
+            QCOMPARE(model.item(), index);
+            QVERIFY(items->isVisible());
+            QTRY_COMPARE(items->property("currentIndex").toInt(), index);
+            QVERIFY(shown(items));
+        };
+        const auto typeInto = [&](const QString &text) {
+            QTRY_VERIFY(entry->hasActiveFocus());
+            typeText(view, text);
+            key(Qt::Key_Return);
+        };
+        const auto sectionFocused = [&](int section) {
+            QTRY_VERIFY(root->hasActiveFocus());
+            QCOMPARE(model.page(), u"sections"_s);
+            QCOMPARE(model.section(), section);
+            QList<QQuickItem *> delegates;
+            for (QQuickItem *child : sections->childItems()) {
+                if (child->property("focused").isValid())
+                    delegates.append(child);
+            }
+            QCOMPARE(delegates.size(), model.sections().size());
+            for (int i = 0; i < delegates.size(); ++i)
+                QCOMPARE(delegates.at(i)->property("focused").toBool(), i == section);
+        };
+        const QJsonObject before = f.controller.settings().toJson();
+        QStringList visited;
+        // Opening focuses the first section.
+        sectionFocused(0);
+        keep(window, u"sections"_s);
+        for (int section = 0; section < model.sections().size(); ++section) {
+            sectionFocused(section);
+            key(Qt::Key_Right);
+            for (int index = 0; index < model.rows().size(); ++index) {
+                onRow(index);
+                const QVariantMap row = model.rows().at(index).toMap();
+                const QString name = row.value(u"key"_s).toString();
+                const QString kind = row.value(u"kind"_s).toString();
+                const QString value = row.value(u"value"_s).toString();
+                const auto now = [&] { return model.rows().at(index).toMap().value(u"value"_s); };
+                visited.append(name);
+                if (index == 0)
+                    keep(window, u"section-%1"_s.arg(section));
+                if (kind == u"switch"_s) {
+                    key(Qt::Key_Return);
+                    QVERIFY(now().toString() != value);
+                    key(Qt::Key_Return);
+                    QCOMPARE(now().toString(), value);
+                    key(value == u"On"_s ? Qt::Key_Left : Qt::Key_Right);
+                    QVERIFY(now().toString() != value);
+                } else if (name == u"source"_s) {
+                    // Immich is not set up yet: refused, and set later in the walk.
+                    key(Qt::Key_Right);
+                    QCOMPARE(model.message(), u"Enter the Immich server and key first"_s);
+                } else if (kind == u"choice"_s || kind == u"stepper"_s) {
+                    key(Qt::Key_Right);
+                    QVERIFY2(now().toString() != value, qPrintable(name));
+                    key(Qt::Key_Left);
+                    QCOMPARE(now().toString(), value);
+                    // OK opens all the values, the default first; the last value is chosen.
+                    key(Qt::Key_Return);
+                    onItem(u"choices"_s, model.item());
+                    QVERIFY(model.items()
+                            .first()
+                            .toMap()
+                            .value(u"label"_s)
+                            .toString()
+                            .startsWith(u"Default: "_s));
+                    if (name == u"style"_s)
+                        keep(window, u"choices"_s);
+                    const int last = int(model.items().size()) - 1;
+                    while (model.item() < last) {
+                        key(Qt::Key_Down);
+                        onItem(u"choices"_s, model.item());
+                    }
+                    key(Qt::Key_Return);
+                    onRow(index); // restored
+                    QVERIFY2(now().toString() != value, qPrintable(name));
+                } else if (kind == u"text"_s) {
+                    key(Qt::Key_Return);
+                    typeInto(server.base().toString());
+                    onRow(index);
+                    QCOMPARE(model.message(), u"Saved"_s);
+                } else if (kind == u"secret"_s) {
+                    key(Qt::Key_Return);
+                    QTRY_VERIFY(entry->hasActiveFocus());
+                    QCOMPARE(entry->property("echoMode").toInt(), 2); // TextInput.Password
+                    keep(window, u"secret"_s);
+                    typeInto(server.key);
+                    onRow(index);
+                    // Back from an entry changes nothing.
+                    key(Qt::Key_Return);
+                    QTRY_VERIFY(entry->hasActiveFocus());
+                    typeText(view, u"x"_s);
+                    key(Qt::Key_Escape);
+                    onRow(index);
+                    QCOMPARE(f.store.loadSecrets().immichApiKey, server.key);
+                } else if (kind == u"date"_s) {
+                    key(Qt::Key_Return);
+                    onItem(u"choices"_s, 0);
+                    key(Qt::Key_Down);
+                    onItem(u"choices"_s, 1);
+                    key(Qt::Key_Return);
+                    QTRY_VERIFY(entry->hasActiveFocus());
+                    if (name == u"taken_after"_s)
+                        keep(window, u"date"_s);
+                    typeInto(name == u"taken_after"_s ? u"2020-01-01"_s : u"2025-12-31"_s);
+                    onRow(index);
+                } else if (kind == u"list"_s) {
+                    key(Qt::Key_Return);
+                    onItem(u"list"_s, 1);
+                    key(Qt::Key_Return);
+                    typeInto(u"kodi"_s);
+                    QTRY_COMPARE(model.message(), u"Added kodi"_s);
+                    onItem(u"list"_s, model.item());
+                    if (name == u"music_players"_s)
+                        keep(window, u"list"_s);
+                    key(Qt::Key_Escape);
+                    onRow(index);
+                } else if (kind == u"picker"_s) {
+                    key(Qt::Key_Return);
+                    QTRY_VERIFY(!model.busy());
+                    onItem(u"picker"_s, 1);
+                    keep(window, name);
+                    key(Qt::Key_Return); // marks the first
+                    key(Qt::Key_Back); // saves and returns
+                    onRow(index);
+                } else if (name == u"preview"_s) {
+                    key(Qt::Key_Return);
+                    QVERIFY(window.previewing());
+                    f.controller.endByInput(); // a key on Ambient's own window
+                    QTRY_VERIFY(view->isVisible());
+                    onRow(index);
+                } else if (name == u"test_connection"_s) {
+                    key(Qt::Key_Return);
+                    QTRY_VERIFY(!model.busy());
+                    QCOMPARE(model.message(), u"Connected: 1 albums, 1 people"_s);
+                    // Immich is set up now: back to Pictures to make it the source, by keys.
+                    key(Qt::Key_Escape);
+                    sectionFocused(3);
+                    key(Qt::Key_Up);
+                    key(Qt::Key_Up);
+                    sectionFocused(1);
+                    key(Qt::Key_Return);
+                    onRow(0);
+                    key(Qt::Key_Right);
+                    QCOMPARE(f.controller.settings().source(), u"immich"_s);
+                    key(Qt::Key_Escape);
+                    key(Qt::Key_Down);
+                    key(Qt::Key_Down);
+                    key(Qt::Key_Right);
+                    onRow(0);
+                    while (model.row() < index)
+                        key(Qt::Key_Down);
+                    onRow(index);
+                } else {
+                    // A confirmation, Cancel focused: OK on it cancels; Down and OK confirms.
+                    key(Qt::Key_Return);
+                    onItem(u"confirm"_s, 0);
+                    keep(window, u"confirm-"_s + name);
+                    key(Qt::Key_Return);
+                    onRow(index);
+                    if (name != u"reset_all"_s) {
+                        key(Qt::Key_Return);
+                        key(Qt::Key_Down);
+                        onItem(u"confirm"_s, 1);
+                        key(Qt::Key_Return);
+                        onRow(index);
+                    }
+                }
+                key(Qt::Key_Down);
+            }
+            // Down at the end stays on the last row; Back to the sections, Down to the next.
+            onRow(int(model.rows().size()) - 1);
+            key(Qt::Key_Back);
+            sectionFocused(section);
+            key(Qt::Key_Down);
+        }
+        // Every row was reached, and every setting changed by keys (the source went to Immich and
+        // back with "Forget Immich").
+        QCOMPARE(visited.size(), 32);
+        const QJsonObject after = f.controller.settings().toJson();
+        for (const KeySpec &spec : settingKeys()) {
+            const QString name = QString::fromLatin1(spec.name);
+            if (name != u"source"_s)
+                QVERIFY2(after.value(name) != before.value(name), spec.name);
+        }
+        QCOMPARE(f.cleared, 1);
+        QCOMPARE(f.controller.settings().source(), u"scenic"_s); // Immich was forgotten
+        // Back from the sections closes the window.
+        sectionFocused(4);
+        key(Qt::Key_Escape);
         QTRY_VERIFY(!window.window());
     }
 };

@@ -9,6 +9,8 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include <algorithm>
+
 namespace ambient {
 
 using namespace Qt::StringLiterals;
@@ -238,6 +240,23 @@ QList<NamedId> parseAlbums(const QJsonArray &response)
             album.value("assetCount"_L1).toInt(-1) });
     }
     return albums;
+}
+
+QList<NamedId> parseTags(const QJsonArray &response)
+{
+    QList<NamedId> tags;
+    for (const QJsonValue &value : response) {
+        const QJsonObject tag = value.toObject();
+        const QString id = tag.value("id"_L1).toString();
+        if (!isImmichId(id))
+            continue;
+        const QString path = tag.value("value"_L1).toString();
+        tags.append(
+            { id, (path.isEmpty() ? tag.value("name"_L1).toString() : path).left(100), -1 });
+    }
+    std::sort(tags.begin(), tags.end(),
+        [](const NamedId &a, const NamedId &b) { return a.name.localeAwareCompare(b.name) < 0; });
+    return tags;
 }
 
 PeoplePage parsePeople(const QJsonObject &response)

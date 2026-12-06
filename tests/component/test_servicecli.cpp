@@ -1,6 +1,7 @@
 // The service binary as a child process on the test's private bus, with a private home.
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QImage>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -59,6 +60,28 @@ private Q_SLOTS:
         QVERIFY2(
             run.out.startsWith(QStringLiteral("plasma-ambient-service " AMBIENT_VERSION ", Qt ")),
             qPrintable(run.out));
+    }
+
+    void screenshotsEveryPageOffscreen()
+    {
+        // AMBIENT_SCREENSHOTS keeps them (the television's build directory looks at them).
+        QTemporaryDir temp;
+        const QString kept = qEnvironmentVariable("AMBIENT_SCREENSHOTS");
+        const QString directory = kept.isEmpty() ? temp.filePath(u"shots"_s) : kept;
+        const Run run = service({ u"--screenshot"_s, directory });
+        QCOMPARE(run.code, 0);
+        const QStringList files = run.out.split(u'\n', Qt::SkipEmptyParts);
+        QCOMPARE(files.size(), 13);
+        for (const QString &file : files) {
+            const QImage image(file);
+            QCOMPARE(image.size(), QSize(1920, 1080));
+        }
+        QVERIFY(files.first().endsWith(u"/01-section-general.png"_s));
+        // A directory that cannot be made: nothing is written.
+        QFile blocker(temp.filePath(u"file"_s));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        QCOMPARE(service({ u"--screenshot"_s, temp.filePath(u"file/shots"_s) }).code, 1);
     }
 
     void probeNeedsWayland()
