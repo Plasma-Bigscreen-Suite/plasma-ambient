@@ -173,10 +173,16 @@ private Q_SLOTS:
         QCOMPARE(process.exitCode(), kCliOk);
         QCOMPARE(
             process.readAllStandardOutput(), QByteArray("plasma-ambient " AMBIENT_VERSION "\n"));
+        // A development build does not update itself; it touches nothing and reaches no network.
+        QTemporaryDir data;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(u"XDG_DATA_HOME"_s, data.path());
+        process.setProcessEnvironment(environment);
         process.start(
             QStringLiteral(AMBIENT_BINARY_DIR "/src/cli/plasma-ambient"), { u"update"_s });
         QVERIFY(process.waitForFinished(30000));
-        QCOMPARE(process.exitCode(), kCliErrorReply);
+        QCOMPARE(process.exitCode(), kCliOk);
+        QVERIFY(process.readAllStandardOutput().contains("does not update itself"));
     }
 };
 

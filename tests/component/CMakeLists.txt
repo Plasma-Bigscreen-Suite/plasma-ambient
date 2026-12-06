@@ -18,3 +18,4 @@ ambient_test(test_settingscontroller component SOURCES test_settingscontroller.c
 ambient_test(test_cli component BUS SOURCES test_cli.cpp LIBS ambient_cli)
 add_dependencies(test_cli plasma-ambient)
 ambient_test(test_installer component SOURCES test_installer.cpp)
+ambient_test(test_updater component BUS SOURCES test_updater.cpp LIBS ambient_cli ambient_testsupport)
