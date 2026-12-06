@@ -112,7 +112,11 @@ private Q_SLOTS:
         QVERIFY(!unit.contains(u'@'));
         QVERIFY(QString::fromUtf8(readFile(s->units() + u"/plasma-ambient-update.service"_s))
                 .contains(u"ExecStart="_s + data + u"/current/bin/plasma-ambient update"_s));
-        QVERIFY(QFile::exists(s->units() + u"/plasma-ambient-update.timer"_s));
+        // Nightly, and at every start of the session.
+        const QString timer
+            = QString::fromUtf8(readFile(s->units() + u"/plasma-ambient-update.timer"_s));
+        QVERIFY(timer.contains(u"OnCalendar=*-*-* 04:50:00\n"_s));
+        QVERIFY(timer.contains(u"OnStartupSec=2min\n"_s));
         const QString share = s->home() + u"/.local/share"_s;
         QVERIFY(
             QString::fromUtf8(readFile(share + u"/dbus-1/services/org.bigscreen.Ambient.service"_s))

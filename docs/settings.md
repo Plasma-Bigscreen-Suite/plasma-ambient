@@ -58,6 +58,8 @@ Every change is saved at once and applies without a restart.
 | Immich | Show | `media` | Photos (default), Videos, Photos and videos |
 | Immich | Share photo details | `expose_photo_details` | Off (default), On: whether `state` (and so Home Assistant) shows an Immich photo's title and place |
 | Immich | Forget Immich | | Deletes the address and the key; the pictures become scenic again |
+| Advanced | Nightly update | | On (as the installer leaves it, unless `--no-auto-update`), Off: the update timer; see [install.md](install.md#updates). A card beside the rows shows the installed release, a release waiting to be switched to and why, and the last check. |
+| Advanced | Update now | | Looks for a newer release now, or switches to the one waiting |
 | Advanced | Space for pictures | `cache_limit_mb` | 64 MB to 64 GB, default 1 GB |
 | Advanced | Music players | `music_players` | MPRIS players (the part after `org.mpris.MediaPlayer2.`) that play music, added one at a time. Music does not keep Ambient away; every other player counts as video. |
 | Advanced | Ignored keep-awake apps | `ignored_inhibitors` | Applications whose "do not sleep" requests are ignored, added one at a time; default `org.kde.plasmashell` |

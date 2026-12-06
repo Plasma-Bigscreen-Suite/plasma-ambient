@@ -22,6 +22,7 @@ namespace ambient {
 
 class Controller;
 class ImmichClient;
+class Updates;
 struct NamedId;
 enum class ImmichResult;
 
@@ -72,12 +73,16 @@ class SettingsController : public QObject {
     // The window follows the motion and overscan settings too.
     Q_PROPERTY(int motionMs READ motionMs NOTIFY rowsChanged)
     Q_PROPERTY(double overscan READ overscan NOTIFY rowsChanged)
+    // The Advanced section's card about updates: lines {"label", "value"} for the installed
+    // release, the one waiting and why, and the last check.
+    Q_PROPERTY(bool updateInfoShown READ updateInfoShown NOTIFY focusChanged)
+    Q_PROPERTY(QVariantList updateInfo READ updateInfo NOTIFY rowsChanged)
     // The system's highlight colour, for the focus.
     Q_PROPERTY(QColor accent READ accent CONSTANT)
 
 public:
     SettingsController(Controller &controller, SettingsStore &store, ImmichClient &immich,
-        SettingsHooks hooks, QObject *parent = nullptr);
+        Updates &updates, SettingsHooks hooks, QObject *parent = nullptr);
 
     QVariantList status() const;
     QVariantList sections() const;
@@ -100,6 +105,8 @@ public:
     QVariantMap preview() const;
     int motionMs() const;
     double overscan() const;
+    bool updateInfoShown() const;
+    QVariantList updateInfo() const;
     QColor accent() const;
 
     // Whether the suite's bridge is on the bus.
@@ -154,12 +161,15 @@ private:
     void testConnection();
     void startPreview();
     void openPicker();
+    void setAutoUpdate(bool on);
+    void updateNow();
     void savePicker();
     bool saveSecrets(const Secrets &secrets);
 
     Controller &m_controller;
     SettingsStore &m_store;
     ImmichClient &m_immich;
+    Updates &m_updates;
     SettingsHooks m_hooks;
     Secrets m_secrets;
     QStringList m_collectionIds;

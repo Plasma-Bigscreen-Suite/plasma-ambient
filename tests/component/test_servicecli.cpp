@@ -71,7 +71,7 @@ private Q_SLOTS:
         const Run run = service({ u"--screenshot"_s, directory });
         QCOMPARE(run.code, 0);
         const QStringList files = run.out.split(u'\n', Qt::SkipEmptyParts);
-        QCOMPARE(files.size(), 13);
+        QCOMPARE(files.size(), 14);
         for (const QString &file : files) {
             const QImage image(file);
             QCOMPARE(image.size(), QSize(1920, 1080));

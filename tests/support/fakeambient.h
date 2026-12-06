@@ -15,6 +15,7 @@ public:
     QList<QJsonObject> requests;
     int openSettings = 0;
     QString state = QStringLiteral("idle"); // the State property; empty: refuses the call
+    QString startedBy; // the Local StartedBy property; empty: refuses the call (an older release)
     int stateReads = 0;
     QJsonObject answer { { QStringLiteral("ok"), true },
         { QStringLiteral("result"), QJsonObject() } };
@@ -29,6 +30,13 @@ public:
     {
         if (message.member() == QLatin1String("Get")
             && message.interface() == QLatin1String("org.freedesktop.DBus.Properties")) {
+            if (message.arguments().value(0).toString()
+                == QLatin1String("org.bigscreen.Ambient.Local")) {
+                if (startedBy.isEmpty())
+                    return false;
+                reply(message, connection, { QVariant::fromValue(QDBusVariant(startedBy)) });
+                return true;
+            }
             if (state.isEmpty())
                 return false; // an error reply
             ++stateReads;

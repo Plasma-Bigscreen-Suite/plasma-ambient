@@ -4,7 +4,9 @@
 #include "fakehttp.h"
 #include "stubhome.h"
 #include "updater.h"
+#include "updaterecord.h"
 
+#include <QDateTime>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -104,6 +106,11 @@ private:
         return result;
     }
 
+    UpdateRecord record() const
+    {
+        return parseUpdateRecord(readFile(data() + u"/update-state.json"_s));
+    }
+
     QStringList badTags() const
     {
         QStringList tags;
@@ -153,6 +160,13 @@ private Q_SLOTS:
         QCOMPARE(m_github->requests[0].headers.value("user-agent"), "plasma-ambient/0.2.0"_ba);
         QCOMPARE(log(), QStringList());
         QCOMPARE(m_ambient->stateReads, 0);
+        // The run is written down for the settings window.
+        const UpdateRecord done = record();
+        QCOMPARE(done.result, u"Up to date (latest: v0.2.0)"_s);
+        QVERIFY(
+            QDateTime::fromString(done.checked, Qt::ISODate).secsTo(QDateTime::currentDateTimeUtc())
+            < 60);
+        QCOMPARE(done.staged, QString());
     }
 
     void neverDowngrades()
@@ -191,6 +205,10 @@ private Q_SLOTS:
         QVERIFY(result.err.contains(u"the release page answered 404"_s));
         m_github->route(u"/releases/latest"_s, { 200, { } });
         QCOMPARE(update().code, 1);
+        // Only the record of the run is written.
+        QCOMPARE(
+            record().result, u"Could not find the latest release: the release page answered 200"_s);
+        QVERIFY(QFile::remove(data() + u"/update-state.json"_s));
         QCOMPARE(treeHash(m_dir->path()), before);
         QCOMPARE(m_ambient->stateReads, 0);
     }
@@ -211,6 +229,76 @@ private Q_SLOTS:
         QCOMPARE(m_ambient->requests.size(), 1);
         QCOMPARE(m_ambient->requests[0][u"command"_s].toString(), u"get_state"_s);
         QVERIFY(m_ambient->requests[0][u"id"_s].toString().startsWith(u"update-"_s));
+        QCOMPARE(record().result, u"Updated to v0.3.0"_s);
+        QCOMPARE(record().staged, QString());
+    }
+
+    void showingByIdleDoesNotBlock()
+    {
+        // The screensaver Ambient started because the television was idle (it is, at night).
+        latest(u"v0.3.0"_s);
+        answers(u"0.3.0"_s);
+        m_ambient->state = u"active"_s;
+        m_ambient->startedBy = u"idle"_s;
+        QCOMPARE(update().code, 0);
+        QCOMPARE(current(), release(u"0.3.0"_s));
+    }
+
+    void showingOnRequestBlocks()
+    {
+        latest(u"v0.3.0"_s);
+        m_ambient->state = u"active"_s;
+        m_ambient->startedBy = u"request"_s;
+        QCOMPARE(update().code, 0);
+        QCOMPARE(current(), release(u"0.2.0"_s));
+        QCOMPARE(record(),
+            (UpdateRecord { record().checked,
+                u"v0.3.0 is staged, waiting until nothing is showing"_s, u"v0.3.0"_s,
+                u"waiting until nothing is showing"_s }));
+        // An older service that does not say who started it blocks too.
+        m_ambient->startedBy.clear();
+        QCOMPARE(update().code, 0);
+        QCOMPARE(current(), release(u"0.2.0"_s));
+    }
+
+    void waitingReleaseIsSwitchedWithoutTheNetwork()
+    {
+        latest(u"v0.3.0"_s);
+        answers(u"0.3.0"_s);
+        m_ambient->state = u"active"_s;
+        QCOMPARE(update().code, 0);
+        QCOMPARE(record().staged, u"v0.3.0"_s);
+        // Started again after a wake: GitHub cannot be reached yet.
+        m_github->route(u"/releases/latest"_s, { .drop = true });
+        m_github->requests.clear();
+        m_ambient->state = u"idle"_s;
+        const Result result = update();
+        QCOMPARE(result.code, 0);
+        QVERIFY(result.out.startsWith(u"Plasma Ambient 0.3.0 is staged; switching to it.\n"_s));
+        QCOMPARE(m_github->requests.size(), 0);
+        QCOMPARE(current(), release(u"0.3.0"_s));
+        QCOMPARE(record().staged, QString());
+        QCOMPARE(record().reason, QString());
+    }
+
+    void waitingReleaseWhoseFilesAreGoneIsLookedForAgain()
+    {
+        writeFile(data() + u"/update-state.json"_s,
+            updateRecordToJson({ { }, { }, u"v0.3.0"_s, u"waiting"_s }));
+        latest(u"v0.2.0"_s);
+        QCOMPARE(update().code, 0);
+        QCOMPARE(m_github->requests.size(), 1);
+        QCOMPARE(record().staged, QString());
+        QCOMPARE(record().reason, QString());
+    }
+
+    void recordThatCannotBeWrittenIsSaid()
+    {
+        QVERIFY(QDir().mkpath(data() + u"/update-state.json"_s));
+        latest(u"v0.2.0"_s);
+        const Result result = update();
+        QCOMPARE(result.code, 0);
+        QVERIFY(result.err.contains(u"plasma-ambient: could not write "_s));
     }
 
     void activeLeavesItStaged()
@@ -252,6 +340,7 @@ private Q_SLOTS:
         QCOMPARE(result.code, 1);
         QCOMPARE(result.err,
             u"plasma-ambient: Plasma Ambient 0.3.0 could not be downloaded; nothing was switched.\n"_s);
+        QCOMPARE(record().result, u"v0.3.0 could not be downloaded"_s);
         QVERIFY(!staged(u"0.3.0"_s));
         QCOMPARE(current(), release(u"0.2.0"_s));
         QCOMPARE(m_ambient->stateReads, 0);
@@ -282,6 +371,7 @@ private Q_SLOTS:
                 u"install.sh(0.2.0) --activate 0.2.0"_s }));
         QVERIFY(m_ambient->requests.size() > 2); // polled until the deadline
         QCOMPARE(badTags(), QStringList { u"v0.3.0"_s });
+        QCOMPARE(record().result, u"v0.3.0 did not start; back to 0.2.0"_s);
         // The next run does not try it again.
         result = update();
         QCOMPARE(result.code, 0);

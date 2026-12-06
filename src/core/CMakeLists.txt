@@ -15,6 +15,7 @@ add_library(ambient_core STATIC
     protocol.cpp
     scenic.cpp
     settings.cpp
+    updaterecord.cpp
     viewmodel.cpp
 )
 target_include_directories(ambient_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

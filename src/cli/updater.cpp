@@ -1,9 +1,11 @@
 #include "updater.h"
 
 #include "commands.h"
+#include "updaterecord.h"
 
 #include <QDBusMessage>
 #include <QDBusVariant>
+#include <QDateTime>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QEventLoop>
@@ -122,6 +124,45 @@ QString ambientState(QDBusConnection bus)
     return { };
 }
 
+// Who started what Ambient shows: "idle", "request" or "none"; empty when it did not say (an older
+// release, or no service).
+QString startedBy(QDBusConnection bus)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        kService, kPath, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+    call << kService + u".Local"_s << u"StartedBy"_s;
+    call.setAutoStartService(false);
+    const QDBusMessage reply = bus.call(call, QDBus::BlockWithGui, kCallTimeoutMs);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+        return { };
+    return reply.arguments().constFirst().value<QDBusVariant>().variant().toString();
+}
+
+// Whether the release may be switched now: nothing is on screen, or only what Ambient started by
+// itself because the television was idle (it comes back by idle after the switch). Something
+// asked for (the remote, a voice command, Home Assistant, the command line) is never interrupted.
+bool maySwitch(QDBusConnection bus)
+{
+    const QString state = ambientState(bus);
+    if (state == u"idle"_s)
+        return true;
+    return !state.isEmpty() && startedBy(bus) == u"idle"_s;
+}
+
+void saveRecord(const QString &file, const UpdateRecord &record, QTextStream &err)
+{
+    QSaveFile output(file);
+    if (!output.open(QIODevice::WriteOnly) || output.write(updateRecordToJson(record)) < 0
+        || !output.commit())
+        err << "plasma-ambient: could not write " << file << '\n';
+}
+
+QByteArray readSmall(const QString &file)
+{
+    QFile input(file);
+    return input.open(QIODevice::ReadOnly) ? input.read(64 * 1024) : QByteArray();
+}
+
 // Whether get_state answers ok with `version` and ready within the health timeout.
 bool healthy(const UpdaterConfig &config, QDBusConnection bus, const QString &version)
 {
@@ -172,19 +213,40 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
         return 0;
     }
 
-    // 1, 2. The latest release, unless it is not newer or failed before.
-    QString error;
-    const QString tag = latestTag(config, error);
+    // What the last run did; a release it staged and could not switch to is switched to now,
+    // without looking for a newer one (the network may not be up yet after a start or a wake).
+    const QString memory = config.dataDir + u"/update.json"_s;
+    const QString stateFile = config.dataDir + u'/' + QLatin1String(kUpdateStateFile);
+    UpdateRecord record = parseUpdateRecord(readSmall(stateFile));
+    record.checked = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    const auto finish = [&](int code, const QString &result) {
+        record.result = result;
+        if (record.staged.isEmpty())
+            record.reason.clear();
+        saveRecord(stateFile, record, err);
+        return code;
+    };
+    QString tag = waitingRelease(record, installed, badTags(memory));
+    if (!QFileInfo(config.dataDir + u"/releases/"_s + tag.mid(1) + u"/bin/plasma-ambient-service"_s)
+            .isExecutable())
+        tag.clear(); // nothing waits, or its files are gone: looked for again
     if (tag.isEmpty()) {
-        err << "plasma-ambient: cannot find the latest release: " << error << '\n';
-        return 1;
+        record.staged.clear();
+        // 1, 2. The latest release, unless it is not newer or failed before.
+        QString error;
+        tag = latestTag(config, error);
+        if (tag.isEmpty()) {
+            err << "plasma-ambient: cannot find the latest release: " << error << '\n';
+            return finish(1, u"Could not find the latest release: "_s + error);
+        }
+        if (!isNewer(parseVersion(tag), parseVersion(installed)) || badTags(memory).contains(tag)) {
+            out << "Plasma Ambient " << installed << " is up to date.\n";
+            return finish(0, u"Up to date (latest: %1)"_s.arg(tag));
+        }
+    } else {
+        out << "Plasma Ambient " << tag.mid(1) << " is staged; switching to it.\n";
     }
     const QString version = tag.mid(1);
-    const QString memory = config.dataDir + u"/update.json"_s;
-    if (!isNewer(parseVersion(version), parseVersion(installed)) || badTags(memory).contains(tag)) {
-        out << "Plasma Ambient " << installed << " is up to date.\n";
-        return 0;
-    }
 
     // 3. Stage it beside the running release.
     const QString target = config.dataDir + u"/releases/"_s + version;
@@ -197,15 +259,18 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
             != 0) {
             err << "plasma-ambient: Plasma Ambient " << version
                 << " could not be downloaded; nothing was switched.\n";
-            return 1;
+            return finish(1, u"%1 could not be downloaded"_s.arg(tag));
         }
     }
 
-    // 4. Switch only while nothing is on screen.
-    if (ambientState(bus) != u"idle"_s) {
+    // 4. Switch only while nothing asked for is on screen.
+    if (!maySwitch(bus)) {
         out << "Plasma Ambient " << version << " is ready; it will switch when Ambient is idle.\n";
-        return 0;
+        record.staged = tag;
+        record.reason = QString::fromLatin1(kWaitReason);
+        return finish(0, u"%1 is staged, %2"_s.arg(tag, record.reason));
     }
+    record.staged.clear();
 
     // 5, 6. Switch with the new release's installer and check that it answers.
     if (runScript(config, target + u"/share/plasma-ambient/install.sh"_s,
@@ -213,7 +278,7 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
             == 0
         && healthy(config, bus, version)) {
         out << "Plasma Ambient is updated to " << version << ".\n";
-        return 0;
+        return finish(0, u"Updated to "_s + tag);
     }
 
     // 7. Back to the release that worked, and do not try this one again.
@@ -224,7 +289,7 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
         != 0)
         err << "plasma-ambient: going back failed too; run get.sh again to repair the install.\n";
     rememberBad(memory, tag, err);
-    return 1;
+    return finish(1, u"%1 did not start; back to %2"_s.arg(tag, installed));
 }
 
 } // namespace ambient

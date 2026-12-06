@@ -6,12 +6,15 @@
 #include "motion.h"
 #include "scenic.h"
 #include "settings.h"
+#include "updates.h"
 
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QPalette>
+#include <QPointer>
 #include <QUuid>
 
 #include <algorithm>
@@ -96,6 +99,9 @@ constexpr std::array kRows {
         "Lets Home Assistant read the title and place of the photo on screen" },
     RowSpec { "forget_immich", "Forget Immich", "action", 3,
         "Deletes the server address and the key from this television" },
+    RowSpec { "auto_update", "Nightly update", "switch", 4,
+        "Installs new releases at night and at start" },
+    RowSpec { "update_now", "Update now", "action", 4, "Looks for a newer release now" },
     RowSpec { "cache_limit_mb", "Space for pictures", "stepper", 4,
         "The most disk space downloaded pictures may take" },
     RowSpec { "music_players", "Music players", "list", 4,
@@ -205,6 +211,21 @@ QString size(qint64 megabytes)
     return u"%1 GB"_s.arg(QString::number(megabytes / 1024.0, 'g', 3));
 }
 
+QString updateStateText(Updates::State state)
+{
+    switch (state) {
+    case Updates::State::On:
+        return u"On"_s;
+    case Updates::State::Off:
+        return u"Off"_s;
+    case Updates::State::Missing:
+        return u"Not installed"_s;
+    case Updates::State::Unknown:
+        break;
+    }
+    return u"…"_s;
+}
+
 QString permissionOf(const QString &picker)
 {
     if (picker == "albums"_L1)
@@ -250,9 +271,9 @@ QString connectionMessage(ImmichResult result, const QString &permission)
 }
 
 SettingsController::SettingsController(Controller &controller, SettingsStore &store,
-    ImmichClient &immich, SettingsHooks hooks, QObject *parent)
+    ImmichClient &immich, Updates &updates, SettingsHooks hooks, QObject *parent)
     : QObject(parent), m_controller(controller), m_store(store), m_immich(immich),
-      m_hooks(std::move(hooks)), m_secrets(m_store.loadSecrets())
+      m_updates(updates), m_hooks(std::move(hooks)), m_secrets(m_store.loadSecrets())
 {
     for (const Collection &collection : scenicCollections()) {
         m_collectionIds.append(collection.id);
@@ -261,6 +282,7 @@ SettingsController::SettingsController(Controller &controller, SettingsStore &st
     connect(&m_controller, &Controller::settingsChanged, this, &SettingsController::changed);
     connect(&m_controller, &Controller::stateChanged, this, &SettingsController::statusChanged);
     connect(&m_immich, &ImmichClient::connectedChanged, this, &SettingsController::statusChanged);
+    connect(&m_updates, &Updates::stateChanged, this, &SettingsController::rowsChanged);
 }
 
 // The settings changed (here or through `configure`): everything that shows them follows.
@@ -411,10 +433,17 @@ QVariantList SettingsController::rows() const
             value = m_secrets.immichUrl.isEmpty() ? u"Not set"_s : m_secrets.immichUrl;
         else if (key == "immich_key"_L1)
             value = m_secrets.immichApiKey.isEmpty() ? u"Not set"_s : u"Saved"_s; // never any of it
-        rows.append(
-            QVariantMap { { u"key"_s, key }, { u"label"_s, QString::fromLatin1(spec->label) },
-                { u"hint"_s, QString::fromLatin1(spec->hint) }, { u"value"_s, value },
-                { u"kind"_s, QString::fromLatin1(spec->kind) }, { u"enabled"_s, true } });
+        else if (key == "auto_update"_L1)
+            value = updateStateText(m_updates.state());
+        QString hint = QString::fromLatin1(spec->hint);
+        if (key == "update_now"_L1 && !m_updates.waiting().isEmpty())
+            hint = u"Switches to the staged %1 now"_s.arg(m_updates.waiting());
+        const bool updates
+            = m_updates.state() == Updates::State::On || m_updates.state() == Updates::State::Off;
+        rows.append(QVariantMap { { u"key"_s, key },
+            { u"label"_s, QString::fromLatin1(spec->label) }, { u"hint"_s, hint },
+            { u"value"_s, value }, { u"kind"_s, QString::fromLatin1(spec->kind) },
+            { u"enabled"_s, updates || (key != "auto_update"_L1 && key != "update_now"_L1) } });
     }
     return rows;
 }
@@ -557,9 +586,11 @@ QString SettingsController::hint() const
     const QString key = currentKey();
     const QString kind = currentKind();
     const QJsonObject defaults = Settings().toJson();
-    const QString suffix = defaults.contains(key) && kind != "list"_L1
+    QString suffix = defaults.contains(key) && kind != "list"_L1
         ? u"   Default: "_s + valueText(key, defaults.value(key))
         : QString();
+    if (key == "auto_update"_L1)
+        suffix = u"   Default: On"_s; // as the installer leaves it
     if (kind == "switch"_L1)
         return u"OK: on/off   Left/Right: off/on   Back: sections"_s + suffix;
     if (kind == "choice"_L1)
@@ -599,6 +630,30 @@ int SettingsController::motionMs() const
 double SettingsController::overscan() const
 {
     return m_controller.settings().overscan() / 100.0;
+}
+
+bool SettingsController::updateInfoShown() const
+{
+    return m_section == 4 && (m_page == Page::Sections || m_page == Page::Rows);
+}
+
+QVariantList SettingsController::updateInfo() const
+{
+    const UpdateRecord record = m_updates.record();
+    const QString waiting = m_updates.waiting();
+    QString checked = u"Never"_s;
+    const QDateTime when = QDateTime::fromString(record.checked, Qt::ISODate);
+    if (when.isValid())
+        checked = when.toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s) + u": "_s + record.result;
+    const auto line = [](const QString &label, const QString &value) {
+        return QVariantMap { { u"label"_s, label }, { u"value"_s, value } };
+    };
+    return { line(u"Installed"_s, m_updates.installed()),
+        line(u"Staged"_s,
+            waiting.isEmpty()
+                ? u"Nothing"_s
+                : waiting + u", "_s + (record.reason.isEmpty() ? u"waiting"_s : record.reason)),
+        line(u"Last check"_s, checked) };
 }
 
 QColor SettingsController::accent() const
@@ -721,6 +776,11 @@ void SettingsController::step(int delta, bool autoRepeat)
 {
     const QString key = currentKey();
     const QJsonValue current = m_controller.settings().toJson().value(key);
+    if (key == "auto_update"_L1) {
+        if ((m_updates.state() == Updates::State::On) != (delta > 0))
+            setAutoUpdate(delta > 0);
+        return;
+    }
     if (currentKind() == "switch"_L1) {
         if (current.toBool() != (delta > 0))
             applyValue(key, delta > 0);
@@ -750,7 +810,11 @@ void SettingsController::activateRow()
 {
     const QString key = currentKey();
     const QString kind = currentKind();
-    if (kind == "switch"_L1) {
+    if (key == "auto_update"_L1) {
+        setAutoUpdate(m_updates.state() != Updates::State::On);
+    } else if (key == "update_now"_L1) {
+        updateNow();
+    } else if (kind == "switch"_L1) {
         applyValue(key, !m_controller.settings().toJson().value(key).toBool());
     } else if (kind == "list"_L1) {
         go(Page::List, 1);
@@ -1023,6 +1087,41 @@ void SettingsController::startPreview()
         return;
     }
     Q_EMIT previewStarted();
+}
+
+void SettingsController::setAutoUpdate(bool on)
+{
+    const Updates::State state = m_updates.state();
+    if (state != Updates::State::On && state != Updates::State::Off) {
+        setMessage(u"The nightly update is not installed here"_s);
+        return;
+    }
+    const QPointer<SettingsController> self(this);
+    m_updates.setEnabled(on, [self, on](bool ok) {
+        if (self) {
+            self->setMessage(!ok ? u"systemd refused the change"_s
+                    : on         ? u"The nightly update is on"_s
+                                 : u"The nightly update is off"_s);
+        }
+    });
+}
+
+void SettingsController::updateNow()
+{
+    const Updates::State state = m_updates.state();
+    if (state != Updates::State::On && state != Updates::State::Off) {
+        setMessage(u"The nightly update is not installed here"_s);
+        return;
+    }
+    const QString waiting = m_updates.waiting();
+    const QString started = waiting.isEmpty()
+        ? u"Looking for a newer release; Ambient restarts if one is installed"_s
+        : u"Switching to %1; Ambient restarts"_s.arg(waiting);
+    const QPointer<SettingsController> self(this);
+    m_updates.updateNow([self, started](bool ok) {
+        if (self)
+            self->setMessage(ok ? started : u"systemd refused the update"_s);
+    });
 }
 
 void SettingsController::openPicker()

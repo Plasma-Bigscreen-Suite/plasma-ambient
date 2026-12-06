@@ -208,7 +208,8 @@ Item {
 
             objectName: "settingsRows"
             x: sectionColumn.width + 40 * root.unit
-            width: (root.settings.previewShown ? body.width - 480 * root.unit : body.width) - x
+            width: (root.settings.previewShown || root.settings.updateInfoShown ? body.width - 480 * root.unit
+                                                                                : body.width) - x
             height: body.height
             visible: root.settings.page === "sections" || root.settings.page === "rows"
             opacity: root.settings.page === "rows" ? 1.0 : 0.75
@@ -388,6 +389,61 @@ Item {
                 textFormat: Text.PlainText
                 color: root.secondaryColor
                 font.pixelSize: 22 * root.unit
+            }
+        }
+
+        // The Advanced section's updates: what is installed, what waits and why, the last check.
+        Rectangle {
+            id: updateCard
+
+            objectName: "settingsUpdateInfo"
+            anchors.right: parent.right
+            width: 448 * root.unit
+            height: updateLines.height + 56 * root.unit
+            visible: root.settings.updateInfoShown
+            radius: 24 * root.unit
+            color: root.cardColor
+
+            Column {
+                id: updateLines
+
+                x: 28 * root.unit
+                y: 28 * root.unit
+                width: parent.width - 56 * root.unit
+                spacing: 18 * root.unit
+
+                Repeater {
+                    model: root.settings.updateInfo.length
+
+                    delegate: Column {
+                        id: updateLine
+
+                        required property int index
+                        readonly property var modelData: root.settings.updateInfo[updateLine.index] ?? root.none
+
+                        width: updateLines.width
+                        spacing: 4 * root.unit
+
+                        Text {
+                            width: parent.width
+                            text: updateLine.modelData.label
+                            color: root.secondaryColor
+                            font.pixelSize: 22 * root.unit
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: updateLine.modelData.value
+                            textFormat: Text.PlainText
+                            color: root.textColor
+                            font.pixelSize: 28 * root.unit
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
             }
         }
 
