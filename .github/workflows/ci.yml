@@ -19,153 +19,53 @@ concurrency:
 permissions: {}
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+  # Lint and the three test levels through the shared C++ workflow, in ubuntu:24.04 with the KDE
+  # neon packages from ci/setup.sh: checks `ci / lint`, `ci / unit` and so on.
+  # The cpp.yml reference moves to @latest once shreyasajj/ci releases it, before this merges.
+  ci:
     permissions:
       contents: read
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KDE neon packages
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          sh ci/setup.sh lint
-      - name: Lint
-        uses: shreyasajj/ci/actions/run-checks@latest
-        with:
-          checks: |
-            clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
-            shellcheck: git ls-files '*.sh' | xargs shellcheck
-            qmllint: sh ci/qmllint.sh
-
-  unit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
-    permissions:
-      contents: read
-    outputs:
-      test-levels: unit
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KDE neon packages
-        run: sh ci/setup.sh test
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: unit
-          command: sh ci/run-level.sh unit
-
-  component:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
-    permissions:
-      contents: read
-    outputs:
-      test-levels: component
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KDE neon packages
-        run: sh ci/setup.sh test
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: component
-          command: sh ci/run-level.sh component
-
-  integration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
-    permissions:
-      contents: read
-    outputs:
-      test-levels: integration
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KDE neon packages
-        run: sh ci/setup.sh test kwin
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: integration
-          command: sh ci/run-level.sh integration
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@feat/cpp-workflow
+    with:
+      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      setup-lint: sh ci/setup.sh lint
+      setup: sh ci/setup.sh test
+      setup-integration: sh ci/setup.sh test kwin
+      lint: |
+        clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
+        shellcheck: git ls-files '*.sh' | xargs shellcheck
+        qmllint: sh ci/qmllint.sh
+      unit: sh ci/run-level.sh unit
+      component: sh ci/run-level.sh component
+      integration: sh ci/run-level.sh integration
 
   # The suite's contract kit against the service, at the integration level with its own id.
   contract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     permissions:
       contents: read
-    outputs:
-      test-levels: integration
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KDE neon packages and the contract kit
-        run: sh ci/setup.sh test contract
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: integration
-          id: contract
-          command: sh ci/run-level.sh contract
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@feat/cpp-workflow
+    with:
+      name: contract
+      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      setup: sh ci/setup.sh test contract
+      integration: sh ci/run-level.sh contract
 
   # The unit and component tests built against and run on Qt 6.8.3 from the Qt SDK, the Qt the
   # release is built with, so code that compiles or behaves differently there (such as a
   # QString::arg overload one version picks and the other does not) fails CI too.
   qt-release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     permissions:
       contents: read
-    outputs:
-      test-levels: unit,component
-    env:
-      QT_SDK: /opt/qt/6.8.3/gcc_64
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: KDE neon packages and the Qt SDK
-        run: sh ci/setup.sh test sdk
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: unit
-          id: unit-qt-release
-          command: sh ci/run-level.sh unit
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: component
-          id: component-qt-release
-          command: sh ci/run-level.sh component
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@feat/cpp-workflow
+    with:
+      name: qt-release
+      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      env: |
+        QT_SDK=/opt/qt/6.8.3/gcc_64
+      setup: sh ci/setup.sh test sdk
+      unit: sh ci/run-level.sh unit
+      component: sh ci/run-level.sh component
+      timeout-minutes: 45
 
   # The release files of the current commit, built and installed the way a television installs
   # them: prebuilt (Qt 6.8.3 programs on the neon Qt) and from the source tarball. Version 0.0.0,
@@ -195,7 +95,7 @@ jobs:
           sh ci/verify-package.sh 0.0.0
 
   report:
-    needs: [lint, unit, component, integration, contract, qt-release, package]
+    needs: [ci, contract, qt-release, package]
     if: always()
     permissions:
       contents: read
