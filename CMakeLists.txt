@@ -2,8 +2,13 @@ cmake_minimum_required(VERSION 3.25)
 
 project(plasma-ambient LANGUAGES C CXX)
 
-# The release version is stamped in by the release build; it is never committed.
-set(AMBIENT_VERSION "0.0.0-dev" CACHE STRING "Version stamped into the binaries")
+# The release version is stamped in by the release build; it is never committed. A source tarball
+# carries it in a VERSION file.
+set(ambient_default_version "0.0.0-dev")
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
+    file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION ambient_default_version LIMIT_COUNT 1)
+endif()
+set(AMBIENT_VERSION "${ambient_default_version}" CACHE STRING "Version stamped into the binaries")
 
 option(AMBIENT_TESTS "Build the tests" ON)
 option(AMBIENT_COVERAGE "Instrument our own code for line coverage" OFF)

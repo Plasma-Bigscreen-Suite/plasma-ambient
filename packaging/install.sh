@@ -9,6 +9,7 @@
 #
 # Exit status: 0 done, 1 failed (nothing installed was changed), 2 usage, 76 the prebuilt binaries
 # do not fit and no source was given (get.sh then downloads the source and asks again).
+# PLASMA_AMBIENT_FORCE_SOURCE=1 builds from source even when the prebuilt binaries fit.
 set -eu
 
 usage() {
@@ -218,6 +219,7 @@ self_check() {
 # Why the prebuilt binaries cannot be used; empty when they can.
 prebuilt_problem() {
     [ -n "$release" ] || { echo "there are no prebuilt binaries here"; return; }
+    [ -z "${PLASMA_AMBIENT_FORCE_SOURCE:-}" ] || { echo "PLASMA_AMBIENT_FORCE_SOURCE is set"; return; }
     [ "$(uname -m)" = "$arch" ] || { echo "they are for $arch, this is $(uname -m)"; return; }
     have=$(runtime_qt)
     { [ -n "$have" ] && ver_ge "$have" "$qt"; } || { echo "they need Qt $qt or newer, this has ${have:-no Qt}"; return; }

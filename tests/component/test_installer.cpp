@@ -233,6 +233,20 @@ private Q_SLOTS:
         QVERIFY(result.out.contains(u"they do not start here"_s));
     }
 
+    void forcedSourceBuildSkipsThePrebuilt()
+    {
+        QProcessEnvironment env;
+        env.insert(u"PLASMA_AMBIENT_FORCE_SOURCE"_s, u"1"_s);
+        const QString script = release();
+        ScriptResult result = install(script, { }, env);
+        QCOMPARE(result.exitCode, 76);
+        QVERIFY(result.out.contains(u"PLASMA_AMBIENT_FORCE_SOURCE is set"_s));
+        result = install(script, { u"--source-tarball"_s, tarball() }, env);
+        QCOMPARE(result.exitCode, 0);
+        QVERIFY(builtFromSource());
+        QCOMPARE(current(), s->data() + u"/releases/0.2.0"_s);
+    }
+
     void sourceTreeBuilds()
     {
         // packaging/install.sh in an unpacked source tarball (what get.sh runs elsewhere).
