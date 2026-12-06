@@ -46,7 +46,7 @@ curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/lat
 ~/.local/share/plasma-ambient/current               link to the release in use
 ~/.local/bin/plasma-ambient                         the command line
 ~/.config/systemd/user/plasma-ambient.service       the service, started with the session
-~/.config/systemd/user/plasma-ambient-update.{service,timer}   the daily update
+~/.config/systemd/user/plasma-ambient-update.{service,timer}   the update: nightly and at session start
 ~/.local/share/dbus-1/services/org.bigscreen.Ambient.service   starts the service through systemd
 ~/.local/share/applications/plasma-ambient.desktop        "Ambient Settings"
 ~/.local/share/applications/plasma-ambient-url.desktop    opens plasma-ambient:// links
@@ -57,17 +57,35 @@ curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/lat
 
 ## Updates
 
-Once a day, at 04:50 plus up to half an hour (or when the television is next on), `plasma-ambient
-update`:
+`plasma-ambient update` runs once a day at 04:50 plus up to half an hour (or when the computer is
+next on, if it was off or asleep then), and two minutes after every start of the session (boot or
+login). It:
 
-1. asks GitHub for the latest release and stops if it is not newer than the installed one;
-2. downloads and checks it with the installed `get.sh` and puts it beside the running release;
-3. switches to it only while Ambient is not showing; otherwise it waits for the next run;
-4. checks that the new service answers with the new version within 30 seconds, and if it does not,
+1. switches to a release an earlier run staged and could not switch to yet, without asking GitHub
+   (the network may not be up yet); otherwise
+2. asks GitHub for the latest release and stops if it is not newer than the installed one or
+   failed here before;
+3. downloads and checks it with the installed `get.sh` and puts it beside the running release;
+4. switches to it only while Ambient shows nothing that was asked for. Pictures Ambient shows by
+   itself because the television is idle (as it is at night) do not stop it: the service restarts
+   with the new release and the pictures come back when the television is idle again. Pictures
+   started from the remote, by voice, by Home Assistant or with `plasma-ambient start` are never
+   interrupted; the release stays staged and waits;
+5. checks that the new service answers with the new version within 30 seconds, and if it does not,
    switches back to the previous release and does not try that version again.
 
-`plasma-ambient update` does the same at once. `--no-auto-update` leaves the timer off; turn it on
-later with `systemctl --user enable --now plasma-ambient-update.timer`.
+While a release waits, the service also starts the update when the computer wakes from suspend and
+when something that was asked for stops showing (at most once in ten minutes), so it is switched to
+at the first of these moments. A failed try because the network is not up is made again, up to four
+times in the hour.
+
+What the last run did is kept in `~/.local/share/plasma-ambient/update-state.json` (when it ran,
+what it found, and the release waiting and why). The settings window's Advanced section shows it,
+turns the nightly update on and off, and has "Update now".
+
+`plasma-ambient update` does the same at once. `--no-auto-update` leaves the timer off, and with it
+every automatic update (the session start, the wake and the end of a session too); turn it on later
+in the settings window or with `systemctl --user enable --now plasma-ambient-update.timer`.
 
 ## Uninstall
 

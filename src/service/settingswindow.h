@@ -31,7 +31,7 @@ class SettingsWindow : public QObject {
     Q_OBJECT
 public:
     SettingsWindow(Controller &controller, SettingsStore &store, ImmichClient &immich,
-        SettingsHooks hooks, QObject *parent = nullptr);
+        Updates &updates, SettingsHooks hooks, QObject *parent = nullptr);
     ~SettingsWindow() override;
 
     // Shows the window, or raises the open one. false while the session is locked.
@@ -64,6 +64,7 @@ private:
     Controller &m_controller;
     SettingsStore &m_store;
     ImmichClient &m_immich;
+    Updates &m_updates;
     SettingsHooks m_hooks;
     std::unique_ptr<SettingsController> m_model;
     QQuickView *m_view = nullptr;

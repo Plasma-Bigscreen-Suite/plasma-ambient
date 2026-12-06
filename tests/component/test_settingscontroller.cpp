@@ -1,11 +1,14 @@
 #include "controller.h"
 #include "fakeimmich.h"
+#include "fakesystemd.h"
 #include "httpclient.h"
 #include "immichclient.h"
 #include "settingscontroller.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
+#include "stubhome.h"
 #include "testrandom.h"
+#include "updates.h"
 
 #include <QDir>
 #include <QFile>
@@ -28,7 +31,7 @@ namespace {
 struct Fixture {
     explicit Fixture(const QString &directory = QString())
         : store(directory.isEmpty() ? temp.filePath(u"config"_s) : directory),
-          controller(store, u"1.0.0"_s), model(controller, store, immich, hooks())
+          controller(store, u"1.0.0"_s), model(controller, store, immich, updates, hooks())
     {
     }
 
@@ -96,6 +99,11 @@ struct Fixture {
     QList<Secrets> applied;
     qint64 bytes = 0;
     int cleared = 0;
+    // The user's systemd, with the update timer on.
+    fake::FakeSystemd systemd;
+    bool systemdUp = systemd.publish();
+    Updates updates { QDBusConnection::sessionBus(), QDBusConnection(QString()), temp.path(),
+        u"0.2.0"_s };
     SettingsController model;
 };
 
@@ -149,8 +157,8 @@ private Q_SLOTS:
             { u"immich_server"_s, u"immich_key"_s, u"test_connection"_s, u"albums"_s, u"people"_s,
                 u"people_match"_s, u"tags"_s, u"favorites"_s, u"taken_after"_s, u"taken_before"_s,
                 u"media"_s, u"expose_photo_details"_s, u"forget_immich"_s },
-            { u"cache_limit_mb"_s, u"music_players"_s, u"ignored_inhibitors"_s, u"clear_cache"_s,
-                u"reset_all"_s },
+            { u"auto_update"_s, u"update_now"_s, u"cache_limit_mb"_s, u"music_players"_s,
+                u"ignored_inhibitors"_s, u"clear_cache"_s, u"reset_all"_s },
         };
         QSignalSpy focus(&f.model, &SettingsController::focusChanged);
         QStringList every;
@@ -903,7 +911,7 @@ private Q_SLOTS:
         f.press(Qt::Key_Return); // Cancel
         QCOMPARE(f.cleared, 0);
         QCOMPARE(f.model.page(), u"rows"_s);
-        QCOMPARE(f.model.row(), 3);
+        QCOMPARE(f.model.row(), 5);
         f.press(Qt::Key_Return);
         f.press(Qt::Key_Back); // Back is Cancel too
         QCOMPARE(f.cleared, 0);
@@ -1036,12 +1044,109 @@ private Q_SLOTS:
         QCOMPARE(f.model.message(), QString());
     }
 
+    void updatesAreControlledFromAdvanced()
+    {
+        Fixture f;
+        QTRY_COMPARE(f.updates.state(), Updates::State::On);
+        QVERIFY(!f.model.updateInfoShown());
+        QVariantMap row = f.at(u"auto_update"_s);
+        QVERIFY(f.model.updateInfoShown());
+        QCOMPARE(row.value(u"value"_s).toString(), u"On"_s);
+        QVERIFY(row.value(u"enabled"_s).toBool());
+        QCOMPARE(
+            f.model.hint(), u"OK: on/off   Left/Right: off/on   Back: sections   Default: On"_s);
+        QCOMPARE(f.model.updateInfo(),
+            (QVariantList {
+                QVariantMap { { u"label"_s, u"Installed"_s }, { u"value"_s, u"0.2.0"_s } },
+                QVariantMap { { u"label"_s, u"Staged"_s }, { u"value"_s, u"Nothing"_s } },
+                QVariantMap { { u"label"_s, u"Last check"_s }, { u"value"_s, u"Never"_s } } }));
+        // Left turns it off, Right on; the same direction again changes nothing.
+        f.press(Qt::Key_Left);
+        QTRY_COMPARE(f.updates.state(), Updates::State::Off);
+        QTRY_COMPARE(f.model.message(), u"The nightly update is off"_s);
+        f.systemd.calls.clear();
+        f.press(Qt::Key_Left);
+        QTest::qWait(50);
+        QCOMPARE(f.systemd.calls, QStringList());
+        f.press(Qt::Key_Right);
+        QTRY_COMPARE(f.updates.state(), Updates::State::On);
+        QTRY_COMPARE(f.model.message(), u"The nightly update is on"_s);
+        f.systemd.refuse = { u"DisableUnitFiles"_s };
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"systemd refused"_s));
+        f.press(Qt::Key_Return);
+        QTRY_COMPARE(f.model.message(), u"systemd refused the change"_s);
+        f.systemd.refuse.clear();
+        // A release waits: the card and Update now say so.
+        fake::writeFile(f.temp.filePath(u"update-state.json"_s),
+            updateRecordToJson({ u"2026-12-06T04:51:00Z"_s,
+                u"v0.3.0 is staged, waiting until nothing is showing"_s, u"v0.3.0"_s,
+                QString::fromLatin1(kWaitReason) }));
+        row = f.at(u"update_now"_s);
+        QCOMPARE(row.value(u"hint"_s).toString(), u"Switches to the staged v0.3.0 now"_s);
+        QCOMPARE(f.model.updateInfo().at(1).toMap().value(u"value"_s).toString(),
+            u"v0.3.0, waiting until nothing is showing"_s);
+        QVERIFY(f.model.updateInfo()
+                .at(2)
+                .toMap()
+                .value(u"value"_s)
+                .toString()
+                .endsWith(u": v0.3.0 is staged, waiting until nothing is showing"_s));
+        f.press(Qt::Key_Return);
+        QTRY_COMPARE(f.model.message(), u"Switching to v0.3.0; Ambient restarts"_s);
+        QCOMPARE(f.systemd.started().last(), u"StartUnit plasma-ambient-update.service"_s);
+        fake::writeFile(f.temp.filePath(u"update-state.json"_s),
+            updateRecordToJson({ { }, { }, u"v0.3.0"_s, { } }));
+        QCOMPARE(
+            f.model.updateInfo().at(1).toMap().value(u"value"_s).toString(), u"v0.3.0, waiting"_s);
+        QVERIFY(QFile::remove(f.temp.filePath(u"update-state.json"_s)));
+        f.press(Qt::Key_Return);
+        QTRY_COMPARE(f.model.message(),
+            u"Looking for a newer release; Ambient restarts if one is installed"_s);
+        f.systemd.refuse = { u"StartUnit"_s };
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"systemd refused"_s));
+        f.press(Qt::Key_Return);
+        QTRY_COMPARE(f.model.message(), u"systemd refused the update"_s);
+        // Without the timer: the rows say so and do nothing.
+        f.systemd.timerState.clear();
+        f.updates.refresh();
+        QTRY_COMPARE(f.updates.state(), Updates::State::Missing);
+        row = f.at(u"auto_update"_s);
+        QCOMPARE(row.value(u"value"_s).toString(), u"Not installed"_s);
+        QVERIFY(!row.value(u"enabled"_s).toBool());
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.model.message(), u"The nightly update is not installed here"_s);
+        f.at(u"update_now"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"The nightly update is not installed here"_s);
+    }
+
+    void updateStateUnknownAtFirst()
+    {
+        Fixture f;
+        QCOMPARE(f.updates.state(), Updates::State::Unknown);
+        QCOMPARE(f.value(u"auto_update"_s), u"…"_s);
+        // A window that closed before systemd answered: the answer goes nowhere.
+        auto model = std::make_unique<SettingsController>(
+            f.controller, f.store, f.immich, f.updates, f.hooks());
+        QTRY_COMPARE(f.updates.state(), Updates::State::On);
+        model->locate(u"update_now"_s);
+        model->key(Qt::Key_Return);
+        model.reset();
+        QTRY_COMPARE(f.systemd.started().size(), 1);
+        auto other = std::make_unique<SettingsController>(
+            f.controller, f.store, f.immich, f.updates, f.hooks());
+        other->locate(u"auto_update"_s);
+        other->key(Qt::Key_Return);
+        other.reset();
+        QTRY_COMPARE(f.updates.state(), Updates::State::Off);
+    }
+
     void connectedIsSaid() { QCOMPARE(connectionMessage(ImmichResult::Ok, { }), u"Connected"_s); }
 
     void openSettingsCreatesOneWindowAndBackClosesIt()
     {
         Fixture f;
-        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
         QSignalSpy open(&window, &SettingsWindow::openChanged);
         QVERIFY(!window.window());
         QVERIFY(!window.grab(f.temp.filePath(u"closed.png"_s)));
@@ -1071,7 +1176,7 @@ private Q_SLOTS:
     void settingsWindowRefusedWhileLocked()
     {
         Fixture f;
-        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
         f.controller.updateInputs([](PolicyInputs &inputs) { inputs.locked = true; });
         QVERIFY(!window.open());
         QVERIFY(!window.window());
@@ -1081,7 +1186,7 @@ private Q_SLOTS:
     void previewHidesTheWindowUntilAmbientEnds()
     {
         Fixture f;
-        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
         QVERIFY(window.open());
         QWindow *view = window.window();
         QVERIFY(QTest::qWaitForWindowExposed(view));
@@ -1125,9 +1230,9 @@ private Q_SLOTS:
     void screenshotsOfEveryPage()
     {
         Fixture f;
-        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
         const QStringList files = window.screenshots(f.temp.filePath(u"shots"_s));
-        QCOMPARE(files.size(), 13);
+        QCOMPARE(files.size(), 14);
         QVERIFY(files.first().endsWith(u"/01-section-general.png"_s));
         QVERIFY(files.at(4).endsWith(u"/05-section-advanced.png"_s));
         QCOMPARE(QImage(files.last()).size(), QSize(1920, 1080));
@@ -1144,7 +1249,7 @@ private Q_SLOTS:
         server.tags = { { FakeImmich::uuid(0x301), u"Alps"_s } };
         Fixture f;
         f.bytes = qint64(200) << 20;
-        SettingsWindow window(f.controller, f.store, f.immich, f.hooks());
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
         QVERIFY(window.open());
         auto *view = qobject_cast<QQuickView *>(window.window());
         view->showNormal();
@@ -1214,7 +1319,22 @@ private Q_SLOTS:
                 visited.append(name);
                 if (index == 0)
                     keep(window, u"section-%1"_s.arg(section));
-                if (kind == u"switch"_s) {
+                if (name == u"auto_update"_s) {
+                    // systemd answers later.
+                    QTRY_COMPARE(now().toString(), u"On"_s);
+                    key(Qt::Key_Return);
+                    QTRY_COMPARE(now().toString(), u"Off"_s);
+                    QTRY_COMPARE(model.message(), u"The nightly update is off"_s);
+                    key(Qt::Key_Right);
+                    QTRY_COMPARE(now().toString(), u"On"_s);
+                    if (index == 0)
+                        keep(window, u"updates"_s);
+                } else if (name == u"update_now"_s) {
+                    key(Qt::Key_Return);
+                    QTRY_COMPARE(f.systemd.started().size(), 2); // the timer, then this
+                    QCOMPARE(
+                        f.systemd.started().last(), u"StartUnit plasma-ambient-update.service"_s);
+                } else if (kind == u"switch"_s) {
                     key(Qt::Key_Return);
                     QVERIFY(now().toString() != value);
                     key(Qt::Key_Return);
@@ -1351,7 +1471,7 @@ private Q_SLOTS:
         }
         // Every row was reached, and every setting changed by keys (the source went to Immich and
         // back with "Forget Immich").
-        QCOMPARE(visited.size(), 32);
+        QCOMPARE(visited.size(), 34);
         const QJsonObject after = f.controller.settings().toJson();
         for (const KeySpec &spec : settingKeys()) {
             const QString name = QString::fromLatin1(spec.name);

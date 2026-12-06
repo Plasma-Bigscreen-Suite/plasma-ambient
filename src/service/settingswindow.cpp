@@ -50,9 +50,9 @@ QImage IconImages::requestImage(const QString &id, QSize *size, const QSize &req
 }
 
 SettingsWindow::SettingsWindow(Controller &controller, SettingsStore &store, ImmichClient &immich,
-    SettingsHooks hooks, QObject *parent)
+    Updates &updates, SettingsHooks hooks, QObject *parent)
     : QObject(parent), m_controller(controller), m_store(store), m_immich(immich),
-      m_hooks(std::move(hooks))
+      m_updates(updates), m_hooks(std::move(hooks))
 {
     // The preview ended (a key, `stop`, Home Assistant): the window comes back.
     connect(&m_controller, &Controller::sessionChanged, this, [this](Session session) {
@@ -105,7 +105,8 @@ bool SettingsWindow::open()
         show();
         return true;
     }
-    m_model = std::make_unique<SettingsController>(m_controller, m_store, m_immich, m_hooks);
+    m_model
+        = std::make_unique<SettingsController>(m_controller, m_store, m_immich, m_updates, m_hooks);
     m_model->setBridgePresent(m_bridgePresent);
     // Closing from inside a key handler of the view: the view goes once the handler is done.
     connect(m_model.get(), &SettingsController::closeRequested, this, &SettingsWindow::close,
@@ -188,6 +189,7 @@ QStringList SettingsWindow::screenshots(const QString &directory)
     page("immich_key", { Qt::Key_Return }, "key-entry");
     page("immich_server", { }, "rows-immich");
     page("music_players", { Qt::Key_Return }, "list");
+    page("auto_update", { }, "rows-advanced");
     page("reset_all", { Qt::Key_Return }, "reset-confirm");
     model.locate(QStringLiteral("preview"));
     model.key(Qt::Key_Escape);
