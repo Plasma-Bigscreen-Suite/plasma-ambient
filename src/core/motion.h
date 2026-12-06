@@ -1,4 +1,5 @@
-// The camera move over one picture: Ken Burns (zoom and drift), pan, or a still frame. Faces that
+// The camera move over one picture: aerial (style "kenburns": a steady travel along a panorama,
+// or a slow diagonal drift with a gentle zoom), pan, or a still frame. Faces that
 // were found in the picture stay inside the frame for the whole move.
 #pragma once
 
@@ -23,9 +24,10 @@ struct MotionPath {
     QRectF to;
 };
 
-// image and view are pixel sizes; faces are normalised boxes.
+// image and view are pixel sizes; faces are normalised boxes. `seconds` is how long the move
+// lasts, which limits the speed of an aerial travel; 0 leaves it free.
 MotionPath planMotion(QSizeF image, QSizeF view, const QList<QRectF> &faces, Style style,
-    Motion motion, const Random &random);
+    Motion motion, const Random &random, double seconds = 0);
 
 // How the view shows one frame of the path: the picture item is laid out view.width() wide (its
 // height keeps the picture's aspect), scaled by `scale` around its top-left corner and moved
