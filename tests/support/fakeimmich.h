@@ -54,10 +54,12 @@ public:
     Shape shape;
     QString key = QStringLiteral("secret-key-123");
     QSet<QString> permissions { QStringLiteral("asset.read"), QStringLiteral("asset.view"),
-        QStringLiteral("album.read"), QStringLiteral("person.read"), QStringLiteral("face.read") };
+        QStringLiteral("album.read"), QStringLiteral("person.read"), QStringLiteral("face.read"),
+        QStringLiteral("tag.read") };
     QList<FakeAsset> assets;
     QList<FakePerson> people;
     QList<QPair<QString, QString>> albums; // id, name
+    QList<QPair<QString, QString>> tags; // id, full path
     int peoplePageSize = 2;
     // Per path ("/api/search/random"): answered after a delay, or dropped.
     QHash<QString, int> delays;

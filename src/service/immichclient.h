@@ -46,6 +46,8 @@ public:
     void search(const ImmichFilters &filters, int size,
         std::function<void(ImmichResult, const QList<MediaItem> &)> done);
     void albums(std::function<void(ImmichResult, const QList<NamedId> &)> done);
+    // Every tag, by its full path.
+    void tags(std::function<void(ImmichResult, const QList<NamedId> &)> done);
     // Every page of named, visible people.
     void people(std::function<void(ImmichResult, const QList<NamedId> &)> done);
     // Face boxes of an asset; empty when unknown. A key without face.read is not asked again.
@@ -61,6 +63,8 @@ private:
     HttpRequest request(const QString &path, const QByteArray &body = { }) const;
     void send(const HttpRequest &request, Reply done);
     void withShape(std::function<void(ImmichResult)> next);
+    void list(const QString &path, QList<NamedId> (*parse)(const QJsonArray &),
+        std::function<void(ImmichResult, const QList<NamedId> &)> done);
     void peoplePage(int page, QList<NamedId> found,
         std::function<void(ImmichResult, const QList<NamedId> &)> done);
     void setConnected(bool connected);

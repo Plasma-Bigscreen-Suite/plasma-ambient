@@ -262,6 +262,16 @@ std::optional<Response> FakeImmich::answer(const SeenRequest &request) const
         }
         return delayed(json(result));
     }
+    if (path == u"/api/tags"_s) {
+        if (!need(u"tag.read"_s))
+            return delayed(error(403, u"Missing permission: tag.read"_s));
+        QJsonArray result;
+        for (const auto &[id, value] : tags) {
+            result.append(QJsonObject {
+                { u"id"_s, id }, { u"value"_s, value }, { u"name"_s, value.section(u'/', -1) } });
+        }
+        return delayed(json(result));
+    }
     if (path == u"/api/people"_s) {
         if (!need(u"person.read"_s))
             return delayed(error(403, u"Missing permission: person.read"_s));

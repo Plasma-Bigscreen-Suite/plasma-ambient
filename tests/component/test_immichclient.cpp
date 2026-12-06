@@ -293,6 +293,30 @@ private Q_SLOTS:
         QVERIFY(albums.isEmpty());
     }
 
+    void tagsAreListed()
+    {
+        Fixture f;
+        f.server.tags = { { A2, u"Places/Alps"_s }, { A1, u"Beach"_s } };
+        std::optional<ImmichResult> result;
+        QList<NamedId> tags;
+        const auto collect = [&](ImmichResult r, const QList<NamedId> &found) {
+            result = r;
+            tags = found;
+        };
+        f.client.tags(collect);
+        QTRY_VERIFY(result.has_value());
+        QCOMPARE(*result, ImmichResult::Ok);
+        QCOMPARE(tags.size(), 2);
+        QCOMPARE(tags[0].name, u"Beach"_s);
+        QCOMPARE(tags[1].id, A2);
+        f.server.permissions.remove(u"tag.read"_s);
+        result.reset();
+        f.client.tags(collect);
+        QTRY_VERIFY(result.has_value());
+        QCOMPARE(*result, ImmichResult::Forbidden);
+        QVERIFY(tags.isEmpty());
+    }
+
     void peopleFollowsPages()
     {
         Fixture f;
