@@ -67,7 +67,7 @@ void AmbientWindow::create()
     m_view->setSource(QUrl(kViewUrl));
     m_view->installEventFilter(this);
     m_view->showFullScreen();
-    m_bridge.setViewSize(m_view->size());
+    m_bridge.setViewSize(m_view->size(), m_view->devicePixelRatio());
     qCInfo(lcView) << "window shown," << m_view->size();
 }
 
@@ -108,7 +108,8 @@ bool AmbientWindow::eventFilter(QObject *watched, QEvent *event)
         setExposed(m_view->isExposed());
         break;
     case QEvent::Resize:
-        m_bridge.setViewSize(m_view->size());
+    case QEvent::DevicePixelRatioChange:
+        m_bridge.setViewSize(m_view->size(), m_view->devicePixelRatio());
         break;
     default:
         break;

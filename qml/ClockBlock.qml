@@ -56,7 +56,7 @@ Item {
             x: (column.width - width) * block.alignX
             visible: block.song !== ""
             width: Math.max(songText.width, 480 * block.unit)
-            height: songText.height + 16 * block.unit + times.height
+            height: songText.height + (times.visible ? 16 * block.unit + times.height : 0)
 
             Text {
                 id: songText
@@ -97,11 +97,16 @@ Item {
             Text {
                 id: times
 
+                objectName: "songTimes"
                 anchors.top: track.bottom
                 anchors.topMargin: 4 * block.unit
                 x: (parent.width - width) * block.alignX
-                text: block.songLength !== "" ? block.songElapsed + " / " + block.songLength
-                                              : block.songElapsed
+                // Never wider than the song line's block, whatever the text; shown only when the
+                // length is known.
+                width: Math.min(implicitWidth, parent.width)
+                visible: block.songLength !== ""
+                text: block.songElapsed + " / " + block.songLength
+                elide: Text.ElideMiddle
                 color: block.textColor
                 opacity: 0.8
                 font.pixelSize: 18 * block.unit

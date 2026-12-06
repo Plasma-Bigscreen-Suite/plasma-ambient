@@ -34,6 +34,10 @@ class ViewBridge : public QObject {
     Q_PROPERTY(int duration READ duration NOTIFY slideChanged)
     // The size to decode the picture at: large enough for the deepest zoom of its move.
     Q_PROPERTY(QSizeF pictureSize READ pictureSize NOTIFY slideChanged)
+    // When the view's size changes during a slide (the compositor gives the fullscreen size after
+    // the first picture is planned), the rest of the move is planned again for the new size:
+    // `from` is then where the move has got to, and it goes on to `to` over moveDuration ms.
+    Q_PROPERTY(int moveDuration READ moveDuration NOTIFY moveChanged)
     Q_PROPERTY(int fade READ fade NOTIFY settingsChanged)
     Q_PROPERTY(QString title READ title NOTIFY slideChanged)
     Q_PROPERTY(QString region READ region NOTIFY slideChanged)
@@ -93,6 +97,7 @@ public:
     QVariantMap to() const;
     int duration() const;
     QSizeF pictureSize() const;
+    int moveDuration() const;
     int fade() const;
     QString title() const;
     QString region() const;
@@ -129,7 +134,8 @@ public:
     bool running() const;
 
     void setSettings(const Settings &settings);
-    void setViewSize(QSizeF size);
+    // The view's size in logical pixels, and its device pixel ratio.
+    void setViewSize(QSizeF size, double devicePixelRatio = 1.0);
     void setRunning(bool running);
     // A picture from the cache. `imageSize` may be empty when not known yet.
     void showPicture(const QString &file, const MediaItem &item);
@@ -151,6 +157,7 @@ public:
 
 Q_SIGNALS:
     void slideChanged();
+    void moveChanged();
     void clockChanged();
     void settingsChanged();
     void layoutChanged();
@@ -169,6 +176,7 @@ public Q_SLOTS:
     void reportVideoUnavailable();
 
 private:
+    void planTransforms(double progress);
     void armClockTimer();
     void armOverlayTimer();
     void overlayUpdated();
@@ -188,6 +196,10 @@ private:
     ItemTransform m_from;
     ItemTransform m_to;
     QSizeF m_pictureSize;
+    MotionPath m_path;
+    qint64 m_slideStartMs = 0;
+    int m_moveDuration = 0;
+    double m_devicePixelRatio = 1.0;
     MediaItem m_item;
     QString m_clockText;
     QString m_dateText;

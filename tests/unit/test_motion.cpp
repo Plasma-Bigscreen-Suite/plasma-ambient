@@ -245,6 +245,96 @@ private Q_SLOTS:
         QVERIFY(same.from.x() < same.to.x());
     }
 
+    void everyMomentOfEveryMoveCoversTheView()
+    {
+        // The picture item, laid out by itemTransform and moved linearly from one transform to
+        // the other (as the animators do), covers the whole view at every moment: for very
+        // wide, very tall, square, tiny and huge pictures, on landscape and portrait views of
+        // the logical sizes 4K televisions get at 100 % to 300 %.
+        const QList<QSizeF> images { QSizeF(6000, 1000), QSizeF(12000, 1000), QSizeF(500, 2000),
+            QSizeF(160, 90), QSizeF(90, 160), QSizeF(1000, 1000), QSizeF(3000, 2000),
+            QSizeF(3840, 2160), QSizeF(40000, 4000), QSizeF(1, 1) };
+        const QList<QSizeF> views { QSizeF(3840, 2160), QSizeF(2560, 1440), QSizeF(1707, 960),
+            QSizeF(1280, 720), QSizeF(1920, 1080), QSizeF(960, 1707), QSizeF(1024, 768) };
+        for (const QSizeF &image : images) {
+            for (const QSizeF &view : views) {
+                for (int style = 0; style < 4; ++style) {
+                    for (int motion = 0; motion < 3; ++motion) {
+                        for (quint32 seed = 0; seed < 4; ++seed) {
+                            const MotionPath path
+                                = planMotion(image, view, { }, static_cast<Style>(style),
+                                    static_cast<Motion>(motion), test::seeded(seed), seed * 20.0);
+                            const ItemTransform a = itemTransform(path.from, image, view);
+                            const ItemTransform b = itemTransform(path.to, image, view);
+                            for (double t = 0; t <= 1.0001; t += 0.125) {
+                                const double scale = a.scale + (b.scale - a.scale) * t;
+                                const double x = a.x + (b.x - a.x) * t;
+                                const double y = a.y + (b.y - a.y) * t;
+                                const QString where
+                                    = u"%1x%2 on %3x%4 s%5 m%6 t%7"_s.arg(image.width())
+                                          .arg(image.height())
+                                          .arg(view.width())
+                                          .arg(view.height())
+                                          .arg(style)
+                                          .arg(motion)
+                                          .arg(t);
+                                QVERIFY2(x <= 1e-6 && y <= 1e-6, qPrintable(where));
+                                QVERIFY2(
+                                    x + scale * a.width >= view.width() - 1e-6, qPrintable(where));
+                                QVERIFY2(y + scale * a.height >= view.height() - 1e-6,
+                                    qPrintable(where));
+                            }
+                            // Part of the way along, as after a resize, it is the same path.
+                            const QRectF middle = cropAt(path, 0.5);
+                            QVERIFY(qAbs(middle.center().x()
+                                        - (path.from.center().x() + path.to.center().x()) / 2)
+                                < 1e-9);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    void decodeSizeFollowsTheDevicePixelRatio()
+    {
+        const QSizeF view(1707, 960);
+        for (const double ratio : { 1.0, 1.5, 2.25, 3.0 }) {
+            for (const QSizeF &image : { QSizeF(6000, 1000), QSizeF(500, 2000), QSizeF(160, 90),
+                     QSizeF(3840, 2160), QSizeF(40000, 4000), QSizeF() }) {
+                const MotionPath path = planMotion(
+                    image, view, { }, Style::KenBurns, Motion::Full, test::seeded(1), 45);
+                const ItemTransform a = itemTransform(path.from, image, view);
+                const ItemTransform b = itemTransform(path.to, image, view);
+                const QSizeF size = decodeSize(a, b, image, ratio);
+                const QString where
+                    = u"%1x%2 at %3"_s.arg(image.width()).arg(image.height()).arg(ratio);
+                // Never more device pixels than a texture may have, nor than the picture has.
+                QVERIFY2(std::max(size.width(), size.height()) * ratio <= kMaxTextureSide + 1e-6,
+                    qPrintable(where));
+                if (!image.isEmpty()) {
+                    QVERIFY2(size.width() * ratio <= image.width() + 1e-6, qPrintable(where));
+                    // The picture's shape is kept.
+                    QVERIFY2(qAbs(size.width() / size.height() - image.width() / image.height())
+                            < 0.01 * image.width() / image.height(),
+                        qPrintable(where));
+                }
+                QVERIFY(size.width() >= 1 && size.height() >= 1);
+            }
+        }
+        // Enough for the deepest zoom when nothing limits it: a 4K picture on a 1707x960 view at
+        // 2.25 is decoded at its full 3840 pixels.
+        const ItemTransform full
+            = itemTransform(QRectF(0, 0, 1, 1), QSizeF(3840, 2160), QSizeF(1707, 960));
+        QVERIFY(qAbs(decodeSize(full, full, QSizeF(3840, 2160), 2.25).width() * 2.25 - 3840) < 1);
+        // An 8192-pixel cap at 2.25 is 3641 logical pixels.
+        const ItemTransform wide
+            = itemTransform(QRectF(0, 0, 0.25, 1), QSizeF(40000, 2500), QSizeF(1707, 960));
+        QVERIFY(qAbs(decodeSize(wide, wide, QSizeF(40000, 2500), 2.25).width() - 8192 / 2.25) < 1);
+        // A ratio that is not known counts as 1.
+        QCOMPARE(decodeSize(full, full, QSizeF(), 0), decodeSize(full, full, QSizeF(), 1));
+    }
+
     void emptySizesGiveTheWholePicture()
     {
         const MotionPath path

@@ -476,6 +476,63 @@ private Q_SLOTS:
         QVERIFY(bridge.clockScrim().alphaF() > 0.5f);
     }
 
+    void aResizeReplansTheRestOfTheMove()
+    {
+        fake::FakeClock clock;
+        ViewBridge bridge(clock, ambient::test::fixed(0.5));
+        QSignalSpy moved(&bridge, &ViewBridge::moveChanged);
+        bridge.setViewSize(QSizeF(853, 480));
+        // Nothing shown: nothing to plan again.
+        bridge.setViewSize(QSizeF(900, 500));
+        QCOMPARE(moved.size(), 0);
+        bridge.showPicture(u"/tmp/p.jpg"_s, picture(QSize(6000, 1000)));
+        QCOMPARE(bridge.moveDuration(), bridge.duration());
+        const QVariantMap planned = bridge.to();
+        // Half way through, the compositor gives the window its real size.
+        clock.advance(bridge.duration() / 2);
+        bridge.setViewSize(QSizeF(1707, 960), 2.25);
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(bridge.moveDuration(), bridge.duration() - bridge.duration() / 2);
+        // The rest of the move covers the new size: the picture is as tall as the view.
+        QVERIFY(qAbs(bridge.to().value(u"scale"_s).toDouble()
+                        * bridge.to().value(u"height"_s).toDouble()
+                    - 960)
+            < 1e-6);
+        QVERIFY(bridge.to() != planned);
+        const double fromX = bridge.from().value(u"x"_s).toDouble();
+        // Half way along the travel: neither end.
+        QVERIFY(fromX < 0 && fromX != bridge.to().value(u"x"_s).toDouble());
+        QVERIFY(fromX > -(6.0 * 960 - 1707));
+        QVERIFY(bridge.pictureSize().width() * 2.25 <= 6000 + 1e-6);
+        // The same size and ratio again: nothing. Another ratio alone: planned again.
+        bridge.setViewSize(QSizeF(1707, 960), 2.25);
+        QCOMPARE(moved.size(), 1);
+        bridge.setViewSize(QSizeF(1707, 960), 1.0);
+        QCOMPARE(moved.size(), 2);
+        // Long after the end, the move stays at its end.
+        clock.advance(10 * bridge.duration());
+        bridge.setViewSize(QSizeF(1920, 1080));
+        QCOMPARE(bridge.moveDuration(), 0);
+        QCOMPARE(bridge.from(), bridge.to());
+        // A video fills the view by itself.
+        MediaItem clip = picture(QSize(640, 360));
+        clip.kind = u"video"_s;
+        bridge.showPicture(u"/tmp/clip.mp4"_s, clip);
+        moved.clear();
+        bridge.setViewSize(QSizeF(1280, 720));
+        QCOMPARE(moved.size(), 0);
+    }
+
+    void theWindowPassesItsSizeAndRatio()
+    {
+        Fixture f;
+        f.start();
+        QTRY_VERIFY(f.window.exposed());
+        QEvent change(QEvent::DevicePixelRatioChange);
+        QVERIFY(!f.window.eventFilter(f.window.window(), &change));
+        QCOMPARE(f.bridge.viewSize(), QSizeF(f.window.window()->size()));
+    }
+
     void pictureIsDecodedLargeEnoughForItsMove()
     {
         fake::FakeClock clock;

@@ -34,7 +34,9 @@ struct Track {
 // in the order the players started playing). nullptr when none plays.
 const Track *nowPlaying(const QList<Track> &tracks);
 
-// "3:07" or "1:02:03".
+// "3:07" or "1:02:03": whole seconds, rounded down. Negative and not-a-number read 0:00; more
+// than 99:59:59 reads 99:59:59.
+QString formatSeconds(double seconds);
 QString formatDuration(qint64 microseconds);
 
 } // namespace ambient

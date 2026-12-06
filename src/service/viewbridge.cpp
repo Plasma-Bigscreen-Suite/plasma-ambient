@@ -122,6 +122,11 @@ QSizeF ViewBridge::pictureSize() const
     return m_pictureSize;
 }
 
+int ViewBridge::moveDuration() const
+{
+    return m_moveDuration;
+}
+
 int ViewBridge::fade() const
 {
     switch (parseMotion(m_settings.motion())) {
@@ -382,14 +387,32 @@ void ViewBridge::setSettings(const Settings &settings)
     updateSong();
 }
 
-void ViewBridge::setViewSize(QSizeF size)
+void ViewBridge::setViewSize(QSizeF size, double devicePixelRatio)
 {
-    if (size == m_viewSize || size.isEmpty())
+    if ((size == m_viewSize && devicePixelRatio == m_devicePixelRatio) || size.isEmpty())
         return;
     m_viewSize = size;
+    m_devicePixelRatio = devicePixelRatio;
     Q_EMIT layoutChanged();
     Q_EMIT overlayChanged();
     refreshClock();
+    if (!m_hasPicture || m_video)
+        return;
+    // The rest of the move, planned again for the new shape (a crop of the old shape would not
+    // cover it), from as far along as the move has got.
+    m_path = planMotion(m_item.size, m_viewSize, m_item.faces, parseStyle(m_settings.style()),
+        parseMotion(m_settings.motion()), m_random, duration() / 1000.0);
+    const double elapsed = double(m_clock.monotonicMs() - m_slideStartMs);
+    planTransforms(std::clamp(elapsed / duration(), 0.0, 1.0));
+    Q_EMIT moveChanged();
+}
+
+void ViewBridge::planTransforms(double progress)
+{
+    m_from = itemTransform(cropAt(m_path, progress), m_item.size, m_viewSize);
+    m_to = itemTransform(m_path.to, m_item.size, m_viewSize);
+    m_moveDuration = int(std::lround(duration() * (1 - progress)));
+    m_pictureSize = decodeSize(m_from, m_to, m_item.size, m_devicePixelRatio);
 }
 
 void ViewBridge::setRunning(bool running)
@@ -416,16 +439,11 @@ void ViewBridge::showPicture(const QString &file, const MediaItem &item)
             parseMotion(m_settings.motion()), m_random, duration() / 1000.0);
     m_item = item;
     m_source = QUrl::fromLocalFile(file);
-    m_from = itemTransform(path.from, item.size, m_viewSize);
-    m_to = itemTransform(path.to, item.size, m_viewSize);
+    m_path = path;
+    m_slideStartMs = m_clock.monotonicMs();
+    planTransforms(0);
     m_hasPicture = true;
     m_video = item.kind == QLatin1String("video");
-    // Decoded large enough for the deepest zoom, never larger than the picture or 8192 pixels.
-    const double scale = std::max(m_from.scale, m_to.scale);
-    QSizeF size(m_from.width * scale, m_from.height * scale);
-    if (!item.size.isEmpty())
-        size = size.boundedTo(item.size);
-    m_pictureSize = size.scaled(size.boundedTo(QSizeF(8192, 8192)), Qt::KeepAspectRatio);
     ++m_slide;
     m_overlay.setBackdrop(m_video ? LumaGrid { } : lumaGrid(file), { path.from, path.to });
     Q_EMIT slideChanged();

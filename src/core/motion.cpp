@@ -177,4 +177,26 @@ ItemTransform itemTransform(const QRectF &crop, QSizeF image, QSizeF view)
     return transform;
 }
 
+QRectF cropAt(const MotionPath &path, double t)
+{
+    const QRectF &a = path.from;
+    const QRectF &b = path.to;
+    return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+        a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t);
+}
+
+QSizeF decodeSize(
+    const ItemTransform &from, const ItemTransform &to, QSizeF image, double devicePixelRatio)
+{
+    const double ratio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+    const double scale = std::max(from.scale, to.scale);
+    QSizeF device(from.width * scale * ratio, from.height * scale * ratio);
+    if (!image.isEmpty())
+        device = device.boundedTo(image);
+    const double side = std::max(device.width(), device.height());
+    if (side > kMaxTextureSide)
+        device *= kMaxTextureSide / side;
+    return QSizeF(std::max(1.0, device.width() / ratio), std::max(1.0, device.height() / ratio));
+}
+
 } // namespace ambient

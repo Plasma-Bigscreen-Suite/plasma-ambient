@@ -34,6 +34,29 @@ Item {
             pictureLayer.begin();
     }
 
+    // The view's size changed during the move: go on from `from` to `to` over `duration`.
+    function retarget(from, to, duration, size) {
+        const moving = move.running;
+        move.stop();
+        image.sourceSize = size;
+        image.width = from.width;
+        image.height = from.height;
+        image.x = from.x;
+        image.y = from.y;
+        image.scale = from.scale;
+        moveX.from = from.x;
+        moveX.to = to.x;
+        moveY.from = from.y;
+        moveY.to = to.y;
+        moveScale.from = from.scale;
+        moveScale.to = to.scale;
+        moveX.duration = duration;
+        moveY.duration = duration;
+        moveScale.duration = duration;
+        if (moving)
+            move.start();
+    }
+
     function begin() {
         fadeIn.duration = pictureLayer.pendingFade;
         pictureLayer.pendingFade = 0;
