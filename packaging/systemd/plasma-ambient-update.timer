@@ -1,11 +1,13 @@
 [Unit]
-Description=Plasma Ambient: look for a newer release once a day
+Description=Plasma Ambient: look for a newer release every night and when the session starts
 
 [Timer]
 OnCalendar=*-*-* 04:50:00
 RandomizedDelaySec=30min
 # A computer that was off or asleep at that hour looks when it is next on.
 Persistent=true
+# Every start of the session (boot or login) too, so a release that had to wait is switched to.
+OnStartupSec=2min
 
 [Install]
 WantedBy=timers.target

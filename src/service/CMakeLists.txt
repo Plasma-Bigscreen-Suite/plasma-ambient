@@ -20,6 +20,7 @@ add_library(ambient_service STATIC
     settingscontroller.cpp
     settingsstore.cpp
     settingswindow.cpp
+    updates.cpp
     slideshow.cpp
     viewbridge.cpp
     waylandidlenotifier.cpp

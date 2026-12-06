@@ -26,6 +26,7 @@ class DBusEndpoint;
 class SettingsStore;
 struct Secrets;
 class SystemClock;
+class Updates;
 class ViewBridge;
 
 inline constexpr int kExitOk = 0;
@@ -36,8 +37,10 @@ inline constexpr int kExitAlreadyRunning = 3;
 class App : public QObject {
     Q_OBJECT
 public:
+    // `system`: the system bus, for logind's wake signal; tests leave it disconnected.
     App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
-        QObject *parent = nullptr);
+        QDBusConnection system = QDBusConnection(QString()),
+        const QString &updateDirectory = QString(), QObject *parent = nullptr);
     ~App() override;
 
     // Brings the service up. Returns kExitOk, or the exit code when it cannot run.
@@ -52,6 +55,7 @@ public:
     ImmichClient &immich() const { return *m_immich; }
     SettingsWindow &settingsWindow() const { return *m_settingsWindow; }
     MediaCache &cache() const { return *m_cache; }
+    Updates &updates() const { return *m_updates; }
 
     // A new Immich server and key (or none): the client and the slideshow follow.
     void applySecrets(const Secrets &secrets);
@@ -70,6 +74,7 @@ private:
     std::unique_ptr<Slideshow> m_slideshow;
     std::unique_ptr<IdleSource> m_idle;
     std::unique_ptr<Activation> m_activation;
+    std::unique_ptr<Updates> m_updates;
     std::unique_ptr<SettingsWindow> m_settingsWindow;
     std::unique_ptr<NameWatcher> m_bridgeWatcher;
 };

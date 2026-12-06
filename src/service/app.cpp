@@ -15,6 +15,7 @@
 #include "settingsstore.h"
 #include "settingswindow.h"
 #include "slideshow.h"
+#include "updates.h"
 #include "viewbridge.h"
 #include "waylandidlenotifier.h"
 
@@ -98,7 +99,11 @@ int runScreenshots(const QString &directory, QTextStream &out)
     HttpClient http;
     ImmichClient immich(http, systemRandom);
     // No cache and no Immich client to tell: the configuration is thrown away afterwards.
-    SettingsWindow window(controller, store, immich, { { }, [] { return qint64(0); }, { } });
+    // Nothing of the television's updates: no bus, and the temporary folder.
+    Updates updates(QDBusConnection(QString()), QDBusConnection(QString()), temp.path(),
+        QStringLiteral(AMBIENT_VERSION));
+    SettingsWindow window(
+        controller, store, immich, updates, { { }, [] { return qint64(0); }, { } });
     const QStringList files = window.screenshots(directory);
     for (const QString &file : files)
         out << file << '\n';
@@ -126,7 +131,7 @@ Endpoints endpointsFromEnvironment()
 }
 
 App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
-    QObject *parent)
+    QDBusConnection system, const QString &updateDirectory, QObject *parent)
     : QObject(parent), m_store(std::make_unique<SettingsStore>(configDirectory)),
       m_controller(std::make_unique<Controller>(*m_store, QStringLiteral(AMBIENT_VERSION))),
       m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus)),
@@ -141,7 +146,11 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
           *m_cache, *m_scenic, *m_immich, *m_bridge, *m_controller, *m_clock, systemRandom)),
       m_idle(makeIdleSource()),
       m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus)),
+      m_updates(std::make_unique<Updates>(bus, system,
+          updateDirectory.isEmpty() ? Updates::defaultDataDir() : updateDirectory,
+          QStringLiteral(AMBIENT_VERSION))),
       m_settingsWindow(std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich,
+          *m_updates,
           SettingsHooks { [this](const Secrets &secrets) { applySecrets(secrets); },
               [this] { return m_cache->totalBytes(); }, [this] { m_slideshow->clearCache(); } })),
       m_bridgeWatcher(std::make_unique<NameWatcher>(QString::fromLatin1(kBridgeService), bus))
@@ -160,8 +169,10 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         m_controller->setImmichStatus(m_immich->configured(), connected);
     });
     applySecrets(m_store->loadSecrets());
-    connect(m_controller.get(), &Controller::sessionChanged, this,
-        [this](Session session) { m_slideshow->setActive(session != Session::None); });
+    connect(m_controller.get(), &Controller::sessionChanged, this, [this](Session session) {
+        m_slideshow->setActive(session != Session::None);
+        m_updates->sessionChanged(session);
+    });
     connect(m_controller.get(), &Controller::nextRequested, this, [this] { m_slideshow->next(); });
     connect(m_window.get(), &AmbientWindow::exposedChanged, this,
         [this](bool exposed) { m_slideshow->setExposed(exposed); });
@@ -253,7 +264,7 @@ int run(int argc, char **argv)
     app.setQuitOnLastWindowClosed(false);
     quitOnSignals(app);
     App service(SettingsStore::defaultDirectory(), MediaCache::defaultDirectory(),
-        QDBusConnection::sessionBus());
+        QDBusConnection::sessionBus(), QDBusConnection::systemBus());
     const int code = service.start();
     if (code != kExitOk)
         return code;
