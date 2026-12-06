@@ -2,12 +2,14 @@
 // duration is computed here (and in core), where it is tested.
 #pragma once
 
+#include "burnin.h"
 #include "media.h"
 #include "motion.h"
 #include "nowplaying.h"
 #include "ports.h"
 #include "settings.h"
 
+#include <QColor>
 #include <QObject>
 #include <QSizeF>
 #include <QTimer>
@@ -30,15 +32,41 @@ class ViewBridge : public QObject {
     Q_PROPERTY(QVariantMap from READ from NOTIFY slideChanged)
     Q_PROPERTY(QVariantMap to READ to NOTIFY slideChanged)
     Q_PROPERTY(int duration READ duration NOTIFY slideChanged)
+    // The size to decode the picture at: large enough for the deepest zoom of its move.
+    Q_PROPERTY(QSizeF pictureSize READ pictureSize NOTIFY slideChanged)
     Q_PROPERTY(int fade READ fade NOTIFY settingsChanged)
     Q_PROPERTY(QString title READ title NOTIFY slideChanged)
     Q_PROPERTY(QString region READ region NOTIFY slideChanged)
     Q_PROPERTY(QString attribution READ attribution NOTIFY slideChanged)
-    // Clock, date and burn-in drift, updated once a minute.
+    // Clock and date, updated once a minute.
     Q_PROPERTY(QString clock READ clock NOTIFY clockChanged)
     Q_PROPERTY(QString date READ date NOTIFY clockChanged)
-    Q_PROPERTY(double driftX READ driftX NOTIFY clockChanged)
-    Q_PROPERTY(double driftY READ driftY NOTIFY clockChanged)
+    // Burn-in protection. The drift: the clock block moves from (driftFromX, driftFromY) to
+    // (driftToX, driftToY) over driftDuration ms, then the next minute's stretch follows; the
+    // credits move the opposite way.
+    Q_PROPERTY(double driftFromX READ driftFromX NOTIFY driftChanged)
+    Q_PROPERTY(double driftFromY READ driftFromY NOTIFY driftChanged)
+    Q_PROPERTY(double driftToX READ driftToX NOTIFY driftChanged)
+    Q_PROPERTY(double driftToY READ driftToY NOTIFY driftChanged)
+    Q_PROPERTY(int driftDuration READ driftDuration NOTIFY driftChanged)
+    // The places of the clock block and the credits between the insets: 0, 0.5 or 1 across and
+    // down, and the matching Qt::AlignLeft, AlignHCenter or AlignRight for their lines.
+    Q_PROPERTY(double clockAlignX READ clockAlignX NOTIFY overlayChanged)
+    Q_PROPERTY(double clockAlignY READ clockAlignY NOTIFY overlayChanged)
+    Q_PROPERTY(int clockTextAlign READ clockTextAlign NOTIFY overlayChanged)
+    Q_PROPERTY(double creditsAlignX READ creditsAlignX NOTIFY overlayChanged)
+    Q_PROPERTY(double creditsAlignY READ creditsAlignY NOTIFY overlayChanged)
+    Q_PROPERTY(int creditsTextAlign READ creditsTextAlign NOTIFY overlayChanged)
+    // The edge margin plus the room the drift needs.
+    Q_PROPERTY(double insetX READ insetX NOTIFY overlayChanged)
+    Q_PROPERTY(double insetY READ insetY NOTIFY overlayChanged)
+    // Whether the blocks are on screen; they fade in and out over overlayFade ms (0: at once).
+    Q_PROPERTY(bool overlayShown READ overlayShown NOTIFY overlayChanged)
+    Q_PROPERTY(int overlayFade READ overlayFade NOTIFY overlayChanged)
+    // The text colour and the scrims behind the two blocks.
+    Q_PROPERTY(QColor textColor READ textColor NOTIFY overlayChanged)
+    Q_PROPERTY(QColor clockScrim READ clockScrim NOTIFY overlayChanged)
+    Q_PROPERTY(QColor creditsScrim READ creditsScrim NOTIFY overlayChanged)
     Q_PROPERTY(bool showClock READ showClock NOTIFY settingsChanged)
     Q_PROPERTY(bool showDate READ showDate NOTIFY settingsChanged)
     // The playing song: "title — artists", elapsed and length ("" when unknown), progress 0..1.
@@ -64,14 +92,31 @@ public:
     QVariantMap from() const;
     QVariantMap to() const;
     int duration() const;
+    QSizeF pictureSize() const;
     int fade() const;
     QString title() const;
     QString region() const;
     QString attribution() const;
     QString clock() const;
     QString date() const;
-    double driftX() const;
-    double driftY() const;
+    double driftFromX() const;
+    double driftFromY() const;
+    double driftToX() const;
+    double driftToY() const;
+    int driftDuration() const;
+    double clockAlignX() const;
+    double clockAlignY() const;
+    int clockTextAlign() const;
+    double creditsAlignX() const;
+    double creditsAlignY() const;
+    int creditsTextAlign() const;
+    double insetX() const;
+    double insetY() const;
+    bool overlayShown() const;
+    int overlayFade() const;
+    QColor textColor() const;
+    QColor clockScrim() const;
+    QColor creditsScrim() const;
     bool showClock() const;
     bool showDate() const;
     QString song() const;
@@ -95,10 +140,14 @@ public:
     void setTracks(const QList<Track> &tracks);
     // Reads the song's position again; also called by the song timer.
     void refreshSong();
+    // Moves the blocks if it is time; also called by the overlay timer.
+    void refreshOverlay();
 
     QSizeF viewSize() const;
     bool clockTimerActive() const;
     bool songTimerActive() const;
+    bool overlayTimerActive() const;
+    const OverlayPlan &overlay() const;
 
 Q_SIGNALS:
     void slideChanged();
@@ -108,6 +157,8 @@ Q_SIGNALS:
     void runningChanged();
     void songChanged();
     void songProgressChanged();
+    void driftChanged();
+    void overlayChanged();
     // The view could not load the picture; the slideshow moves on.
     void pictureFailed();
     // The view cannot play videos (Qt Multimedia is missing); the slideshow stops fetching them.
@@ -119,7 +170,10 @@ public Q_SLOTS:
 
 private:
     void armClockTimer();
+    void armOverlayTimer();
+    void overlayUpdated();
     void updateSong();
+    double driftAmplitude() const;
 
     const Clock &m_clock;
     Random m_random;
@@ -133,11 +187,16 @@ private:
     QUrl m_source;
     ItemTransform m_from;
     ItemTransform m_to;
+    QSizeF m_pictureSize;
     MediaItem m_item;
     QString m_clockText;
     QString m_dateText;
-    QPointF m_drift;
+    QPointF m_driftFrom;
+    QPointF m_driftTo;
+    int m_driftDuration = 0;
     QTimer m_clockTimer;
+    OverlayPlan m_overlay;
+    QTimer m_overlayTimer;
     QList<Track> m_tracks;
     std::optional<Track> m_track; // the track shown
     QString m_song;

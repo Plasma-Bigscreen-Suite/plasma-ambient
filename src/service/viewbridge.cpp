@@ -3,8 +3,12 @@
 #include "drift.h"
 #include "viewmodel.h"
 
+#include <QImage>
+#include <QImageReader>
 #include <QLocale>
 #include <QLoggingCategory>
+
+#include <algorithm>
 
 Q_LOGGING_CATEGORY(lcBridge, "ambient.view.bridge")
 
@@ -20,11 +24,52 @@ QVariantMap toMap(const ItemTransform &transform)
         { QStringLiteral("y"), transform.y } };
 }
 
+// The picture's luma on a grid of at most 48 cells a side, decoded at that size (JPEG decodes it
+// directly); empty when the file cannot be read.
+LumaGrid lumaGrid(const QString &file)
+{
+    QImageReader reader(file);
+    const QSize size = reader.size();
+    if (size.isEmpty())
+        return { };
+    constexpr int cells = 48;
+    const double scale = double(cells) / std::max(size.width(), size.height());
+    reader.setScaledSize(
+        QSize(std::max(1, int(size.width() * scale)), std::max(1, int(size.height() * scale))));
+    // A picture that does not decode gives a null image, and so an empty grid.
+    const QImage image = reader.read().convertToFormat(QImage::Format_Grayscale8);
+    LumaGrid grid;
+    grid.width = image.width();
+    grid.height = image.height();
+    for (int y = 0; y < image.height(); ++y) {
+        const uchar *line = image.constScanLine(y);
+        for (int x = 0; x < image.width(); ++x)
+            grid.values.append(line[x] / 255.0);
+    }
+    return grid;
+}
+
+// The fallback's gradient: dark everywhere.
+const LumaGrid kFallbackGrid { 1, 1, { 0.25 } };
+
+int textAlignment(double alignX)
+{
+    if (alignX < 0.25)
+        return Qt::AlignLeft;
+    return alignX > 0.75 ? Qt::AlignRight : Qt::AlignHCenter;
+}
+
+QColor colour(Rgb rgb, double alpha = 1.0)
+{
+    return QColor::fromRgbF(float(rgb.r), float(rgb.g), float(rgb.b), float(alpha));
+}
+
 } // namespace
 
 ViewBridge::ViewBridge(const Clock &clock, Random random, QObject *parent)
     : QObject(parent), m_clock(clock), m_random(std::move(random))
 {
+    m_overlay.configure(overlayParams(m_settings), m_clock.monotonicMs());
     m_clockTimer.setSingleShot(true);
     connect(&m_clockTimer, &QTimer::timeout, this, [this] {
         refreshClock();
@@ -33,6 +78,8 @@ ViewBridge::ViewBridge(const Clock &clock, Random random, QObject *parent)
     refreshClock();
     m_songTimer.setInterval(1000);
     connect(&m_songTimer, &QTimer::timeout, this, &ViewBridge::refreshSong);
+    m_overlayTimer.setSingleShot(true);
+    connect(&m_overlayTimer, &QTimer::timeout, this, &ViewBridge::refreshOverlay);
 }
 
 int ViewBridge::slide() const
@@ -68,6 +115,11 @@ QVariantMap ViewBridge::to() const
 int ViewBridge::duration() const
 {
     return m_settings.interval() * 1000 + fade();
+}
+
+QSizeF ViewBridge::pictureSize() const
+{
+    return m_pictureSize;
 }
 
 int ViewBridge::fade() const
@@ -108,14 +160,99 @@ QString ViewBridge::date() const
     return m_dateText;
 }
 
-double ViewBridge::driftX() const
+double ViewBridge::driftFromX() const
 {
-    return m_drift.x();
+    return m_driftFrom.x();
 }
 
-double ViewBridge::driftY() const
+double ViewBridge::driftFromY() const
 {
-    return m_drift.y();
+    return m_driftFrom.y();
+}
+
+double ViewBridge::driftToX() const
+{
+    return m_driftTo.x();
+}
+
+double ViewBridge::driftToY() const
+{
+    return m_driftTo.y();
+}
+
+int ViewBridge::driftDuration() const
+{
+    return m_driftDuration;
+}
+
+double ViewBridge::clockAlignX() const
+{
+    return anchorAlignment(m_overlay.anchor()).x();
+}
+
+double ViewBridge::clockAlignY() const
+{
+    return anchorAlignment(m_overlay.anchor()).y();
+}
+
+int ViewBridge::clockTextAlign() const
+{
+    return textAlignment(clockAlignX());
+}
+
+double ViewBridge::creditsAlignX() const
+{
+    return anchorAlignment(creditsAnchor(m_overlay.anchor())).x();
+}
+
+double ViewBridge::creditsAlignY() const
+{
+    return anchorAlignment(creditsAnchor(m_overlay.anchor())).y();
+}
+
+int ViewBridge::creditsTextAlign() const
+{
+    return textAlignment(creditsAlignX());
+}
+
+double ViewBridge::insetX() const
+{
+    return marginX() + driftAmplitude();
+}
+
+double ViewBridge::insetY() const
+{
+    return marginY() + driftAmplitude();
+}
+
+bool ViewBridge::overlayShown() const
+{
+    return m_overlay.shown();
+}
+
+int ViewBridge::overlayFade() const
+{
+    return int(m_overlay.params().fadeMs);
+}
+
+QColor ViewBridge::textColor() const
+{
+    return colour(m_overlay.tint());
+}
+
+QColor ViewBridge::clockScrim() const
+{
+    return colour({ 0, 0, 0 }, m_overlay.clockScrim());
+}
+
+QColor ViewBridge::creditsScrim() const
+{
+    return colour({ 0, 0, 0 }, m_overlay.creditsScrim());
+}
+
+double ViewBridge::driftAmplitude() const
+{
+    return m_overlay.params().driftAmplitude * unit();
 }
 
 bool ViewBridge::showClock() const
@@ -183,6 +320,16 @@ bool ViewBridge::songTimerActive() const
     return m_songTimer.isActive();
 }
 
+bool ViewBridge::overlayTimerActive() const
+{
+    return m_overlayTimer.isActive();
+}
+
+const OverlayPlan &ViewBridge::overlay() const
+{
+    return m_overlay;
+}
+
 void ViewBridge::setTracks(const QList<Track> &tracks)
 {
     m_tracks = tracks;
@@ -227,8 +374,11 @@ void ViewBridge::refreshSong()
 void ViewBridge::setSettings(const Settings &settings)
 {
     m_settings = settings;
+    m_overlay.configure(overlayParams(settings), m_clock.monotonicMs());
     Q_EMIT settingsChanged();
     Q_EMIT layoutChanged();
+    overlayUpdated();
+    refreshClock();
     updateSong();
 }
 
@@ -238,6 +388,7 @@ void ViewBridge::setViewSize(QSizeF size)
         return;
     m_viewSize = size;
     Q_EMIT layoutChanged();
+    Q_EMIT overlayChanged();
     refreshClock();
 }
 
@@ -249,8 +400,10 @@ void ViewBridge::setRunning(bool running)
     if (running) {
         refreshClock();
         armClockTimer();
+        refreshOverlay();
     } else {
         m_clockTimer.stop();
+        m_overlayTimer.stop();
     }
     updateSong();
     Q_EMIT runningChanged();
@@ -258,16 +411,26 @@ void ViewBridge::setRunning(bool running)
 
 void ViewBridge::showPicture(const QString &file, const MediaItem &item)
 {
-    const MotionPath path = planMotion(item.size, m_viewSize, item.faces,
-        parseStyle(m_settings.style()), parseMotion(m_settings.motion()), m_random);
+    const MotionPath path
+        = planMotion(item.size, m_viewSize, item.faces, parseStyle(m_settings.style()),
+            parseMotion(m_settings.motion()), m_random, duration() / 1000.0);
     m_item = item;
     m_source = QUrl::fromLocalFile(file);
     m_from = itemTransform(path.from, item.size, m_viewSize);
     m_to = itemTransform(path.to, item.size, m_viewSize);
     m_hasPicture = true;
     m_video = item.kind == QLatin1String("video");
+    // Decoded large enough for the deepest zoom, never larger than the picture or 8192 pixels.
+    const double scale = std::max(m_from.scale, m_to.scale);
+    QSizeF size(m_from.width * scale, m_from.height * scale);
+    if (!item.size.isEmpty())
+        size = size.boundedTo(item.size);
+    m_pictureSize = size.scaled(size.boundedTo(QSizeF(8192, 8192)), Qt::KeepAspectRatio);
     ++m_slide;
+    m_overlay.setBackdrop(m_video ? LumaGrid { } : lumaGrid(file), { path.from, path.to });
     Q_EMIT slideChanged();
+    m_overlay.relocate(m_clock.monotonicMs());
+    overlayUpdated();
 }
 
 void ViewBridge::showFallback()
@@ -277,20 +440,53 @@ void ViewBridge::showFallback()
     m_hasPicture = false;
     m_video = false;
     ++m_slide;
+    m_overlay.setBackdrop(kFallbackGrid, { });
     Q_EMIT slideChanged();
+    m_overlay.relocate(m_clock.monotonicMs());
+    overlayUpdated();
 }
 
 void ViewBridge::refreshClock()
 {
     const QDateTime now = m_clock.now();
     const ClockText text = clockAndDateText(now, QLocale::system());
-    const QPointF drift = driftOffset(now.toSecsSinceEpoch(), m_viewSize.height() / 100.0);
-    if (text.time == m_clockText && text.date == m_dateText && drift == m_drift)
+    if (text.time != m_clockText || text.date != m_dateText) {
+        m_clockText = text.time;
+        m_dateText = text.date;
+        Q_EMIT clockChanged();
+    }
+    // This minute's stretch of the drift, from where it is now to where it is at the next minute.
+    const qint64 nowMs = now.toMSecsSinceEpoch();
+    const qint64 nextMs = (nowMs / 60000 + 1) * 60000;
+    const double amplitude = driftAmplitude();
+    const QPointF from = driftOffset(nowMs / 1000, amplitude);
+    const QPointF to = driftOffset(nextMs / 1000, amplitude);
+    if (from == m_driftFrom && to == m_driftTo)
         return;
-    m_clockText = text.time;
-    m_dateText = text.date;
-    m_drift = drift;
-    Q_EMIT clockChanged();
+    m_driftFrom = from;
+    m_driftTo = to;
+    m_driftDuration = int(nextMs - nowMs);
+    Q_EMIT driftChanged();
+}
+
+void ViewBridge::refreshOverlay()
+{
+    m_overlay.tick(m_clock.monotonicMs());
+    overlayUpdated();
+}
+
+void ViewBridge::overlayUpdated()
+{
+    Q_EMIT overlayChanged();
+    armOverlayTimer();
+}
+
+void ViewBridge::armOverlayTimer()
+{
+    if (!m_running)
+        return;
+    m_overlayTimer.start(
+        int(std::clamp<qint64>(m_overlay.nextDeadlineMs() - m_clock.monotonicMs(), 0, 3600000)));
 }
 
 void ViewBridge::reportPictureFailed()
