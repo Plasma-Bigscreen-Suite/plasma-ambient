@@ -1,0 +1,76 @@
+# Plasma Ambient: notes for agents
+
+A screensaver and photo frame for Plasma Bigscreen televisions: scenic pictures (Wikimedia
+Commons, NASA) or Immich photos with a clock and the playing song, started when the user is idle.
+It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command line and
+`plasma-ambient://` links. The interface is the suite's contract (`plasma-bigscreen-suite`,
+`docs/contracts.md`, sections 1, 3 and 9).
+
+## Rules
+
+- Use conventional commit messages (`feat:`, `fix:`, `docs:` ...); they drive releases.
+- Never name the tools or assistants used to write the code in commits, pull requests, code or
+  docs. Do not add `Co-Authored-By` lines or "Generated with" lines.
+- Third-party actions are pinned to a full commit SHA and run on node24.
+- Reporting stays read-only: report jobs read and comment, they never change the repository.
+- Build and test in the television's build directory (`~/src/bigscreen-suite/plasma-ambient`,
+  synced from a checkout), never on a development Mac. Never run the service, the command line or
+  the installer against the live desktop session: tests use `dbus-run-session`,
+  `QT_QPA_PLATFORM=offscreen` and private `HOME` and XDG folders.
+- C++20 and Qt >= 6.8 (the televisions run the KDE neon "user" archive). No KDE Frameworks, no
+  private Qt API (`ci/package.sh` checks), no `QNativeInterface` lookups whose revision differs
+  between Qt minors (the release is built with Qt 6.8.3 and runs on newer Qt).
+- Wayland is spoken only in `src/service/waylandidlenotifier.cpp`, through
+  `QWaylandClientExtensionTemplate`.
+- No logic in QML: views show what `ViewBridge` and `SettingsController` expose.
+- Nothing spawns a process except the updater (`src/cli/updater.cpp`) and the installer scripts.
+- The Immich key is never logged, never returned over D-Bus and never settable from D-Bus, the
+  command line or a link. URLs are redacted in logs (`redactUrl`). TLS verification stays on.
+- Scenic pictures come only from Commons and NASA with a licence on the allow-list
+  (`src/core/licence.cpp`) and a visible credit. No Unsplash, no Pexels, no bundled pictures.
+- Test hooks (`PLASMA_AMBIENT_IDLE_FIFO`) build only with `AMBIENT_TEST_HOOKS=ON`; releases are
+  built without, and `ci/package.sh` fails if one is found.
+- A test that starts a compositor does so only through `tests/integration/test_idle_compositor.sh`,
+  which gives it fresh `HOME`, `XDG_RUNTIME_DIR` and XDG folders and refuses to start otherwise.
+- Coverage is 100% of `src/`, combined over the unit, component and integration levels. There are
+  no exclusions; if one is ever needed it goes in `ci/gcovr.cfg` with its reason.
+- Every merge to `main` is released and installed unattended on televisions by the nightly update.
+  Settings (`~/.config/plasma-ambient/settings.json`) and the on-disk layout stay backward
+  compatible. Keep `install.sh`'s `--stage-only`, `--activate` and `--from`, the `current` link and
+  `releases/<version>` forever: an older updater drives a newer installer.
+- The CI container is pinned by digest and the KDE neon archive key by checksum
+  (`ci/setup.sh`, `ci/neon-archive-keyring.asc`). Both are refreshed by hand.
+
+## Layout
+
+- `src/core`: logic without I/O (settings, protocol, policy, playlist, scenic and Immich request
+  building and parsing, licences, motion). Unit tests.
+- `src/service`: the D-Bus service, the watchers (idle, lock, inhibitions, Glance, Assist, MPRIS),
+  the slideshow, the HTTP, scenic and Immich clients, the cache, the window and the settings
+  window. Component tests with fakes on a private bus.
+- `src/cli`: the command line, link handler and updater.
+- `qml`: the views, compiled into the service.
+- `packaging`: `install.sh`, `get.sh`, the systemd user units, the D-Bus activation file and the
+  desktop files.
+- `tests/{unit,component,integration}`, `tests/support` (fakes, `StubHome`), `tests/fixtures`
+  (recorded Commons and NASA answers, Immich answers written from its OpenAPI schema, installer
+  stubs).
+- `ci`: setup, per-level runs, the contract kit, packaging and its verification, tool pins.
+
+## Commands
+
+```sh
+cmake -S . -B build -DAMBIENT_COVERAGE=ON -DAMBIENT_TEST_HOOKS=ON -DAMBIENT_WERROR=ON
+cmake --build build -j"$(nproc)"
+ctest --test-dir build -L unit|component|integration --output-on-failure
+sh ci/run-level.sh integration        # what CI runs, with coverage
+sh ci/run-level.sh contract           # the suite's contract kit against the service
+sh ci/qmllint.sh
+sh ci/package.sh 0.0.0                # release files (needs the Qt 6.8.3 SDK, ci/setup.sh sdk)
+```
+
+## Changes needed outside this repository
+
+- [ ] `shreyasajj/ci`'s `scripts/setup_repo.py Plasma-Bigscreen-Suite/plasma-ambient --codeql advanced --apply`
+      (the repository has its own `codeql.yml`).
+- [ ] By hand on a television: see the manual checks in the pull request that added this file.
