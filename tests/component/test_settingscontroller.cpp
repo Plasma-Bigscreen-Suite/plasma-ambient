@@ -15,6 +15,7 @@
 #include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaProperty>
 #include <QQuickItem>
 #include <QQuickView>
@@ -1112,6 +1113,7 @@ private Q_SLOTS:
         QTRY_COMPARE(f.updates.state(), Updates::State::Missing);
         row = f.at(u"auto_update"_s);
         QCOMPARE(row.value(u"value"_s).toString(), u"Not installed"_s);
+        QCOMPARE(row.value(u"hint"_s).toString(), u"The update timer is not installed here"_s);
         QVERIFY(!row.value(u"enabled"_s).toBool());
         f.press(Qt::Key_Right);
         QCOMPARE(f.model.message(), u"The nightly update is not installed here"_s);
@@ -1124,7 +1126,9 @@ private Q_SLOTS:
     {
         Fixture f;
         QCOMPARE(f.updates.state(), Updates::State::Unknown);
-        QCOMPARE(f.value(u"auto_update"_s), u"…"_s);
+        QCOMPARE(f.value(u"auto_update"_s), u"Unknown"_s);
+        QCOMPARE(f.at(u"auto_update"_s).value(u"hint"_s).toString(),
+            u"systemd has not said yet whether the update timer is on"_s);
         // A window that closed before systemd answered: the answer goes nowhere.
         auto model = std::make_unique<SettingsController>(
             f.controller, f.store, f.immich, f.updates, f.hooks());
@@ -1139,6 +1143,132 @@ private Q_SLOTS:
         other->key(Qt::Key_Return);
         other.reset();
         QTRY_COMPARE(f.updates.state(), Updates::State::Off);
+    }
+
+    void nothingIsCutOffAtAnyEdgeMargin_data()
+    {
+        QTest::addColumn<int>("overscan");
+        QTest::newRow("no margin") << 0;
+        QTest::newRow("default") << 5;
+        QTest::newRow("largest margin") << 10;
+    }
+
+    // On every page, at the smallest and the largest edge margin: no text is cut short, the
+    // focused item (outline and larger size) is whole inside its list, and the sections stay
+    // clear of the message line.
+    void nothingIsCutOffAtAnyEdgeMargin()
+    {
+        QFETCH(int, overscan);
+        FakeImmich server;
+        server.albums = { { FakeImmich::uuid(0x201),
+                              u"Summer holiday at the lake with the whole family, 2024"_s },
+            { FakeImmich::uuid(0x202), u"Garden"_s } };
+        Fixture f;
+        f.setUp(server, server.key);
+        f.controller.execute(
+            QJsonDocument(QJsonObject { { u"id"_s, u"m"_s }, { u"command"_s, u"configure"_s },
+                              { u"motion"_s, u"none"_s }, { u"overscan"_s, overscan } })
+                .toJson(QJsonDocument::Compact));
+        fake::writeFile(f.temp.filePath(u"update-state.json"_s),
+            updateRecordToJson({ u"2026-12-06T04:51:00Z"_s,
+                u"v0.3.0 is staged, waiting until nothing is showing"_s, u"v0.3.0"_s,
+                QString::fromLatin1(kWaitReason) }));
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QVERIFY(window.open());
+        auto *view = qobject_cast<QQuickView *>(window.window());
+        view->showNormal();
+        view->setGeometry(0, 0, 1920, 1080);
+        QVERIFY(QTest::qWaitForWindowExposed(view));
+        QTRY_COMPARE(f.updates.state(), Updates::State::On);
+        SettingsController &model = *window.model();
+        QQuickItem *root = view->rootObject();
+        auto *sections = root->findChild<QQuickItem *>(u"settingsSections"_s);
+        auto *rows = root->findChild<QQuickItem *>(u"settingsRows"_s);
+        auto *items = root->findChild<QQuickItem *>(u"settingsItems"_s);
+        auto *message = root->findChild<QQuickItem *>(u"settingsMessage"_s);
+        QVERIFY(sections && rows && items && message);
+        int checks = 0;
+        const auto check = [&](const QString &where) {
+            QTest::qWait(30);
+            ++checks;
+            static const QStringList kept { u"section 1"_s, u"auto_update"_s, u"taken_before"_s,
+                u"music_players item 0"_s, u"albums item 1"_s, u"reset_all item 1"_s,
+                u"immich_server"_s };
+            if (kept.contains(where))
+                keep(window,
+                    u"margin-%1-%2"_s.arg(overscan).arg(QString(where).replace(u' ', u'-')));
+            for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+                if (!item->inherits("QQuickText") || !item->isVisible())
+                    continue;
+                QVERIFY2(!item->property("truncated").toBool(),
+                    qPrintable(where + u": "_s + item->property("text").toString()));
+            }
+            const QRectF column = sections->mapRectToItem(root, sections->childrenRect());
+            QVERIFY2(column.bottom() <= message->y(), qPrintable(where));
+            for (QQuickItem *list : { rows, items }) {
+                auto *current = list->property("currentItem").value<QQuickItem *>();
+                if (!list->isVisible() || !current || !current->property("focused").toBool())
+                    continue;
+                const QRectF shown = current->mapRectToItem(
+                    list, QRectF(0, 0, current->width(), current->height()));
+                QVERIFY2(shown.left() >= -0.5 && shown.top() >= -0.5
+                        && shown.right() <= list->width() + 0.5
+                        && shown.bottom() <= list->height() + 0.5,
+                    qPrintable(where
+                        + u": focused item %1,%2 %3x%4 outside its list %5x%6"_s.arg(shown.x())
+                            .arg(shown.y())
+                            .arg(shown.width())
+                            .arg(shown.height())
+                            .arg(list->width())
+                            .arg(list->height())));
+            }
+        };
+        // Every section, and every row of it.
+        for (int section = 0; section < model.sections().size(); ++section) {
+            check(u"section %1"_s.arg(section));
+            model.key(Qt::Key_Right);
+            for (int row = 0; row < model.rows().size(); ++row) {
+                check(model.rows().at(row).toMap().value(u"key"_s).toString());
+                model.key(Qt::Key_Down);
+            }
+            model.key(Qt::Key_Escape);
+            model.key(Qt::Key_Down);
+        }
+        // Every kind of page, and every item on it.
+        const auto walkItems = [&](const QString &where) {
+            for (int item = 0; item < model.items().size(); ++item) {
+                check(where + u" item %1"_s.arg(item));
+                model.key(Qt::Key_Down);
+            }
+        };
+        for (const QString &key :
+            { u"style"_s, u"collection"_s, u"interval"_s, u"idle_timeout"_s, u"overscan"_s,
+                u"cache_limit_mb"_s, u"music_players"_s, u"ignored_inhibitors"_s, u"albums"_s,
+                u"reset_all"_s, u"clear_cache"_s, u"forget_immich"_s, u"taken_after"_s }) {
+            model.locate(key);
+            model.key(Qt::Key_Return);
+            QTRY_VERIFY2(!model.busy(), qPrintable(key + u" "_s + model.message()));
+            QVERIFY2(model.page() != u"rows"_s, qPrintable(key + u" "_s + model.message()));
+            walkItems(key);
+            model.key(Qt::Key_Escape);
+        }
+        for (const QString &key : { u"immich_server"_s, u"immich_key"_s }) {
+            model.locate(key);
+            model.key(Qt::Key_Return);
+            check(key);
+            model.key(Qt::Key_Escape);
+        }
+        model.locate(u"music_players"_s);
+        model.key(Qt::Key_Return);
+        model.key(Qt::Key_Return);
+        check(u"list entry"_s);
+        model.key(Qt::Key_Escape);
+        // The longest messages.
+        model.locate(u"update_now"_s);
+        model.key(Qt::Key_Return);
+        QTRY_VERIFY(!model.message().isEmpty());
+        check(u"update now"_s);
+        QVERIFY(checks > 80);
     }
 
     void connectedIsSaid() { QCOMPARE(connectionMessage(ImmichResult::Ok, { }), u"Connected"_s); }

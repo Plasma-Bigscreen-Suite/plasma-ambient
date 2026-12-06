@@ -223,7 +223,7 @@ QString updateStateText(Updates::State state)
     case Updates::State::Unknown:
         break;
     }
-    return u"…"_s;
+    return u"Unknown"_s;
 }
 
 QString permissionOf(const QString &picker)
@@ -436,6 +436,10 @@ QVariantList SettingsController::rows() const
         else if (key == "auto_update"_L1)
             value = updateStateText(m_updates.state());
         QString hint = QString::fromLatin1(spec->hint);
+        if (key == "auto_update"_L1 && m_updates.state() == Updates::State::Missing)
+            hint = u"The update timer is not installed here"_s;
+        else if (key == "auto_update"_L1 && m_updates.state() == Updates::State::Unknown)
+            hint = u"systemd has not said yet whether the update timer is on"_s;
         if (key == "update_now"_L1 && !m_updates.waiting().isEmpty())
             hint = u"Switches to the staged %1 now"_s.arg(m_updates.waiting());
         const bool updates
