@@ -186,6 +186,8 @@ QStringList SettingsWindow::screenshots(const QString &directory)
     page("style", { Qt::Key_Return }, "style-choices");
     page("interval", { }, "rows-pictures");
     page("taken_after", { Qt::Key_Return, Qt::Key_Down, Qt::Key_Return }, "date-entry");
+    page("taken_after", { Qt::Key_Return, Qt::Key_Down, Qt::Key_Return, Qt::Key_Down },
+        "date-entry-buttons");
     page("immich_key", { Qt::Key_Return }, "key-entry");
     page("immich_server", { }, "rows-immich");
     page("music_players", { Qt::Key_Return }, "list");

@@ -12,11 +12,15 @@
 
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QIcon>
+#include <QInputMethod>
+#include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaProperty>
+#include <QPainter>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QSignalSpy>
@@ -122,8 +126,21 @@ void typeText(QWindow *window, const QString &text)
         QTest::keyClick(window, c.toLatin1());
 }
 
-// Kept when AMBIENT_SCREENSHOTS names a directory.
-void keep(SettingsWindow &window, const QString &name)
+// Text as the on-screen keyboard sends it: committed by the input method.
+void commit(QQuickItem *field, const QString &text)
+{
+    QInputMethodEvent event;
+    event.setCommitString(text);
+    QCoreApplication::sendEvent(field, &event);
+}
+
+// The part of a 1920x1080 window plasma-keyboard covers (30 % of the screen's height, 3:1, with
+// its padding), as KWin reports it to the window; there is no input method offscreen.
+const QRectF kKeyboard(474, 712, 972, 368);
+
+// Kept when AMBIENT_SCREENSHOTS names a directory; `keyboard` is drawn where the on-screen keyboard
+// would be.
+void keep(SettingsWindow &window, const QString &name, const QRectF &keyboard = QRectF())
 {
     const QString directory = qEnvironmentVariable("AMBIENT_SCREENSHOTS");
     if (directory.isEmpty())
@@ -131,7 +148,17 @@ void keep(SettingsWindow &window, const QString &name)
     window.window()->showNormal();
     window.window()->setGeometry(0, 0, 1920, 1080);
     QTest::qWait(400);
-    QVERIFY(window.grab(directory + u"/walk-"_s + name + u".png"_s));
+    QImage image = qobject_cast<QQuickView *>(window.window())->grabWindow();
+    if (!keyboard.isEmpty()) {
+        QPainter painter(&image);
+        painter.fillRect(keyboard, QColor(0x3a, 0x40, 0x4c));
+        painter.setPen(Qt::white);
+        QFont font = painter.font();
+        font.setPixelSize(32);
+        painter.setFont(font);
+        painter.drawText(keyboard, Qt::AlignCenter, u"On-screen keyboard (simulated)"_s);
+    }
+    QVERIFY(image.save(directory + u"/walk-"_s + name + u".png"_s));
 }
 
 } // namespace
@@ -734,6 +761,9 @@ private Q_SLOTS:
         QCOMPARE(f.store.loadSecrets().immichApiKey, key);
         QVERIFY(!f.model.editSecret());
         f.press(Qt::Key_Return);
+        // Typed into the open entry again (not saved): still nothing the view can read holds it.
+        f.model.edited(key);
+        QVERIFY(!f.model.entryButtons().contains(u"Clear"_s));
         // Nothing the view can read holds it: no property, no row, not the entry's text.
         QCOMPARE(f.model.editText(), QString());
         const QMetaObject *meta = f.model.metaObject();
@@ -753,6 +783,179 @@ private Q_SLOTS:
         f.press(Qt::Key_Return);
         QVERIFY(f.model.submitText(QString()));
         QCOMPARE(f.value(u"immich_key"_s), u"Not set"_s);
+    }
+
+    // The text entry's state machine: the field has the focus first, without the on-screen
+    // keyboard; OK toggles it while the text is unchanged and saves once it has changed; Down goes
+    // to Save, Clear (where empty means something) and Cancel; Back closes the keyboard first,
+    // then leaves.
+    void textEntryFieldKeyboardAndButtons()
+    {
+        Fixture f;
+        QSignalSpy reset(&f.model, &SettingsController::fieldReset);
+        QSignalSpy keyboard(&f.model, &SettingsController::keyboardChanged);
+        f.at(u"immich_server"_s);
+        // Text from before the entry opened is not kept.
+        f.model.edited(u"stale"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QVERIFY(reset.size() > 0);
+        QCOMPARE(f.model.entryButtons(), (QStringList { u"Save"_s, u"Clear"_s, u"Cancel"_s }));
+        QCOMPARE(f.model.entryButton(), -1);
+        QVERIFY(!f.model.keyboardShown());
+        QCOMPARE(f.model.hint(),
+            u"Type on a keyboard   OK: on-screen keyboard   Down: Save   Back: cancel"_s);
+        // Typing, the caret and Backspace are the field's; Up stays in it.
+        QVERIFY(!f.press(Qt::Key_A));
+        QVERIFY(!f.press(Qt::Key_Left));
+        QVERIFY(!f.press(Qt::Key_Right));
+        QVERIFY(!f.press(Qt::Key_Backspace));
+        QVERIFY(f.press(Qt::Key_Up));
+        QCOMPARE(f.model.page(), u"entry"_s);
+
+        // OK (Return or Select) on the unchanged field opens and closes the keyboard.
+        f.model.setKeyboardRect(kKeyboard);
+        QCOMPARE(f.model.keyboardRect(), QRectF());
+        keyboard.clear();
+        QVERIFY(f.press(Qt::Key_Return));
+        QVERIFY(f.model.keyboardShown());
+        QVERIFY(keyboard.size() > 0);
+        QCOMPARE(f.model.keyboardRect(), kKeyboard);
+        QCOMPARE(f.model.hint(), u"Type on the on-screen keyboard   Back: hide the keyboard"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(!f.model.keyboardShown());
+        QCOMPARE(f.model.keyboardRect(), QRectF());
+        f.press(Qt::Key_Select);
+        QVERIFY(f.model.keyboardShown());
+        f.press(Qt::Key_Select);
+        QVERIFY(!f.model.keyboardShown());
+        // Back closes the keyboard and stays.
+        f.press(Qt::Key_Enter);
+        f.press(Qt::Key_Back);
+        QVERIFY(!f.model.keyboardShown());
+        QCOMPARE(f.model.page(), u"entry"_s);
+        // The keyboard closed by its own key (the input method says it is hidden).
+        QInputMethod *inputMethod = QGuiApplication::inputMethod();
+        f.press(Qt::Key_Select);
+        Q_EMIT inputMethod->visibleChanged();
+        QVERIFY(!f.model.keyboardShown());
+        keyboard.clear();
+        Q_EMIT inputMethod->visibleChanged();
+        QCOMPARE(keyboard.size(), 0);
+        // The rectangle comes from the input method (none offscreen).
+        Q_EMIT inputMethod->keyboardRectangleChanged();
+        f.press(Qt::Key_Select);
+        QCOMPARE(f.model.keyboardRect(), inputMethod->keyboardRectangle());
+        f.press(Qt::Key_Select);
+
+        // A changed text: OK saves (a refusal keeps the page and the text), Select still toggles.
+        f.model.edited(u"ftp://immich.example"_s);
+        QCOMPARE(f.model.hint(), u"Type on a keyboard   OK: save   Down: Save   Back: cancel"_s);
+        f.press(Qt::Key_Select);
+        QCOMPARE(f.model.hint(),
+            u"Type on the on-screen keyboard   Enter: save   Back: hide the keyboard"_s);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.message().contains(u"http://"_s));
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QVERIFY(f.model.keyboardShown());
+        // Refused and unchanged since: OK closes the keyboard again.
+        f.press(Qt::Key_Return);
+        QVERIFY(!f.model.keyboardShown());
+        QVERIFY(f.applied.isEmpty());
+
+        // Down (or Tab) goes to the buttons and closes the keyboard; Left/Right move, Up and
+        // Backtab return.
+        f.press(Qt::Key_Select);
+        f.press(Qt::Key_Down);
+        QCOMPARE(f.model.entryButton(), 0);
+        QVERIFY(!f.model.keyboardShown());
+        QCOMPARE(
+            f.model.hint(), u"Left/Right: choose   OK: save   Up: text field   Back: cancel"_s);
+        QVERIFY(f.press(Qt::Key_Down));
+        QVERIFY(!f.press(Qt::Key_A));
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.model.entryButton(), 1);
+        QVERIFY(f.model.hint().contains(u"OK: clear"_s));
+        f.press(Qt::Key_Tab);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.model.entryButton(), 2);
+        f.press(Qt::Key_Left);
+        f.press(Qt::Key_Left);
+        f.press(Qt::Key_Left);
+        QCOMPARE(f.model.entryButton(), 0);
+        f.press(Qt::Key_Backtab);
+        QCOMPARE(f.model.entryButton(), -1);
+        f.press(Qt::Key_Tab);
+        QCOMPARE(f.model.entryButton(), 0);
+        f.press(Qt::Key_Up);
+        QCOMPARE(f.model.entryButton(), -1);
+        // Save refuses the same text again, and keeps the focus on Save.
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QCOMPARE(f.model.entryButton(), 0);
+        QVERIFY(!f.model.message().isEmpty());
+        // Cancel, and Back on a button, leave without saving.
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        f.press(Qt::Key_Return);
+        f.model.edited(u"https://no.example"_s);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        // Escape on the field (keyboard closed) leaves too.
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Escape);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QVERIFY(f.applied.isEmpty());
+        // Save on the button saves; the on-screen keyboard goes with the page.
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.keyboardShown());
+        f.model.edited(u"https://immich.example"_s);
+        f.press(Qt::Key_Down);
+        QVERIFY(!f.model.keyboardShown());
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.store.loadSecrets().immichUrl, u"https://immich.example"_s);
+        // The entry starts from the address; Clear empties the field (and saves nothing), the
+        // field has the focus again, unchanged; Save then forgets the server.
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.editText(), u"https://immich.example"_s);
+        reset.clear();
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Return);
+        QCOMPARE(reset.size(), 1);
+        QCOMPARE(f.model.editText(), QString());
+        QCOMPARE(f.model.entryButton(), -1);
+        QCOMPARE(f.model.page(), u"entry"_s);
+        QCOMPARE(f.store.loadSecrets().immichUrl, u"https://immich.example"_s);
+        QCOMPARE(f.model.hint(),
+            u"Type on a keyboard   OK: on-screen keyboard   Down: Save   Back: cancel"_s);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.value(u"immich_server"_s), u"Not set"_s);
+        // A date has Clear too (empty is any date); a list entry has not.
+        f.at(u"taken_after"_s);
+        f.press(Qt::Key_Return);
+        f.choose(u"Enter a date…"_s);
+        QCOMPARE(f.model.entryButtons().size(), 3);
+        f.model.edited(u"2024-06-01"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.controller.settings().takenAfter(), u"2024-06-01"_s);
+        f.at(u"music_players"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.entryButtons(), (QStringList { u"Save"_s, u"Cancel"_s }));
+        // Back from a list entry returns to "Add…".
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"list"_s);
+        QCOMPARE(f.model.item(), 1);
     }
 
     void testConnectionReportsEachError_data()
@@ -1084,7 +1287,8 @@ private Q_SLOTS:
         f.press(Qt::Key_Return);
         f.press(Qt::Key_Down);
         f.press(Qt::Key_Return);
-        QCOMPARE(f.model.hint(), u"Type with the on-screen keyboard   OK: save   Back: cancel"_s);
+        QCOMPARE(f.model.hint(),
+            u"Type on a keyboard   OK: on-screen keyboard   Down: Save   Back: cancel"_s);
         f.at(u"immich_key"_s);
         QCOMPARE(f.model.hint(), u"OK: type it   Left or Back: sections"_s);
     }
@@ -1266,7 +1470,7 @@ private Q_SLOTS:
                     qPrintable(where + u": "_s + item->property("text").toString()));
             }
             const QRectF column = sections->mapRectToItem(root, sections->childrenRect());
-            QVERIFY2(column.bottom() <= message->y(), qPrintable(where));
+            QVERIFY2(!sections->isVisible() || column.bottom() <= message->y(), qPrintable(where));
             for (QQuickItem *list : { rows, items }) {
                 auto *current = list->property("currentItem").value<QQuickItem *>();
                 if (!list->isVisible() || !current || !current->property("focused").toBool())
@@ -1324,6 +1528,61 @@ private Q_SLOTS:
         model.key(Qt::Key_Return);
         model.key(Qt::Key_Return);
         check(u"list entry"_s);
+        model.key(Qt::Key_Escape);
+        // The text entry's field and each of its buttons; then with the on-screen keyboard up
+        // (its rectangle simulated): the field, the buttons, the message and the hint bar are
+        // whole above it.
+        model.locate(u"immich_server"_s);
+        model.key(Qt::Key_Return);
+        auto *field = root->findChild<QQuickItem *>(u"settingsEntryBox"_s);
+        auto *hint = root->findChild<QQuickItem *>(u"settingsHint"_s);
+        auto *buttonRow = root->findChild<QQuickItem *>(u"settingsEntryButtons"_s);
+        QVERIFY(field && hint && buttonRow);
+        QList<QQuickItem *> buttons;
+        for (QQuickItem *item : buttonRow->childItems()) {
+            if (item->objectName() == u"settingsEntryButton"_s)
+                buttons.append(item);
+        }
+        QCOMPARE(buttons.size(), 3);
+        for (int button = 0; button < buttons.size(); ++button) {
+            model.key(button == 0 ? Qt::Key_Down : Qt::Key_Right);
+            QCOMPARE(model.entryButton(), button);
+            check(u"entry button %1"_s.arg(button));
+        }
+        const auto aboveKeyboard = [&](const QString &where) {
+            for (QQuickItem *item : QList<QQuickItem *> { field, message, hint } + buttons) {
+                QVERIFY2(item->isVisible(), qPrintable(where));
+                const QRectF shown
+                    = item->mapRectToItem(root, QRectF(0, 0, item->width(), item->height()));
+                QVERIFY2(shown.top() >= -0.5 && shown.left() >= -0.5
+                        && shown.right() <= root->width() + 0.5
+                        && shown.bottom() <= kKeyboard.top() + 0.5,
+                    qPrintable(where
+                        + u": %1 at %2,%3 %4x%5 under the keyboard"_s.arg(item->objectName())
+                            .arg(shown.x())
+                            .arg(shown.y())
+                            .arg(shown.width())
+                            .arg(shown.height())));
+            }
+        };
+        model.key(Qt::Key_Up);
+        model.key(Qt::Key_Return);
+        QVERIFY(model.keyboardShown());
+        model.setKeyboardRect(kKeyboard);
+        check(u"entry keyboard"_s);
+        aboveKeyboard(u"entry keyboard"_s);
+        keep(window, u"margin-%1-entry-keyboard"_s.arg(overscan), kKeyboard);
+        model.edited(u"not an address"_s);
+        model.key(Qt::Key_Return);
+        QVERIFY(!model.message().isEmpty());
+        QVERIFY(model.keyboardShown());
+        check(u"entry keyboard refused"_s);
+        aboveKeyboard(u"entry keyboard refused"_s);
+        model.key(Qt::Key_Escape);
+        QVERIFY(!model.keyboardShown());
+        QVERIFY(sections->isVisible());
+        check(u"entry keyboard hidden"_s);
+        model.setKeyboardRect(QRectF());
         model.key(Qt::Key_Escape);
         // The longest messages.
         model.locate(u"update_now"_s);
@@ -1424,7 +1683,7 @@ private Q_SLOTS:
         Fixture f;
         SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
         const QStringList files = window.screenshots(f.temp.filePath(u"shots"_s));
-        QCOMPARE(files.size(), 14);
+        QCOMPARE(files.size(), 15);
         QVERIFY(files.first().endsWith(u"/01-section-general.png"_s));
         QVERIFY(files.at(4).endsWith(u"/05-section-advanced.png"_s));
         QCOMPARE(QImage(files.last()).size(), QSize(1920, 1080));
@@ -1566,9 +1825,24 @@ private Q_SLOTS:
                     if (name == u"burn_in_protection"_s)
                         key(Qt::Key_Right);
                 } else if (kind == u"text"_s) {
+                    // The field has the focus without the on-screen keyboard; OK opens it, its
+                    // text and its Enter save.
                     key(Qt::Key_Return);
-                    typeInto(server.base().toString());
+                    QTRY_VERIFY(entry->hasActiveFocus());
+                    QVERIFY(!entry->property("activeFocusOnPress").toBool());
+                    QVERIFY(!model.keyboardShown());
+                    QVERIFY(model.hint().contains(u"OK: on-screen keyboard"_s));
+                    keep(window, u"server"_s);
+                    key(Qt::Key_Return);
+                    QVERIFY(model.keyboardShown());
+                    model.setKeyboardRect(kKeyboard);
+                    QVERIFY(entry->hasActiveFocus());
+                    commit(entry, server.base().toString());
+                    keep(window, u"server-keyboard"_s, kKeyboard);
+                    key(Qt::Key_Return);
                     onRow(index);
+                    QVERIFY(!model.keyboardShown());
+                    model.setKeyboardRect(QRectF());
                     QCOMPARE(model.message(), u"Saved"_s);
                 } else if (kind == u"secret"_s) {
                     key(Qt::Key_Return);
@@ -1593,7 +1867,26 @@ private Q_SLOTS:
                     QTRY_VERIFY(entry->hasActiveFocus());
                     if (name == u"taken_after"_s)
                         keep(window, u"date"_s);
-                    typeInto(name == u"taken_after"_s ? u"2020-01-01"_s : u"2025-12-31"_s);
+                    typeText(view, name == u"taken_after"_s ? u"2020-01-01"_s : u"2025-12-31"_s);
+                    // Left and Right move the caret; past the start they do nothing else.
+                    for (int i = 0; i < 12; ++i)
+                        key(Qt::Key_Left);
+                    QCOMPARE(entry->property("cursorPosition").toInt(), 0);
+                    QCOMPARE(model.page(), u"entry"_s);
+                    key(Qt::Key_Right);
+                    QCOMPARE(entry->property("cursorPosition").toInt(), 1);
+                    // Down to Save, Right to Clear, Up to the field.
+                    key(Qt::Key_Down);
+                    QCOMPARE(model.entryButton(), 0);
+                    QTRY_VERIFY(root->hasActiveFocus());
+                    key(Qt::Key_Right);
+                    QCOMPARE(model.entryButton(), 1);
+                    key(Qt::Key_Up);
+                    QTRY_VERIFY(entry->hasActiveFocus());
+                    key(Qt::Key_Down);
+                    if (name == u"taken_after"_s)
+                        keep(window, u"date-save"_s);
+                    key(Qt::Key_Return);
                     onRow(index);
                 } else if (kind == u"list"_s) {
                     key(Qt::Key_Return);
