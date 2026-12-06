@@ -1,5 +1,6 @@
 #include "settingscontroller.h"
 
+#include "burnin.h"
 #include "controller.h"
 #include "immich.h"
 #include "immichclient.h"
@@ -75,6 +76,15 @@ constexpr std::array kRows {
         "Less movement in Ambient and in this window; None keeps everything still" },
     RowSpec { "overscan", "Edge margin", "stepper", 2,
         "Keeps text clear of the screen's edges; this window follows it" },
+    RowSpec { "burn_in_protection", "Burn-in protection", "choice", 2,
+        "Moves the clock and credits and changes their colour, so nothing stays lit in one place;"
+        " sets the three rows below" },
+    RowSpec { "clock_position", "Clock position", "choice", 2,
+        "Moving: a new place at every picture, the credits on the other side; or one fixed place" },
+    RowSpec { "text_color", "Text colour", "choice", 2,
+        "Shifting: soft tints that change at every move; Dim: darker, for OLED screens" },
+    RowSpec { "relocate_minutes", "Move at least every", "stepper", 2,
+        "The clock and credits move at every picture, and at least this often" },
     RowSpec { "immich_server", "Immich server", "text", 3,
         "The address of your Immich server, for example https://photos.example.org" },
     RowSpec { "immich_key", "Immich API key", "secret", 3,
@@ -148,7 +158,7 @@ const QHash<QString, QString> &choiceLabels()
     static const QHash<QString, QString> labels {
         { u"source/scenic"_s, u"Scenic collections"_s },
         { u"source/immich"_s, u"Immich"_s },
-        { u"style/kenburns"_s, u"Ken Burns"_s },
+        { u"style/kenburns"_s, u"Aerial"_s },
         { u"style/pan"_s, u"Pan"_s },
         { u"style/crossfade"_s, u"Cross-fade"_s },
         { u"style/still"_s, u"Still"_s },
@@ -162,6 +172,21 @@ const QHash<QString, QString> &choiceLabels()
         { u"media/both"_s, u"Photos and videos"_s },
         { u"idle_source/honour_inhibitors"_s, u"Respected"_s },
         { u"idle_source/input_only"_s, u"Ignored"_s },
+        { u"burn_in_protection/off"_s, u"Off"_s },
+        { u"burn_in_protection/standard"_s, u"Standard"_s },
+        { u"burn_in_protection/strong"_s, u"Strong"_s },
+        { u"clock_position/moving"_s, u"Moving"_s },
+        { u"clock_position/top_left"_s, u"Top left"_s },
+        { u"clock_position/top"_s, u"Top"_s },
+        { u"clock_position/top_right"_s, u"Top right"_s },
+        { u"clock_position/right"_s, u"Right"_s },
+        { u"clock_position/bottom_right"_s, u"Bottom right"_s },
+        { u"clock_position/bottom"_s, u"Bottom"_s },
+        { u"clock_position/bottom_left"_s, u"Bottom left"_s },
+        { u"clock_position/left"_s, u"Left"_s },
+        { u"text_color/white"_s, u"White"_s },
+        { u"text_color/shifting"_s, u"Shifting"_s },
+        { u"text_color/dim"_s, u"Dim"_s },
     };
     return labels;
 }
@@ -187,6 +212,8 @@ QList<QJsonValue> optionsOf(const QString &key, const QStringList &collections)
             steps = { 0, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400 };
         else if (key == "overscan"_L1)
             steps = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        else if (key == "relocate_minutes"_L1)
+            steps = { 1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60 };
         for (const int step : steps)
             options.append(step);
     }
@@ -283,12 +310,16 @@ SettingsController::SettingsController(Controller &controller, SettingsStore &st
     connect(&m_controller, &Controller::stateChanged, this, &SettingsController::statusChanged);
     connect(&m_immich, &ImmichClient::connectedChanged, this, &SettingsController::statusChanged);
     connect(&m_updates, &Updates::stateChanged, this, &SettingsController::rowsChanged);
+    m_previewTimer.setInterval(3000);
+    connect(&m_previewTimer, &QTimer::timeout, this, &SettingsController::advancePreview);
+    m_previewTimer.start();
 }
 
 // The settings changed (here or through `configure`): everything that shows them follows.
 void SettingsController::changed()
 {
     Q_EMIT rowsChanged();
+    Q_EMIT previewChanged();
     Q_EMIT statusChanged();
     Q_EMIT itemsChanged();
 }
@@ -405,6 +436,8 @@ QString SettingsController::valueText(const QString &key, const QJsonValue &valu
         return size(value.toInt());
     if (key == "overscan"_L1)
         return u"%1 %"_s.arg(value.toInt());
+    if (key == "relocate_minutes"_L1)
+        return duration(value.toInt() * 60);
     if (key == "paused_video_timeout"_L1 && value.toInt() == 0)
         return u"Not at all"_s;
     if (kind == "stepper"_L1)
@@ -621,9 +654,33 @@ bool SettingsController::previewShown() const
 QVariantMap SettingsController::preview() const
 {
     const Settings &settings = m_controller.settings();
+    // The burn-in protection as it plays out: the place and colour of the blocks at the preview's
+    // step, as over a bright picture.
+    OverlayPlan plan;
+    plan.configure(overlayParams(settings), 0);
+    for (qint64 step = 0; step < m_previewStep; ++step) {
+        plan.relocate(step * 20000);
+        plan.tick(step * 20000 + 10000);
+    }
+    const QPointF clock = anchorAlignment(plan.anchor());
+    const QPointF credits = anchorAlignment(creditsAnchor(plan.anchor()));
+    const Rgb tint = plan.tint();
+    QString caption = valueText(u"style"_s, settings.style());
+    if (plan.params().moving)
+        caption += u", text moves"_s;
     return { { u"clock"_s, settings.showClock() }, { u"date"_s, settings.showDate() },
-        { u"music"_s, settings.showMusic() },
-        { u"style"_s, valueText(u"style"_s, settings.style()) } };
+        { u"music"_s, settings.showMusic() }, { u"style"_s, caption }, { u"clockX"_s, clock.x() },
+        { u"clockY"_s, clock.y() }, { u"creditsX"_s, credits.x() }, { u"creditsY"_s, credits.y() },
+        { u"color"_s, QColor::fromRgbF(float(tint.r), float(tint.g), float(tint.b)) },
+        { u"scrim"_s, QColor::fromRgbF(0, 0, 0, float(scrimOpacity(tint, 1.0))) } };
+}
+
+void SettingsController::advancePreview()
+{
+    if (!previewShown())
+        return;
+    ++m_previewStep;
+    Q_EMIT previewChanged();
 }
 
 int SettingsController::motionMs() const

@@ -355,53 +355,69 @@ Item {
             readonly property real insetX: width * root.settings.overscan + 64 * preview.factor
             readonly property real insetY: height * root.settings.overscan + 48 * preview.factor
 
-            Column {
-                x: preview.insetX
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: preview.insetY
-                visible: root.settings.preview.clock
+            // The credits and the clock block at the places and in the colour burn-in protection
+            // gives them now; the preview steps through the moves.
+            Rectangle {
+                id: previewCredits
+
+                x: preview.insetX + (preview.width - 2 * preview.insetX - width) * root.settings.preview.creditsX
+                y: preview.insetY + (preview.height - 2 * preview.insetY - height) * root.settings.preview.creditsY
+                width: previewCreditsText.width + 32 * preview.factor
+                height: previewCreditsText.height + 24 * preview.factor
+                radius: 16 * preview.factor
+                color: root.settings.preview.scrim
 
                 Text {
-                    text: "21:30"
-                    color: root.textColor
-                    font.pixelSize: 120 * preview.factor
-                    font.bold: true
-                }
+                    id: previewCreditsText
 
-                Text {
-                    visible: root.settings.preview.date
-                    text: "Sunday 6 December"
-                    color: root.textColor
-                    font.pixelSize: 44 * preview.factor
+                    anchors.centerIn: parent
+                    text: "A lake in the mountains"
+                    color: root.settings.preview.color
+                    font.pixelSize: 40 * preview.factor
                 }
             }
 
             Rectangle {
-                anchors.right: parent.right
-                anchors.rightMargin: preview.insetX
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: preview.insetY
-                visible: root.settings.preview.music
-                width: 560 * preview.factor
-                height: 120 * preview.factor
-                radius: 20 * preview.factor
-                color: "#b0141a26"
+                id: previewClock
 
-                Rectangle {
-                    x: 16 * preview.factor
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 88 * preview.factor
-                    height: width
-                    radius: 10 * preview.factor
-                    color: "#c9d0dc"
-                }
+                objectName: "settingsPreviewClock"
+                x: preview.insetX + (preview.width - 2 * preview.insetX - width) * root.settings.preview.clockX
+                y: preview.insetY + (preview.height - 2 * preview.insetY - height) * root.settings.preview.clockY
+                width: previewClockColumn.width + 32 * preview.factor
+                height: previewClockColumn.height + 24 * preview.factor
+                radius: 16 * preview.factor
+                color: root.settings.preview.scrim
+                visible: root.settings.preview.clock || root.settings.preview.music
 
-                Text {
-                    x: 124 * preview.factor
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "A song - An artist"
-                    color: root.textColor
-                    font.pixelSize: 36 * preview.factor
+                Column {
+                    id: previewClockColumn
+
+                    anchors.centerIn: parent
+
+                    Text {
+                        x: (previewClockColumn.width - width) * root.settings.preview.clockX
+                        visible: root.settings.preview.clock
+                        text: "21:30"
+                        color: root.settings.preview.color
+                        font.pixelSize: 120 * preview.factor
+                        font.weight: Font.Light
+                    }
+
+                    Text {
+                        x: (previewClockColumn.width - width) * root.settings.preview.clockX
+                        visible: root.settings.preview.clock && root.settings.preview.date
+                        text: "Sunday 6 December"
+                        color: root.settings.preview.color
+                        font.pixelSize: 44 * preview.factor
+                    }
+
+                    Text {
+                        x: (previewClockColumn.width - width) * root.settings.preview.clockX
+                        visible: root.settings.preview.music
+                        text: "A song - An artist"
+                        color: root.settings.preview.color
+                        font.pixelSize: 36 * preview.factor
+                    }
                 }
             }
 
