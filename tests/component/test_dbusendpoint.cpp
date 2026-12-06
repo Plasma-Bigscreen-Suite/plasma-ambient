@@ -5,6 +5,8 @@
 #include "fakeimmich.h"
 #include "fakescreensaver.h"
 #include "immichclient.h"
+#include "mediacache.h"
+#include "settingscontroller.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
 #include "slideshow.h"
@@ -15,6 +17,7 @@
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QDBusVariant>
+#include <QFile>
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -206,6 +209,44 @@ private Q_SLOTS:
         QVERIFY(!app.settingsWindow().window());
         saver.setActive(false);
         QTRY_VERIFY(!app.controller().inputs().locked);
+    }
+
+    void settingsWindowSeesTheBridgeAndTheCache()
+    {
+        QTemporaryDir temp;
+        QDBusConnection other
+            = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"bridge"_s);
+        QVERIFY(other.registerService(u"org.bigscreen.Bridge"_s));
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        app.endpoint().openSettingsRequested();
+        SettingsController *model = app.settingsWindow().model();
+        QVERIFY(model);
+        const auto cell = [model](int index) {
+            return model->status().at(index).toMap().value(u"value"_s).toString();
+        };
+        QCOMPARE(cell(2), u"Running"_s);
+        QVERIFY(other.unregisterService(u"org.bigscreen.Bridge"_s));
+        QTRY_COMPARE(cell(2), u"Not running"_s);
+        QDBusConnection::disconnectFromBus(u"bridge"_s);
+        QCOMPARE(cell(4), u"0 MB of 1 GB"_s);
+        // Clearing goes to the slideshow's cache.
+        QVERIFY(app.cache().prepare());
+        QFile file(app.cache().filePath(u"commons-1"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(2 << 20, 'x'));
+        file.close();
+        app.cache().add(u"commons-1"_s, { });
+        QCOMPARE(cell(4), u"2 MB of 1 GB"_s);
+        model->activate(model->locate(u"clear_cache"_s));
+        model->togglePicked(1);
+        QCOMPARE(app.cache().totalBytes(), 0);
+        // A new Immich server goes to the client.
+        model->activate(model->locate(u"immich_server"_s));
+        QVERIFY(model->submitText(u"https://immich.example"_s));
+        model->activate(model->locate(u"immich_key"_s));
+        QVERIFY(model->submitText(u"k"_s));
+        QVERIFY(app.immich().configured());
     }
 
     void openSettingsIsOnTheLocalInterfaceOnly()

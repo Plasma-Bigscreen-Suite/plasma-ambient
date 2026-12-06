@@ -13,6 +13,7 @@ add_library(ambient_service STATIC
     lockwatcher.cpp
     mediacache.cpp
     mpriswatcher.cpp
+    namewatcher.cpp
     peerwatcher.cpp
     ports.cpp
     scenicclient.cpp

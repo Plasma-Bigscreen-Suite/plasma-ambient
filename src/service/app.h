@@ -17,6 +17,7 @@ class HttpClient;
 class IdleSource;
 class ImmichClient;
 class MediaCache;
+class NameWatcher;
 class ScenicClient;
 class SettingsWindow;
 class Slideshow;
@@ -50,6 +51,7 @@ public:
     Activation &activation() const { return *m_activation; }
     ImmichClient &immich() const { return *m_immich; }
     SettingsWindow &settingsWindow() const { return *m_settingsWindow; }
+    MediaCache &cache() const { return *m_cache; }
 
     // A new Immich server and key (or none): the client and the slideshow follow.
     void applySecrets(const Secrets &secrets);
@@ -69,6 +71,7 @@ private:
     std::unique_ptr<IdleSource> m_idle;
     std::unique_ptr<Activation> m_activation;
     std::unique_ptr<SettingsWindow> m_settingsWindow;
+    std::unique_ptr<NameWatcher> m_bridgeWatcher;
 };
 
 // The endpoints, or the override file PLASMA_AMBIENT_ENDPOINTS names. A file that cannot be read

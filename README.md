@@ -26,8 +26,10 @@ Ambient starts by itself after five minutes without input, unless a video is pla
 something interactive or fullscreen, or Assist is busy. Music does not stop it. Locking the
 session stops it, and it does not start while the session is locked. Any key ends it.
 
-To change what it shows, open **Ambient Settings** from the application list and move through the
-list with the remote's arrows and OK. All settings: [docs/settings.md](docs/settings.md).
+To change what it shows, open **Ambient Settings** from the application list. It is made for the
+remote (arrows, OK and Back): a status card on top, the sections on the left, every setting with a
+one-line explanation, a preview, the Immich connection with a test, and clearing the cache. All
+settings: [docs/settings.md](docs/settings.md).
 
 From a terminal or a script:
 

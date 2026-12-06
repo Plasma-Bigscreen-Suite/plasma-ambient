@@ -10,6 +10,7 @@
 #include "immichclient.h"
 #include "mediacache.h"
 #include "mpriswatcher.h"
+#include "namewatcher.h"
 #include "scenicclient.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
@@ -25,6 +26,7 @@
 #include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QSocketNotifier>
+#include <QTemporaryDir>
 #include <QTextStream>
 
 #include <csignal>
@@ -82,8 +84,25 @@ std::unique_ptr<IdleSource> makeIdleSource()
 int usage()
 {
     QTextStream(stderr) << "usage: plasma-ambient-service [--version | --self-check | "
-                           "--probe-idle <1..3600>]\n";
+                           "--probe-idle <1..3600> | --screenshot DIR]\n";
     return kExitUsage;
+}
+
+// Renders the settings window's pages into `directory`, offscreen, with a fresh configuration:
+// nothing of the user's settings is read or written.
+int runScreenshots(const QString &directory, QTextStream &out)
+{
+    QTemporaryDir temp;
+    SettingsStore store(temp.filePath(QStringLiteral("config")));
+    Controller controller(store, QStringLiteral(AMBIENT_VERSION));
+    HttpClient http;
+    ImmichClient immich(http, systemRandom);
+    // No cache and no Immich client to tell: the configuration is thrown away afterwards.
+    SettingsWindow window(controller, store, immich, { { }, [] { return qint64(0); }, { } });
+    const QStringList files = window.screenshots(directory);
+    for (const QString &file : files)
+        out << file << '\n';
+    return files.isEmpty() ? kExitFailure : kExitOk;
 }
 
 } // namespace
@@ -123,8 +142,13 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_idle(makeIdleSource()),
       m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus)),
       m_settingsWindow(std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich,
-          [this](const Secrets &secrets) { applySecrets(secrets); }))
+          SettingsHooks { [this](const Secrets &secrets) { applySecrets(secrets); },
+              [this] { return m_cache->totalBytes(); }, [this] { m_slideshow->clearCache(); } })),
+      m_bridgeWatcher(std::make_unique<NameWatcher>(QString::fromLatin1(kBridgeService), bus))
 {
+    m_settingsWindow->setBridgePresent(m_bridgeWatcher->present());
+    connect(m_bridgeWatcher.get(), &NameWatcher::presentChanged, m_settingsWindow.get(),
+        &SettingsWindow::setBridgePresent);
     m_cache->load();
     const auto applySettings = [this] {
         m_bridge->setSettings(m_controller->settings());
@@ -198,7 +222,12 @@ int run(int argc, char **argv)
         return kExitOk;
     }
     int seconds = 0;
-    if (argc == 3 && first == QLatin1String("--probe-idle")) {
+    const bool screenshots = argc == 3 && first == QLatin1String("--screenshot");
+    if (screenshots) {
+        // Never on the television's display.
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        qputenv("QT_QUICK_BACKEND", "software");
+    } else if (argc == 3 && first == QLatin1String("--probe-idle")) {
         bool ok = false;
         seconds = QString::fromLocal8Bit(argv[2]).toInt(&ok);
         if (!ok || seconds < 1 || seconds > 3600)
@@ -211,6 +240,8 @@ int run(int argc, char **argv)
     QGuiApplication app(qtArgc, argv);
     if (seconds > 0)
         return runIdleProbe(seconds, out);
+    if (screenshots)
+        return runScreenshots(QString::fromLocal8Bit(argv[2]), out);
     if (first == QLatin1String("--self-check")) {
         QString problem = AmbientWindow::checkView();
         if (problem.isEmpty())
