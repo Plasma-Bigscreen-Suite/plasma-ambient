@@ -56,6 +56,15 @@ add_subdirectory(qml)
 add_subdirectory(src/service)
 add_subdirectory(src/cli)
 
+# A release: bin/ and share/plasma-ambient/ (installer, units, D-Bus activation, desktop entries
+# and BUILD_INFO, which the installer reads to decide whether the prebuilt binaries fit).
+configure_file(packaging/BUILD_INFO.in ${PROJECT_BINARY_DIR}/BUILD_INFO @ONLY)
+install(TARGETS plasma-ambient-service plasma-ambient RUNTIME DESTINATION bin)
+install(FILES ${PROJECT_BINARY_DIR}/BUILD_INFO DESTINATION share/plasma-ambient)
+install(PROGRAMS packaging/install.sh packaging/get.sh DESTINATION share/plasma-ambient)
+install(DIRECTORY packaging/systemd packaging/dbus packaging/applications
+    DESTINATION share/plasma-ambient)
+
 if(AMBIENT_TESTS)
     enable_testing()
     add_subdirectory(tests)

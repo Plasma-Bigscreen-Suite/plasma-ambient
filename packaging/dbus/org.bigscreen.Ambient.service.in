@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.bigscreen.Ambient
+Exec=/bin/false
+SystemdService=plasma-ambient.service

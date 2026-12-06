@@ -1,0 +1,21 @@
+[Unit]
+Description=Plasma Ambient: pictures, clock and the playing song while the television is idle
+# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the
+# loop by not starting it). plasma-core.target is KWin and the shell.
+After=graphical-session-pre.target plasma-core.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=dbus
+BusName=org.bigscreen.Ambient
+ExecStart=@DATA@/current/bin/plasma-ambient-service
+Environment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+# plasma-workspace.target stops and starts at every login; graphical-session.target may not.
+WantedBy=graphical-session.target plasma-workspace.target

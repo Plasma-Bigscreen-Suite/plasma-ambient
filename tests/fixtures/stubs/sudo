@@ -1,0 +1,4 @@
+#!/bin/sh
+# Nothing may ever call sudo.
+echo "SUDO $*" >>"$STUB_LOG"
+exit 1
