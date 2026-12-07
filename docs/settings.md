@@ -62,7 +62,8 @@ Every change is saved at once and applies without a restart.
 | Pictures | Pictures from | `source` | Scenic collections (default), Immich |
 | Pictures | Collection | `collection` | Everything (default), Mountains & national parks, Cities & architecture, Oceans & coastlines, Forests, Earth & space, Landmarks, Seasonal |
 | Pictures | Picture quality | `min_resolution` | Any (default, `any`), HD or better (`hd`), 4K or better (`4k`), At least this screen (`screen`): leaves out pictures smaller than that; see [Picture quality](#picture-quality) |
-| Pictures | Motion style | `style` | Aerial (default, the value is `kenburns`), Pan, Cross-fade, Still. Aerial: the picture never stands still. A panorama (or a picture much taller than the screen) travels along its long side from one end to the other; any other picture drifts slowly from one corner towards the opposite one while it zooms gently in or out (between 9.6 and 16 %). The move lasts as long as the picture shows, at a steady pace of at most 40 pixels a second at 1080p, and the next picture fades in while both keep moving. |
+| Pictures | Pictures to show | `picture_shape` | All (default, `any`), Panoramas only (`panorama`); see [Panoramas](#panoramas) |
+| Pictures | Motion style | `style` | Aerial (default, the value is `kenburns`), Pan, Cross-fade, Still, Pan panoramas only (`panorama`: a panorama travels as in Aerial, every other picture stands still as in Still; see [Panoramas](#panoramas)). Aerial: the picture never stands still. A panorama (or a picture much taller than the screen) travels along its long side from one end to the other; any other picture drifts slowly from one corner towards the opposite one while it zooms gently in or out (between 9.6 and 16 %). The move lasts as long as the picture shows, at a steady pace of at most 40 pixels a second at 1080p, and the next picture fades in while both keep moving. |
 | Pictures | Each picture for | `interval` | 5 seconds to 1 hour, default 45 seconds |
 | On screen | Clock, Date, Playing song | `show_clock`, `show_date`, `show_music` | On (default), Off |
 | On screen | Movement | `motion` | Full (default), Reduced, None; also the settings window's own animations |
@@ -110,7 +111,10 @@ spare on each side:
   though on a landscape screen it is enlarged to fill the width (Aerial moves along it). With
   `screen` it is compared as the screen stands, so it has to be as wide as the screen too.
 - **Slightly under** is allowed by 2 %: 3840x2140 (a 4K picture cropped by a few rows) counts as
-  4K. A 4000x1800 panorama does not: its short side would be enlarged by a fifth.
+  4K. A 4000x1800 picture does not: its short side would be enlarged by a fifth.
+- **Panoramas** fill the screen's height and travel along their width, so their height decides:
+  with `4k` an 11000x2160 panorama shows, an 8000x2000 one does not (it would be enlarged by
+  8 %), however wide. With `screen` the same holds against the screen's height.
 - **At least this screen** is the screen's size in pixels: its size times its scale, so a 4K
   television at 225 % is 3840x2160. When the screen changes (another output, another
   resolution) the pictures are judged again. Until the screen is known, 1920x1080.
@@ -136,18 +140,61 @@ Where the size comes from:
 Pictures already downloaded stay in the cache, so going back to `any` shows them again at once.
 Larger pictures take more space: the cache (`cache_limit_mb`) holds fewer of them.
 
-**Never a blank screen.** When fewer than 3 of the downloaded pictures are good enough, all of
-them show until better ones arrive, and the Picture quality row says so ("No kept pictures are
-4K or better yet; showing all", or "Only 2 kept pictures are ..."); otherwise it says how many are
-("7 of 10 kept pictures are 4K or better"). With nothing downloaded yet, the fallback gradient
-shows as before. `plasma-ambient state` shows `min_resolution` and the counts:
+**Never a blank screen.** When fewer than 3 of the downloaded pictures are good enough (with
+Pictures to show too: good enough panoramas), all of them show until better ones arrive, and the
+Picture quality and Pictures to show rows say so ("No kept pictures are 4K or better panoramas
+yet; showing all", or "Only 2 kept pictures are ..."); otherwise they say how many are ("7 of 10
+kept pictures are 4K or better"). With nothing downloaded yet, the fallback gradient shows as
+before. `plasma-ambient state` shows `min_resolution`, `picture_shape` and the counts:
 
 ```json
-"pictures": { "total": 10, "eligible": 7, "too_small": 2, "unknown_size": 1, "showing_all": false }
+"pictures": { "total": 10, "eligible": 4, "too_small": 2, "not_panorama": 3, "unknown_size": 1, "showing_all": false }
 ```
 
-`total` counts the downloaded pictures and videos of the chosen source; `eligible` those good
-enough (videos always are); `showing_all` is true while all show because too few are.
+`total` counts the downloaded pictures and videos of the chosen source; `eligible` those that
+show (videos always do); the others are counted once each: `unknown_size` (its size could not be
+read), else `not_panorama` (with Panoramas only), else `too_small`. `showing_all` is true while all
+show because too few are eligible.
+
+## Panoramas
+
+A **panorama** is a picture at least 1/0.6 times as wide, relative to its height, as the screen:
+filling the screen's height, the screen shows 60 % of its width or less. On a 16:9 screen that is
+2.96:1 or wider (3000x1000 is one, 2900x1000 is not); on a 4:3 screen 2.22:1. Only wide pictures
+count: a tall picture (a "vertical panorama") is not one, though Aerial travels along it too. This
+is the rule Aerial has always used to decide that a picture travels sideways from end to end; it
+now lives in one place (`isPanorama` in `src/core/motion.h`) for both settings.
+
+**Pictures to show: Panoramas only** (`picture_shape` = `panorama`) shows only panoramas. It
+combines with Picture quality: panoramas that are 4K are `picture_shape=panorama` with
+`min_resolution=4k`, which means 2160 pixels tall or more (see above).
+
+- **Immich** reports each photo's size, so other photos are never downloaded; a panorama comes at
+  full size (its 1440-pixel preview is a few hundred pixels tall).
+- **Wikimedia Commons** reports each picture's size with the listing, so nothing is downloaded to
+  be thrown away. Commons cannot be asked for wide pictures only (a search can ask for a width or
+  a height, not for their ratio), so the listing is filtered. A panorama's usual 3840 wide copy
+  is too short (960 pixels for a 4:1 one), so Ambient downloads the copy at least as tall as the
+  screen: the original, when it is at most 40 MB. Larger originals are left out with `hd`, `4k`
+  and `screen`; with Any their 3840 wide copy shows.
+- **NASA** lists no sizes. Its pictures are left out with Panoramas only (a shape that is not
+  known is no panorama); its videos are not.
+- **Downloaded files** whose shape cannot be read count as unknown and do not show.
+- **Videos** are not judged: they show as before.
+
+A panorama is decoded at most 8192 device pixels wide (the largest texture Ambient gives the
+graphics card). On a 4K screen a panorama wider than 3.8:1 is therefore shown from fewer than its
+2160 rows: a 6:1 panorama from 1365 rows, enlarged by about 1.6.
+
+**Motion style: Pan panoramas only** (`style` = `panorama`) travels along each panorama exactly as
+Aerial does and shows every other picture exactly as Still does: fitted to cover the screen,
+centred (on the faces, for Immich photos), with no zoom and no drift. The travel goes at a steady
+pace of at most 40 pixels a second at 1080p (80 at 4K) and lasts exactly as long as the picture
+shows, so a change of picture never cuts it short: the next picture fades in while it still
+moves. With a long enough interval it covers the whole width (about 115 seconds for a 6:1
+panorama on a 16:9 screen); with a shorter one it covers the middle part that fits at that
+pace. Burn-in protection is not affected by the motion style: the clock and credits move, drift
+and change colour over a still picture as over a moving one.
 
 ## Burn-in protection
 
@@ -217,8 +264,9 @@ Immich tag ids; dates as `YYYY-MM-DD` or `none`), except `idle_source`, `music_p
 `clock_position`, `text_color`, `relocate_minutes`) work from the command line and links; the
 bridge checks the keys it forwards against its own list, which does not have them yet.
 `plasma-ambient state` shows them too, after the keys of the suite's contract. The same goes for
-`min_resolution` (`plasma-ambient configure min_resolution=4k`,
-`plasma-ambient://configure?min_resolution=screen`), which `state` shows with `pictures`.
+`min_resolution` and `picture_shape` (`plasma-ambient configure min_resolution=4k
+picture_shape=panorama`, `plasma-ambient://configure?min_resolution=screen&picture_shape=panorama`),
+which `state` shows with `pictures`, and for `style=panorama`.
 
 Lists are comma separated (`albums=ID,ID`; `albums=` clears the list). Booleans are `true` and
 `false`. A value out of range is refused with `invalid_request` and nothing changes.

@@ -46,11 +46,13 @@ checked. With `http` the key crosses the network unencrypted: use it only inside
 
 Ambient asks the server for 20 random matching photos at a time and downloads one each time it
 shows one, so the cache fills gradually. On a screen up to 1440 pixels high and wide, with
-**Picture quality** at Any, photos are downloaded in Immich's `preview` size (1440 pixels on the
+**Picture quality** at Any and all pictures shown, photos are downloaded in Immich's `preview` size (1440 pixels on the
 long side by default). On a larger screen, or with any other **Picture quality**, Ambient asks for
 the full-size photo: Immich gives the original for JPEG, PNG, WebP, AVIF, GIF and BMP files and the
-preview for others (HEIC, RAW). Photos too small for **Picture quality** are never downloaded;
-Immich reports each photo's size with it (see [settings.md](settings.md#picture-quality)).
+preview for others (HEIC, RAW). Photos too small for **Picture quality**, or other than
+panoramas with **Pictures to show: Panoramas only**, are never downloaded; Immich reports each
+photo's size with it (see [settings.md](settings.md#picture-quality) and
+[Panoramas](settings.md#panoramas)). Panoramas always come at full size.
 
 Servers from version 3.2 on take the filter in one request. With older servers a list of people
 can only mean "all of them", so for **Any of them** Ambient asks once per person.

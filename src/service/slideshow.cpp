@@ -70,7 +70,8 @@ void Slideshow::setSettings(const Settings &settings)
     const QByteArray identity = immichIdentity();
     const bool sourceChanged = settings.source() != m_settings.source()
         || (!immich() && settings.collection() != m_settings.collection());
-    const bool resolutionChanged = settings.minResolution() != m_settings.minResolution();
+    const bool filterChanged = settings.minResolution() != m_settings.minResolution()
+        || settings.pictureShape() != m_settings.pictureShape();
     const bool first = !m_settingsKnown;
     m_settings = settings;
     m_settingsKnown = true;
@@ -80,8 +81,8 @@ void Slideshow::setSettings(const Settings &settings)
         purgeOtherImmichItems();
     if (sourceChanged || (immich() && identityChanged)) {
         restart();
-    } else if (resolutionChanged) {
-        // Found under the old setting: they may be too small, or a larger copy may now be needed.
+    } else if (filterChanged) {
+        // Found under the old settings: they may not show now, or a larger copy may be needed.
         m_candidates.clear();
         rebuildPlaylist();
     }
@@ -105,6 +106,11 @@ void Slideshow::setScreenPixels(QSize pixels)
 MinResolution Slideshow::minResolution() const
 {
     return parseMinResolution(m_settings.minResolution());
+}
+
+PictureFilter Slideshow::filter() const
+{
+    return { minResolution(), parsePictureShape(m_settings.pictureShape()), m_screen };
 }
 
 void Slideshow::setImmichServer(const QUrl &server)
@@ -210,8 +216,9 @@ void Slideshow::rebuildPlaylist()
         }
     }
     // Pictures cached before their size was read from the file (or by an older version) are
-    // measured once; then only those good enough for min_resolution play, unless too few are.
-    const MinResolution option = minResolution();
+    // measured once; then only those min_resolution and picture_shape choose play, unless too
+    // few are.
+    const PictureFilter chosen = filter();
     PictureCounts counts;
     counts.total = int(keys.size());
     QStringList eligible;
@@ -228,14 +235,17 @@ void Slideshow::rebuildPlaylist()
         }
         const QSize size(details.value(QLatin1String("width")).toInt(),
             details.value(QLatin1String("height")).toInt());
-        switch (video ? Fit::Yes : fitsResolution(size, option, m_screen)) {
-        case Fit::Yes:
+        switch (video ? Verdict::Eligible : judge(size, chosen)) {
+        case Verdict::Eligible:
             eligible.append(key);
             break;
-        case Fit::No:
+        case Verdict::TooSmall:
             ++counts.tooSmall;
             break;
-        case Fit::Unknown:
+        case Verdict::NotPanorama:
+            ++counts.notPanorama;
+            break;
+        case Verdict::UnknownSize:
             ++counts.unknownSize;
             break;
         }
@@ -245,7 +255,7 @@ void Slideshow::rebuildPlaylist()
     m_playlist.setItems(counts.showingAll ? keys : eligible);
     if (counts.showingAll) {
         qCInfo(lcSlides) << "only" << counts.eligible << "of" << counts.total
-                         << "cached pictures are good enough for the chosen quality; showing all";
+                         << "cached pictures are of the chosen quality and shape; showing all";
     }
     if (counts != m_counts) {
         m_counts = counts;
@@ -336,20 +346,21 @@ void Slideshow::fetched(bool ok, const QList<MediaItem> &items)
         return;
     }
     succeeded();
-    int tooSmall = 0;
+    int left = 0;
+    const PictureFilter chosen = filter();
     for (const MediaItem &item : items) {
         const bool video = item.kind == QLatin1String("video");
         if (m_cache.contains(item.key) || (!m_videoSupported && video))
             continue;
-        // The copy that is good enough for min_resolution, if there is one.
-        const std::optional<MediaItem> rendition = renditionFor(item, minResolution(), m_screen);
+        // The copy that is good enough for min_resolution and picture_shape, if there is one.
+        const std::optional<MediaItem> rendition = renditionFor(item, chosen);
         if (rendition)
             m_candidates.append(*rendition);
         else
-            ++tooSmall;
+            ++left;
     }
-    if (tooSmall > 0)
-        qCInfo(lcSlides) << tooSmall << "pictures found are too small for the chosen quality";
+    if (left > 0)
+        qCInfo(lcSlides) << left << "pictures found are not of the chosen quality or shape";
     if (!m_candidates.isEmpty())
         download();
 }
@@ -374,8 +385,11 @@ void Slideshow::download()
                     return;
                 MediaItem withFaces = item;
                 withFaces.faces = faces;
-                // Immich's preview is enough only for a screen it fills and the setting "any".
-                const bool full = minResolution() != MinResolution::Any
+                // Immich's preview is enough only for a screen it fills and the settings "any"
+                // (a panorama's preview is far less tall than the screen).
+                const PictureFilter chosen = filter();
+                const bool full = chosen.resolution != MinResolution::Any
+                    || chosen.shape != PictureShape::Any
                     || std::max(m_screen.width(), m_screen.height()) > kImmichPreviewSide;
                 m_immich.download(
                     withFaces, file,

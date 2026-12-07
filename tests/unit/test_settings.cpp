@@ -24,6 +24,8 @@ private Q_SLOTS:
         QCOMPARE(settings.source(), u"scenic"_s);
         QCOMPARE(settings.collection(), u"all"_s);
         QCOMPARE(settings.style(), u"kenburns"_s);
+        QCOMPARE(settings.minResolution(), u"any"_s);
+        QCOMPARE(settings.pictureShape(), u"any"_s);
         QCOMPARE(settings.interval(), 45);
         QVERIFY(settings.showClock());
         QVERIFY(settings.showDate());
@@ -66,14 +68,14 @@ private Q_SLOTS:
     {
         // contracts.md section 3: the table's keys plus motion, cache_limit_mb,
         // paused_video_timeout, expose_photo_details and overscan; the burn-in protection; and the
-        // picture quality.
+        // picture quality and shape.
         QStringList expected = { u"enabled"_s, u"source"_s, u"collection"_s, u"style"_s,
             u"interval"_s, u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"idle_timeout"_s,
             u"albums"_s, u"people"_s, u"people_match"_s, u"favorites"_s, u"tags"_s,
             u"taken_after"_s, u"taken_before"_s, u"media"_s, u"motion"_s, u"cache_limit_mb"_s,
             u"paused_video_timeout"_s, u"expose_photo_details"_s, u"overscan"_s,
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
-            u"min_resolution"_s };
+            u"min_resolution"_s, u"picture_shape"_s };
         expected.sort();
         QStringList keys = Settings().configurable().keys();
         keys.sort();
@@ -144,6 +146,11 @@ private Q_SLOTS:
         QTest::newRow("quality as a number")
             << u"min_resolution"_s << QJsonValue(4)
             << u"min_resolution must be one of: any, hd, 4k, screen"_s;
+        QTest::newRow("shape") << u"picture_shape"_s << QJsonValue(u"wide"_s)
+                               << u"picture_shape must be one of: any, panorama"_s;
+        QTest::newRow("style")
+            << u"style"_s << QJsonValue(u"panoramas"_s)
+            << u"style must be one of: kenburns, pan, crossfade, still, panorama"_s;
         QTest::newRow("level") << u"burn_in_protection"_s << QJsonValue(u"max"_s)
                                << u"burn_in_protection must be one of: off, standard, strong"_s;
         QTest::newRow("level type")

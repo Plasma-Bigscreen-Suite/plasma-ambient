@@ -27,6 +27,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <tuple>
+
 using namespace ambient;
 using namespace Qt::StringLiterals;
 using fake::FakeImmich;
@@ -182,7 +184,8 @@ private Q_SLOTS:
         const QList<QStringList> expected {
             { u"preview"_s, u"enabled"_s, u"idle_timeout"_s, u"idle_source"_s,
                 u"paused_video_timeout"_s },
-            { u"source"_s, u"collection"_s, u"min_resolution"_s, u"style"_s, u"interval"_s },
+            { u"source"_s, u"collection"_s, u"min_resolution"_s, u"picture_shape"_s, u"style"_s,
+                u"interval"_s },
             { u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"motion"_s, u"overscan"_s,
                 u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s,
                 u"relocate_minutes"_s },
@@ -313,7 +316,9 @@ private Q_SLOTS:
         QVERIFY(f.model.previewShown());
         f.at(u"motion"_s);
         f.press(Qt::Key_Return);
-        QVERIFY(f.model.previewShown()); // and while choosing a value
+        QVERIFY(!f.model.previewShown()); // not over the list of values
+        f.press(Qt::Key_Escape);
+        QVERIFY(f.model.previewShown());
         f.at(u"immich_server"_s);
         QVERIFY(!f.model.previewShown());
         f.at(u"music_players"_s);
@@ -431,6 +436,61 @@ private Q_SLOTS:
         QCOMPARE(hint(), general);
     }
 
+    // The shape row: its values, and a hint that says what a panorama is on this screen and
+    // counts the kept ones, together with the quality.
+    void pictureShapeRow()
+    {
+        Fixture f;
+        const QVariantMap row = f.at(u"picture_shape"_s);
+        QCOMPARE(row.value(u"label"_s).toString(), u"Pictures to show"_s);
+        QCOMPARE(row.value(u"value"_s).toString(), u"All"_s);
+        const QString general
+            = u"Panoramas only: the wide pictures that travel across the screen"_s;
+        QCOMPARE(row.value(u"hint"_s).toString(), general);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels(), (QStringList { u"Default: All"_s, u"All"_s, u"Panoramas only"_s }));
+        f.choose(u"Panoramas only"_s);
+        QCOMPARE(f.controller.settings().pictureShape(), u"panorama"_s);
+        const auto hint
+            = [&f](const QString &key) { return f.at(key).value(u"hint"_s).toString(); };
+        // Nothing kept: what a panorama is here; 1080p until the screen is known.
+        QCOMPARE(hint(u"picture_shape"_s),
+            u"Only pictures at least 2.96 times as wide as tall, which travel across this screen"_s);
+        f.screen = QSize(1600, 1200);
+        QCOMPARE(hint(u"picture_shape"_s),
+            u"Only pictures at least 2.22 times as wide as tall, which travel across this screen"_s);
+        // The quality row says what it does while its own setting is Any.
+        QCOMPARE(hint(u"min_resolution"_s),
+            u"Leaves out pictures smaller than this, which look soft on a large screen"_s);
+        f.controller.setPictureCounts({ 20, 5, 0, 0, false, 15 });
+        QCOMPARE(hint(u"picture_shape"_s), u"5 of 20 kept pictures are panoramas"_s);
+        QCOMPARE(hint(u"min_resolution"_s),
+            u"Leaves out pictures smaller than this, which look soft on a large screen"_s);
+        // With a quality too, both rows count the same pictures.
+        f.at(u"min_resolution"_s);
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().minResolution(), u"4k"_s);
+        f.controller.setPictureCounts({ 20, 3, 2, 0, false, 15 });
+        QCOMPARE(hint(u"picture_shape"_s), u"3 of 20 kept pictures are 4K or better panoramas"_s);
+        QCOMPARE(hint(u"min_resolution"_s), u"3 of 20 kept pictures are 4K or better panoramas"_s);
+        f.controller.setPictureCounts({ 20, 0, 5, 0, true, 15 });
+        QCOMPARE(hint(u"picture_shape"_s),
+            u"No kept pictures are 4K or better panoramas yet; showing all"_s);
+        f.at(u"min_resolution"_s);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().minResolution(), u"screen"_s);
+        QCOMPARE(hint(u"min_resolution"_s),
+            u"No kept pictures are panoramas as large as this screen yet; showing all"_s);
+        // All pictures again: the quality row alone.
+        f.at(u"picture_shape"_s);
+        f.press(Qt::Key_Left);
+        QCOMPARE(f.controller.settings().pictureShape(), u"any"_s);
+        QCOMPARE(hint(u"picture_shape"_s), general);
+        QCOMPARE(hint(u"min_resolution"_s),
+            u"No kept pictures are as large as this screen yet; showing all"_s);
+    }
+
     void statusCard()
     {
         FakeImmich server;
@@ -518,7 +578,7 @@ private Q_SLOTS:
         // Choices wrap around.
         f.at(u"style"_s);
         f.press(Qt::Key_Left);
-        QCOMPARE(f.controller.settings().style(), u"still"_s);
+        QCOMPARE(f.controller.settings().style(), u"panorama"_s);
         f.press(Qt::Key_Right);
         QCOMPARE(f.controller.settings().style(), u"kenburns"_s);
         f.at(u"collection"_s);
@@ -561,8 +621,8 @@ private Q_SLOTS:
         QCOMPARE(f.model.pageTitle(), u"Motion style"_s);
         QCOMPARE(f.model.pageHint(), u"How each picture moves while it shows"_s);
         QCOMPARE(f.labels(),
-            (QStringList {
-                u"Default: Aerial"_s, u"Aerial"_s, u"Pan"_s, u"Cross-fade"_s, u"Still"_s }));
+            (QStringList { u"Default: Aerial"_s, u"Aerial"_s, u"Pan"_s, u"Cross-fade"_s, u"Still"_s,
+                u"Pan panoramas only"_s }));
         QCOMPARE(f.model.item(), 1); // the cursor starts on the value in use
         QVERIFY(f.model.items().at(1).toMap().value(u"selected"_s).toBool());
         f.press(Qt::Key_Up);
@@ -570,7 +630,7 @@ private Q_SLOTS:
         QCOMPARE(f.model.item(), 0);
         f.choose(u"Pan"_s);
         QCOMPARE(f.model.page(), u"rows"_s);
-        QCOMPARE(f.model.row(), 3); // back on the row
+        QCOMPARE(f.model.row(), 4); // back on the row
         QCOMPARE(f.controller.settings().style(), u"pan"_s);
         QCOMPARE(f.model.message(), u"Saved"_s);
         f.press(Qt::Key_Return);
@@ -1704,6 +1764,31 @@ private Q_SLOTS:
         model.key(Qt::Key_Return);
         QCOMPARE(model.page(), u"choices"_s);
         keep(window, u"quality-choices"_s, { }, logical);
+        model.key(Qt::Key_Escape);
+        // The shape row, and the motion style with its new value.
+        const QList<std::tuple<QString, QString, PictureCounts>> more {
+            { u"picture_shape"_s, u"any"_s, { 48, 48, 0, 0, false, 0 } },
+            { u"picture_shape"_s, u"panorama"_s, { 48, 5, 0, 0, false, 43 } },
+            { u"style"_s, u"panorama"_s, { 48, 5, 0, 0, false, 43 } },
+        };
+        for (const auto &[key, value, counts] : more) {
+            QVERIFY(model.locate(key));
+            while (f.controller.settings().toJson().value(key).toString() != value)
+                model.key(Qt::Key_Right);
+            f.controller.setPictureCounts(counts);
+            QTest::qWait(30);
+            auto *current = rows->property("currentItem").value<QQuickItem *>();
+            QVERIFY(current && current->property("focused").toBool());
+            for (QQuickItem *item : current->findChildren<QQuickItem *>()) {
+                if (item->inherits("QQuickText") && item->isVisible()) {
+                    QVERIFY2(!item->property("truncated").toBool(),
+                        qPrintable(value + u": "_s + item->property("text").toString()));
+                }
+            }
+            keep(window, key + u"-"_s + value, { }, logical);
+        }
+        model.key(Qt::Key_Return);
+        keep(window, u"style-choices"_s, { }, logical);
     }
 
     void connectedIsSaid() { QCOMPARE(connectionMessage(ImmichResult::Ok, { }), u"Connected"_s); }
@@ -2074,7 +2159,7 @@ private Q_SLOTS:
         }
         // Every row was reached, and every setting changed by keys (the source went to Immich and
         // back with "Forget Immich").
-        QCOMPARE(visited.size(), 39);
+        QCOMPARE(visited.size(), 40);
         const QJsonObject after = f.controller.settings().toJson();
         for (const KeySpec &spec : settingKeys()) {
             const QString name = QString::fromLatin1(spec.name);

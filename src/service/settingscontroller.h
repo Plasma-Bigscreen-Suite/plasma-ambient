@@ -171,7 +171,7 @@ private:
     QString currentKey() const;
     QString currentKind() const;
     QString valueText(const QString &key, const QJsonValue &value) const;
-    QString qualityHint() const;
+    QString pictureHint(const QString &key) const;
     QStringList listValues() const;
     int itemCount() const;
     bool apply(const QJsonObject &arguments);

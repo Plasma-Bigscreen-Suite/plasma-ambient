@@ -589,7 +589,7 @@ private Q_SLOTS:
         // Two good enough (a 4K picture and the video): too few, so everything plays.
         QCOMPARE(f.pictures(),
             (QJsonObject { { u"total"_s, 5 }, { u"eligible"_s, 2 }, { u"too_small"_s, 2 },
-                { u"unknown_size"_s, 1 }, { u"showing_all"_s, true } }));
+                { u"unknown_size"_s, 1 }, { u"not_panorama"_s, 0 }, { u"showing_all"_s, true } }));
         QCOMPARE(f.slideshow.playlistItems().size(), 5);
         QVERIFY(f.bridge.hasPicture());
         // One more: three good enough, and only they play.
@@ -599,7 +599,7 @@ private Q_SLOTS:
         f.configure({ { u"min_resolution"_s, u"4k"_s } });
         QCOMPARE(f.pictures(),
             (QJsonObject { { u"total"_s, 6 }, { u"eligible"_s, 3 }, { u"too_small"_s, 2 },
-                { u"unknown_size"_s, 1 }, { u"showing_all"_s, false } }));
+                { u"unknown_size"_s, 1 }, { u"not_panorama"_s, 0 }, { u"showing_all"_s, false } }));
         QStringList playing = f.slideshow.playlistItems();
         playing.sort();
         QCOMPARE(playing, (QStringList { u"commons-3"_s, u"commons-5"_s, u"commons-6"_s }));
@@ -650,6 +650,152 @@ private Q_SLOTS:
         f.slideshow.setScreenPixels(QSize(1920, 1080));
         QCOMPARE(f.slideshow.screenPixels(), QSize(1920, 1080));
         QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 6);
+    }
+
+    void scenicPanoramasOnly_data()
+    {
+        QTest::addColumn<QString>("quality");
+        QTest::addColumn<QSize>("screen");
+        QTest::addColumn<QStringList>("cached");
+        // 12000x3000, 11000x2160, 8000x2000 and 20000x5000 (60 MB: only its 3840x960 copy may be
+        // downloaded) are panoramas; 6000x4000 and 4000x1800 are not.
+        const QString a = u"commons-91000001"_s;
+        const QString b = u"commons-91000002"_s;
+        const QString c = u"commons-91000003"_s;
+        const QString d = u"commons-91000004"_s;
+        // Each as tall as it can be had: the originals, the copy of the one too large.
+        QTest::newRow("all") << u"any"_s << QSize(3841, 2160) << QStringList { a, b, c, d };
+        QTest::newRow("all, 1080p") << u"any"_s << QSize(1920, 1080) << QStringList { a, b, c, d };
+        QTest::newRow("hd") << u"hd"_s << QSize(3841, 2160) << QStringList { a, b, c };
+        // 4K panoramas: 2160 tall or more (2 % less allowed).
+        QTest::newRow("4k") << u"4k"_s << QSize(3841, 2160) << QStringList { a, b };
+        QTest::newRow("screen at 225 %")
+            << u"screen"_s << QSize(3841, 2160) << QStringList { a, b };
+        QTest::newRow("screen, 1080p")
+            << u"screen"_s << QSize(1920, 1080) << QStringList { a, b, c };
+    }
+
+    // Panoramas only: the others are never downloaded, and each panorama comes as tall as the
+    // screen where it can.
+    void scenicPanoramasOnly()
+    {
+        QFETCH(QString, quality);
+        QFETCH(QSize, screen);
+        QFETCH(QStringList, cached);
+        fake::FakeScenic fake;
+        fake.sizedDownloads = true;
+        fake.commons = fake::FakeScenic::Commons::Panoramas;
+        Fixture f(fake.endpoints());
+        f.configure({ { u"collection"_s, u"mountains"_s }, { u"min_resolution"_s, quality },
+            { u"picture_shape"_s, u"panorama"_s } });
+        f.slideshow.setScreenPixels(screen);
+        f.slideshow.setActive(true);
+        f.drain();
+        QStringList keys = f.cache.keys();
+        keys.sort();
+        QCOMPARE(keys, cached);
+        for (const QString &key : std::as_const(keys)) {
+            const MediaItem item = MediaItem::fromDetails(key, f.cache.details(key));
+            // The 60 MB original is never downloaded; every other one is.
+            QCOMPARE(item.size.width() > 3840, key != u"commons-91000004"_s);
+            QCOMPARE(item.size, QImageReader(f.cache.filePath(key)).size());
+        }
+        QCOMPARE(f.pictures(),
+            (QJsonObject { { u"total"_s, int(keys.size()) }, { u"eligible"_s, int(keys.size()) },
+                { u"too_small"_s, 0 }, { u"unknown_size"_s, 0 }, { u"not_panorama"_s, 0 },
+                { u"showing_all"_s, false } }));
+        // Back to all pictures: everything kept shows, and the others are fetched again.
+        f.configure({ { u"picture_shape"_s, u"any"_s }, { u"min_resolution"_s, u"any"_s } });
+        QCOMPARE(f.slideshow.playlistItems().size(), keys.size());
+        f.drain();
+        QCOMPARE(f.cache.keys().size(), 6);
+    }
+
+    void tooFewPanoramasShowAll()
+    {
+        Fixture f;
+        f.configure({ { u"collection"_s, u"mountains"_s }, { u"picture_shape"_s, u"panorama"_s },
+            { u"min_resolution"_s, u"4k"_s } });
+        f.slideshow.setScreenPixels(QSize(3841, 2160));
+        f.cacheSized(u"commons-1"_s, QSize(12000, 3000)); // a 4K panorama
+        f.cacheSized(u"commons-2"_s, QSize(8000, 2000)); // a panorama, not 4K
+        f.cacheSized(u"commons-3"_s, QSize(6000, 4000)); // 4K, no panorama
+        f.cacheSized(u"commons-4"_s, QSize(2160, 11000)); // tall: no panorama
+        f.cacheSized(u"commons-5"_s, QSize()); // unknown
+        f.cacheSized(u"commons-6"_s, QSize(), true); // a video always shows
+        f.slideshow.setActive(true);
+        QCOMPARE(f.pictures(),
+            (QJsonObject { { u"total"_s, 6 }, { u"eligible"_s, 2 }, { u"too_small"_s, 1 },
+                { u"unknown_size"_s, 1 }, { u"not_panorama"_s, 2 }, { u"showing_all"_s, true } }));
+        QCOMPARE(f.slideshow.playlistItems().size(), 6);
+        QVERIFY(f.bridge.hasPicture());
+        // One more 4K panorama: three, and only they play.
+        f.cacheSized(u"commons-7"_s, QSize(11000, 2160));
+        f.configure({ { u"picture_shape"_s, u"any"_s } });
+        f.configure({ { u"picture_shape"_s, u"panorama"_s } });
+        QStringList playing = f.slideshow.playlistItems();
+        playing.sort();
+        QCOMPARE(playing, (QStringList { u"commons-1"_s, u"commons-6"_s, u"commons-7"_s }));
+        QCOMPARE(f.pictures().value(u"showing_all"_s).toBool(), false);
+        // Any quality: the panoramas, 4K or not.
+        f.configure({ { u"min_resolution"_s, u"any"_s } });
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 4);
+        QCOMPARE(f.pictures().value(u"too_small"_s).toInt(), 0);
+    }
+
+    // NASA lists no sizes: with panoramas only its pictures are left out before any download.
+    // Its videos are not judged.
+    void nasaPicturesNeedASizeForPanoramas()
+    {
+        // How often a NASA asset's files were listed: the first step of each download.
+        const auto listings = [](const fake::FakeScenic &fake) {
+            int asked = 0;
+            for (const fake::SeenRequest &request : std::as_const(fake.server.requests))
+                asked += request.path().startsWith("/nasa/asset/") ? 1 : 0;
+            return asked;
+        };
+        fake::FakeScenic panoramas;
+        panoramas.commons = fake::FakeScenic::Commons::Empty;
+        Fixture f(panoramas.endpoints());
+        f.configure({ { u"collection"_s, u"space"_s }, { u"picture_shape"_s, u"panorama"_s } });
+        f.slideshow.setActive(true);
+        f.drain();
+        bool searched = false;
+        for (const fake::SeenRequest &request : std::as_const(panoramas.server.requests))
+            searched = searched || request.path() == "/nasa/search";
+        QVERIFY(searched);
+        QCOMPARE(listings(panoramas), 0);
+        QVERIFY(f.cache.keys().isEmpty());
+        // All pictures: the same search goes on to download them.
+        fake::FakeScenic all;
+        all.commons = fake::FakeScenic::Commons::Empty;
+        Fixture g(all.endpoints());
+        g.configure({ { u"collection"_s, u"space"_s } });
+        g.slideshow.setActive(true);
+        g.drain();
+        QVERIFY(listings(all) > 0);
+    }
+
+    void immichPanoramasOnly()
+    {
+        FakeImmich server;
+        fake::FakeAsset wide { FakeImmich::uuid(1) };
+        wide.size = QSize(12000, 3000);
+        fake::FakeAsset photo { FakeImmich::uuid(2) };
+        photo.size = QSize(4032, 3024);
+        fake::FakeAsset unknown { FakeImmich::uuid(3) }; // no size reported: not judged a panorama
+        server.assets = { wide, photo, unknown };
+        Fixture f;
+        f.slideshow.setScreenPixels(
+            QSize(1280, 720)); // the preview would fill it, were it no panorama
+        f.useImmich(server.base(), { { u"picture_shape"_s, u"panorama"_s } });
+        f.slideshow.setActive(true);
+        f.drain(4);
+        QCOMPARE(f.cache.keys(), (QStringList { u"immich-"_s + FakeImmich::uuid(1) }));
+        // At full size: the preview of a 4:1 panorama is 360 pixels tall.
+        const QString key = u"immich-"_s + FakeImmich::uuid(1);
+        QCOMPARE(MediaItem::fromDetails(key, f.cache.details(key)).size, QSize(12000, 3000));
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 1);
     }
 
     void immichFetchesWhatTheScreenNeeds_data()

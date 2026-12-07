@@ -11,8 +11,11 @@ What Plasma Ambient does not do, or does not do yet.
   or with other applications. Its brightness estimate reads a 48-cell-wide copy of each photo; a
   small bright spot can be missed. Videos are not read: the scrim behind the text assumes a
   bright video.
-- **Immich photos are the `preview` size**, not the original. On a 4K television a preview can be
-  softer than the screen.
+- **Immich photos need `asset.download` for full size.** Without it, and for HEIC and RAW
+  originals, they come in Immich's 1440-pixel preview size, softer than a 4K screen.
+- **Very wide panoramas are decoded at most 8192 pixels wide.** On a 4K screen a panorama wider
+  than 3.8:1 is shown from fewer rows than the screen has (a 6:1 one from 1365), so it is a little
+  soft even when it is "4K". Wikimedia Commons originals over 40 MB are not downloaded at all.
 - **No album art and no player controls.** The song line shows the title, the artist and the
   progress; it does not control the player.
 - **Videos that announce nothing are not seen.** Ambient knows a video is playing from its MPRIS

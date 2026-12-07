@@ -18,7 +18,9 @@ namespace fake {
 
 class FakeScenic {
 public:
-    enum class Commons { Fixture, Empty, Fail };
+    // Fixture: four featured mountain pictures; Panoramas: made-up ones, four panoramas (two 4K,
+    // one over the 40 MB a download may have) and two pictures that are none.
+    enum class Commons { Fixture, Panoramas, Empty, Fail };
 
     explicit FakeScenic(std::optional<QSslConfiguration> tls = std::nullopt) : server(tls)
     {
@@ -60,14 +62,17 @@ public:
             return { 5568, 3712 };
         if (path.endsWith("~large.jpg"))
             return { 1920, 1280 };
-        const QJsonArray pages
-            = QJsonDocument::fromJson(fixture(QStringLiteral("commons/featured-mountains.json")))
-                  .object()
-                  .value(QStringLiteral("query"))
-                  .toObject()
-                  .value(QStringLiteral("pages"))
-                  .toArray();
-        for (const QJsonValue &page : pages) {
+        QJsonArray pages;
+        for (const char *name : { "commons/featured-mountains.json", "commons/panoramas.json" }) {
+            for (const QJsonValue &page : QJsonDocument::fromJson(fixture(QLatin1String(name)))
+                     .object()
+                     .value(QStringLiteral("query"))
+                     .toObject()
+                     .value(QStringLiteral("pages"))
+                     .toArray())
+                pages.append(page);
+        }
+        for (const QJsonValue &page : std::as_const(pages)) {
             const QJsonObject info
                 = page.toObject().value(QStringLiteral("imageinfo")).toArray().at(0).toObject();
             const auto pathOf = [&info](const char *field) {
@@ -103,7 +108,10 @@ private:
                 return Response { 503, "busy" };
             if (commons == Commons::Empty)
                 return Response { 200, "{\"batchcomplete\":true}" };
-            return Response { 200, fixture(QStringLiteral("commons/featured-mountains.json")) };
+            return Response { 200,
+                fixture(commons == Commons::Panoramas
+                        ? QStringLiteral("commons/panoramas.json")
+                        : QStringLiteral("commons/featured-mountains.json")) };
         }
         if (path == "/nasa/search")
             return Response { 200, fixture(QStringLiteral("nasa/search-image.json")) };

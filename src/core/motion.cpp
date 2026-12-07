@@ -14,7 +14,17 @@ Style parseStyle(const QString &style)
         return Style::Crossfade;
     if (style == "still"_L1)
         return Style::Still;
+    if (style == "panorama"_L1)
+        return Style::Panorama;
     return Style::KenBurns;
+}
+
+bool isPanorama(QSizeF image, QSizeF view)
+{
+    if (image.isEmpty() || view.isEmpty())
+        return false;
+    // The frame's share of the width: (view aspect) / (picture aspect).
+    return view.width() * image.height() <= kPanoramaShare * view.height() * image.width();
 }
 
 Motion parseMotion(const QString &motion)
@@ -28,8 +38,6 @@ Motion parseMotion(const QString &motion)
 
 namespace {
 
-// A picture whose frame shows this share of its long side or less travels along it.
-constexpr double kLongSide = 0.6;
 // The fastest an aerial travel goes, in pixels a second at 1080p.
 constexpr double kPace = 40.0;
 
@@ -107,7 +115,10 @@ MotionPath planMotion(QSizeF image, QSizeF view, const QList<QRectF> &faces, Sty
         return { QRectF(0, 0, 1, 1), QRectF(0, 0, 1, 1) };
     const Frame frame = frameFor(image, view, faces);
 
-    if (motion == Motion::None || style == Style::Crossfade || style == Style::Still) {
+    // "panorama" is still for every picture but a panorama, which travels as in aerial.
+    const bool panorama = isPanorama(image, view);
+    if (motion == Motion::None || style == Style::Crossfade || style == Style::Still
+        || (style == Style::Panorama && !panorama)) {
         const QRectF still = place(frame, 1.0, 0.5, 0.5);
         return { still, still };
     }
@@ -128,18 +139,18 @@ MotionPath planMotion(QSizeF image, QSizeF view, const QList<QRectF> &faces, Sty
         return { place(frame, zoom, across, begin), place(frame, zoom, across, end) };
     }
 
-    // Aerial (the style is called kenburns): the picture is never still and moves at a steady
-    // pace. A panorama, or a picture much taller than the view, travels along its long side from
-    // one end to the other; any other picture drifts diagonally across a slightly larger frame
-    // while it zooms gently in or out.
+    // Aerial (the style is called kenburns), and a panorama in "panorama": the picture is never
+    // still and moves at a steady pace. A panorama, or a picture much taller than the view,
+    // travels along its long side from one end to the other; any other picture drifts diagonally
+    // across a slightly larger frame while it zooms gently in or out.
     // The share of the room the move uses: never faster than the steady pace, so a short
     // interval does not race across. `room` is the whole travel in view pixels.
     const auto share = [&](double room) {
         const double pace = seconds > 0 ? kPace * view.height() / 1080 * seconds / room : 1.0;
         return std::min(0.5 + 0.5 * amount, pace);
     };
-    const bool sideways = frame.cover.width() < frame.cover.height();
-    if (std::min(frame.cover.width(), frame.cover.height()) <= kLongSide) {
+    const bool sideways = panorama;
+    if (panorama || frame.cover.height() <= kPanoramaShare) {
         const double room = sideways
             ? (1 - frame.cover.width()) * view.width() / frame.cover.width()
             : (1 - frame.cover.height()) * view.height() / frame.cover.height();
