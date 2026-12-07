@@ -91,6 +91,12 @@ void MediaCache::add(const QString &key, const QJsonObject &details)
     m_index.put(key, QFileInfo(filePath(key)).size(), now(), details);
 }
 
+void MediaCache::setDetails(const QString &key, const QJsonObject &details)
+{
+    const CacheEntry entry = m_index.entry(key);
+    m_index.put(key, entry.bytes, entry.lastUsed, details);
+}
+
 void MediaCache::touch(const QString &key)
 {
     m_index.touch(key, now());

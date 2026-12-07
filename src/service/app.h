@@ -9,6 +9,8 @@
 
 #include <memory>
 
+class QScreen;
+
 namespace ambient {
 
 class Activation;
@@ -61,6 +63,11 @@ public:
     void applySecrets(const Secrets &secrets);
 
 private:
+    // The output whose physical pixel size min_resolution = screen compares with: the primary
+    // screen, followed as it changes.
+    void watchScreen(QScreen *screen);
+    QMetaObject::Connection m_screenGeometry;
+
     std::unique_ptr<SettingsStore> m_store;
     std::unique_ptr<Controller> m_controller;
     std::unique_ptr<DBusEndpoint> m_endpoint;

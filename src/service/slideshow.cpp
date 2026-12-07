@@ -7,6 +7,7 @@
 #include "scenicclient.h"
 #include "viewbridge.h"
 
+#include <QImageReader>
 #include <QJsonArray>
 #include <QLoggingCategory>
 
@@ -33,6 +34,21 @@ qint64 backoffMs(int failures)
     }
 }
 
+// The size of a picture file as it shows (turned as its EXIF orientation says), from its header
+// only; empty when it cannot be read.
+QSize measuredSize(const QString &file)
+{
+    QImageReader reader(file);
+    reader.setAutoTransform(true);
+    const QSize size = reader.size();
+    return reader.transformation().testFlag(QImageIOHandler::TransformationRotate90)
+        ? size.transposed()
+        : size;
+}
+
+// Immich's preview is 1440 pixels on its long side unless the server is set otherwise.
+constexpr int kImmichPreviewSide = 1440;
+
 bool isScenicKey(const QString &key)
 {
     return key.startsWith(QLatin1String("commons-")) || key.startsWith(QLatin1String("nasa-"));
@@ -54,6 +70,7 @@ void Slideshow::setSettings(const Settings &settings)
     const QByteArray identity = immichIdentity();
     const bool sourceChanged = settings.source() != m_settings.source()
         || (!immich() && settings.collection() != m_settings.collection());
+    const bool resolutionChanged = settings.minResolution() != m_settings.minResolution();
     const bool first = !m_settingsKnown;
     m_settings = settings;
     m_settingsKnown = true;
@@ -61,9 +78,33 @@ void Slideshow::setSettings(const Settings &settings)
     const bool identityChanged = immichIdentity() != identity;
     if (first || identityChanged)
         purgeOtherImmichItems();
-    if (sourceChanged || (immich() && identityChanged))
+    if (sourceChanged || (immich() && identityChanged)) {
         restart();
+    } else if (resolutionChanged) {
+        // Found under the old setting: they may be too small, or a larger copy may now be needed.
+        m_candidates.clear();
+        rebuildPlaylist();
+    }
     updateTimer();
+}
+
+QSize Slideshow::screenPixels() const
+{
+    return m_screen;
+}
+
+void Slideshow::setScreenPixels(QSize pixels)
+{
+    if (pixels == m_screen)
+        return;
+    m_screen = pixels;
+    m_candidates.clear();
+    rebuildPlaylist();
+}
+
+MinResolution Slideshow::minResolution() const
+{
+    return parseMinResolution(m_settings.minResolution());
 }
 
 void Slideshow::setImmichServer(const QUrl &server)
@@ -168,7 +209,48 @@ void Slideshow::rebuildPlaylist()
             keys.append(key);
         }
     }
-    m_playlist.setItems(keys);
+    // Pictures cached before their size was read from the file (or by an older version) are
+    // measured once; then only those good enough for min_resolution play, unless too few are.
+    const MinResolution option = minResolution();
+    PictureCounts counts;
+    counts.total = int(keys.size());
+    QStringList eligible;
+    for (const QString &key : std::as_const(keys)) {
+        QJsonObject details = m_cache.details(key);
+        const bool video
+            = details.value(QLatin1String("kind")).toString() == QLatin1String("video");
+        if (!video && !details.value(QLatin1String("measured")).toBool()) {
+            const QSize size = measuredSize(m_cache.filePath(key));
+            details.insert(QStringLiteral("width"), size.width());
+            details.insert(QStringLiteral("height"), size.height());
+            details.insert(QStringLiteral("measured"), true);
+            m_cache.setDetails(key, details);
+        }
+        const QSize size(details.value(QLatin1String("width")).toInt(),
+            details.value(QLatin1String("height")).toInt());
+        switch (video ? Fit::Yes : fitsResolution(size, option, m_screen)) {
+        case Fit::Yes:
+            eligible.append(key);
+            break;
+        case Fit::No:
+            ++counts.tooSmall;
+            break;
+        case Fit::Unknown:
+            ++counts.unknownSize;
+            break;
+        }
+    }
+    counts.eligible = int(eligible.size());
+    counts.showingAll = counts.eligible < kFewestToRotate && counts.eligible < counts.total;
+    m_playlist.setItems(counts.showingAll ? keys : eligible);
+    if (counts.showingAll) {
+        qCInfo(lcSlides) << "only" << counts.eligible << "of" << counts.total
+                         << "cached pictures are good enough for the chosen quality; showing all";
+    }
+    if (counts != m_counts) {
+        m_counts = counts;
+        Q_EMIT countsChanged();
+    }
 }
 
 void Slideshow::next()
@@ -254,11 +336,20 @@ void Slideshow::fetched(bool ok, const QList<MediaItem> &items)
         return;
     }
     succeeded();
+    int tooSmall = 0;
     for (const MediaItem &item : items) {
         const bool video = item.kind == QLatin1String("video");
-        if (!m_cache.contains(item.key) && (m_videoSupported || !video))
-            m_candidates.append(item);
+        if (m_cache.contains(item.key) || (!m_videoSupported && video))
+            continue;
+        // The copy that is good enough for min_resolution, if there is one.
+        const std::optional<MediaItem> rendition = renditionFor(item, minResolution(), m_screen);
+        if (rendition)
+            m_candidates.append(*rendition);
+        else
+            ++tooSmall;
     }
+    if (tooSmall > 0)
+        qCInfo(lcSlides) << tooSmall << "pictures found are too small for the chosen quality";
     if (!m_candidates.isEmpty())
         download();
 }
@@ -283,8 +374,12 @@ void Slideshow::download()
                     return;
                 MediaItem withFaces = item;
                 withFaces.faces = faces;
+                // Immich's preview is enough only for a screen it fills and the setting "any".
+                const bool full = minResolution() != MinResolution::Any
+                    || std::max(m_screen.width(), m_screen.height()) > kImmichPreviewSide;
                 m_immich.download(
-                    withFaces, file, [this, withFaces, generation, identity](bool ok) {
+                    withFaces, file,
+                    [this, withFaces, generation, identity](bool ok) {
                         if (generation != m_generation)
                             return;
                         m_downloading = false;
@@ -292,26 +387,36 @@ void Slideshow::download()
                             store(withFaces, identity);
                         else
                             failed();
-                    });
+                    },
+                    full);
             });
         return;
     }
     const QString collection = m_settings.collection();
-    m_scenic.download(item, file, [this, item, generation, collection](bool ok) {
-        if (generation != m_generation)
-            return;
-        m_downloading = false;
-        if (ok)
-            store(item, collection);
-        else
-            failed();
-    });
+    m_scenic.download(
+        item, file,
+        [this, item, generation, collection](bool ok) {
+            if (generation != m_generation)
+                return;
+            m_downloading = false;
+            if (ok)
+                store(item, collection);
+            else
+                failed();
+        },
+        minResolution() != MinResolution::Any);
 }
 
 // `group` is the scenic collection, or the Immich identity the item was found under.
-void Slideshow::store(const MediaItem &item, const QString &group)
+void Slideshow::store(const MediaItem &downloaded, const QString &group)
 {
     succeeded();
+    // What the file really is: a source may have sent a smaller copy than it said.
+    MediaItem item = downloaded;
+    if (item.kind != QLatin1String("video")) {
+        item.size = measuredSize(m_cache.filePath(item.key));
+        item.measured = true;
+    }
     QJsonObject details = item.details();
     details.insert(item.key.startsWith(kImmichPrefix) ? kFilter : kCollection, group);
     m_cache.add(item.key, details);

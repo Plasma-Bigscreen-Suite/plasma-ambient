@@ -17,9 +17,6 @@ namespace ambient {
 
 class HttpClient;
 
-inline constexpr qint64 kMaxImageBytes = 40LL << 20;
-inline constexpr qint64 kMaxVideoBytes = 200LL << 20;
-
 class ScenicClient : public QObject {
     Q_OBJECT
 public:
@@ -30,9 +27,10 @@ public:
     void fetch(const QString &collection, int month,
         std::function<void(bool ok, const QList<MediaItem> &items)> done);
 
-    // Writes the item's file. NASA items look their file up first. Only downloads from the
-    // allowed origins.
-    void download(const MediaItem &item, const QString &file, std::function<void(bool ok)> done);
+    // Writes the item's file. NASA items look their file up first, the original first when
+    // `original`. Only downloads from the allowed origins.
+    void download(const MediaItem &item, const QString &file, std::function<void(bool ok)> done,
+        bool original = false);
 
 private:
     void downloadFrom(const QUrl &url, const MediaItem &item, const QString &file,

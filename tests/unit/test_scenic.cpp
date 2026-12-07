@@ -141,6 +141,12 @@ private Q_SLOTS:
             u"https://commons.wikimedia.org/wiki/Special:Redirect/page/22046362"_s);
         QCOMPARE(page.items[2].attribution, u"Myrabella · CC BY-SA 3.0 · Wikimedia Commons"_s);
         QVERIFY(page.next.startsWith("file|"_L1));
+        // The original as the larger copy, unless it is too large to download (53 MB).
+        QCOMPARE(first.fullSize, QSize(8841, 4415));
+        QVERIFY(first.fullUrl.path().startsWith("/wikipedia/commons/7/77/"_L1));
+        QVERIFY(!first.fullUrl.path().contains("/thumb/"_L1));
+        QVERIFY(page.items[1].fullUrl.isEmpty());
+        QVERIFY(page.items[1].fullSize.isEmpty());
     }
 
     void parseCommonsRefusesLicencesOutsideTheList()
@@ -247,6 +253,17 @@ private Q_SLOTS:
         QCOMPARE(ambient::pickNasaFile(::fixture(fixture.toLatin1().constData()), kind)
                      .toString(QUrl::FullyEncoded),
             url);
+    }
+
+    void pickNasaFilePrefersTheOriginalWhenAsked()
+    {
+        QCOMPARE(ambient::pickNasaFile(::fixture("nasa/asset-image.json"), u"image"_s, true)
+                     .toString(QUrl::FullyEncoded),
+            u"https://images-assets.nasa.gov/image/iss045e013851/iss045e013851~orig.jpg"_s);
+        // Videos are what they were.
+        QVERIFY(ambient::pickNasaFile(::fixture("nasa/asset-video.json"), u"video"_s, true)
+                .toString()
+                .endsWith("~medium.mp4"_L1));
     }
 
     void pickNasaFileKeepsHttps()

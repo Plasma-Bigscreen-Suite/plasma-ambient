@@ -2,6 +2,7 @@
 #pragma once
 
 #include "media.h"
+#include "resolution.h"
 #include "scenic.h"
 #include "settings.h"
 
@@ -38,6 +39,7 @@ struct StateInputs {
     bool immichConfigured = false;
     bool immichConnected = false;
     std::optional<MediaItem> current;
+    PictureCounts pictures;
 };
 
 // The full get_state result of contracts section 3. Names, URLs and keys never appear in it.

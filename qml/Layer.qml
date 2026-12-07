@@ -81,6 +81,8 @@ Item {
         id: image
 
         asynchronous: true
+        // Originals carry their EXIF orientation; the sizes the bridge plans with follow it too.
+        autoTransform: true
         cache: false
         smooth: true
         mipmap: true

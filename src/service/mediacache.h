@@ -29,6 +29,8 @@ public:
     // Records a file that was just written to filePath(key).
     void add(const QString &key, const QJsonObject &details);
     void touch(const QString &key);
+    // New details for an entry; its size and last use stay.
+    void setDetails(const QString &key, const QJsonObject &details);
     void remove(const QString &key);
     bool contains(const QString &key) const;
     QJsonObject details(const QString &key) const;

@@ -5,6 +5,7 @@
 #include "media.h"
 #include "policy.h"
 #include "protocol.h"
+#include "resolution.h"
 #include "scenic.h"
 #include "settings.h"
 
@@ -40,6 +41,9 @@ public:
     // What the slideshow shows; nullopt while the fallback shows.
     void setCurrent(const std::optional<MediaItem> &item);
     void setImmichStatus(bool configured, bool connected);
+    // How many cached pictures there are and how many are good enough for min_resolution.
+    void setPictureCounts(const PictureCounts &counts);
+    const PictureCounts &pictureCounts() const { return m_pictures; }
     // Applies settings changed outside `configure` (the settings window), saved like `configure`.
     bool applySettings(const Settings &settings);
 
@@ -68,6 +72,7 @@ private:
     std::optional<MediaItem> m_current;
     bool m_immichConfigured = false;
     bool m_immichConnected = false;
+    PictureCounts m_pictures;
     ReplyCache m_replies;
     QJsonObject m_published;
     QString m_publishedState;

@@ -10,6 +10,10 @@
 
 namespace ambient {
 
+// The largest file downloaded for one picture or video.
+inline constexpr qint64 kMaxImageBytes = 40LL << 20;
+inline constexpr qint64 kMaxVideoBytes = 200LL << 20;
+
 struct MediaItem {
     QString key; // the cache key; unique across sources ("commons-…", "nasa-…", "immich-…")
     QString sourceId; // the id at the source (page id, nasa_id, asset id)
@@ -19,7 +23,13 @@ struct MediaItem {
     QString title;
     QString region;
     QString attribution;
-    QSize size; // in pixels, when known
+    QSize size; // of the file downloaded from `url`, in pixels, when known
+    // A larger rendition than `url`, when the source offers one (Commons: the original file, when
+    // it is not too large to download); not kept in the cache.
+    QUrl fullUrl;
+    QSize fullSize;
+    // The size was read from the downloaded file itself, not taken from the source's word.
+    bool measured = false;
     QList<QRectF> faces; // normalised boxes, when known
 
     // What the cache keeps so the item can be shown offline. The download URL is not kept.

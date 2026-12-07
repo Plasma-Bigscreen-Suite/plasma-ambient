@@ -48,8 +48,9 @@ ScenicPage parseCommons(const QJsonObject &response, int minimumWidth = 1920);
 QUrl nasaSearchUrl(const QUrl &api, const QString &query, const QString &mediaType, int page);
 ScenicPage parseNasaSearch(const QJsonObject &response);
 QUrl nasaAssetUrl(const QUrl &api, const QString &nasaId);
-// The file to download from an asset listing: a large JPEG for an image, a medium MP4 for a
+// The file to download from an asset listing: a large JPEG for an image (the original first when
+// `original`: NASA lists no sizes, and its large copy is often under 4K), a medium MP4 for a
 // video. Always https. Empty when none fits.
-QUrl pickNasaFile(const QJsonObject &asset, const QString &kind);
+QUrl pickNasaFile(const QJsonObject &asset, const QString &kind, bool original = false);
 
 } // namespace ambient

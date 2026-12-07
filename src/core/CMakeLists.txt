@@ -14,6 +14,7 @@ add_library(ambient_core STATIC
     playlist.cpp
     policy.cpp
     protocol.cpp
+    resolution.cpp
     scenic.cpp
     settings.cpp
     updaterecord.cpp

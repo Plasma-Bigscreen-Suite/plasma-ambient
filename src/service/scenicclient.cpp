@@ -73,16 +73,16 @@ void ScenicClient::fetch(
 }
 
 void ScenicClient::download(
-    const MediaItem &item, const QString &file, std::function<void(bool)> done)
+    const MediaItem &item, const QString &file, std::function<void(bool)> done, bool original)
 {
     if (!item.url.isEmpty()) {
         downloadFrom(item.url, item, file, std::move(done));
         return;
     }
     m_http.send({ nasaAssetUrl(m_endpoints.nasa, item.sourceId) }, this,
-        [this, item, file, done](const HttpReply &reply) {
+        [this, item, file, done, original](const HttpReply &reply) {
             const QUrl url = reply.kind == HttpReply::Ok
-                ? pickNasaFile(parseObject(reply.body), item.kind)
+                ? pickNasaFile(parseObject(reply.body), item.kind, original)
                 : QUrl();
             if (url.isEmpty()) {
                 done(false);
