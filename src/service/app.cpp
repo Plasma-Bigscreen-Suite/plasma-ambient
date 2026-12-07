@@ -11,6 +11,7 @@
 #include "mediacache.h"
 #include "mpriswatcher.h"
 #include "namewatcher.h"
+#include "resolution.h"
 #include "scenicclient.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
@@ -26,6 +27,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QScreen>
 #include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -103,7 +105,7 @@ int runScreenshots(const QString &directory, QTextStream &out)
     Updates updates(QDBusConnection(QString()), QDBusConnection(QString()), temp.path(),
         QStringLiteral(AMBIENT_VERSION));
     SettingsWindow window(
-        controller, store, immich, updates, { { }, [] { return qint64(0); }, { } });
+        controller, store, immich, updates, { { }, [] { return qint64(0); }, { }, { } });
     const QStringList files = window.screenshots(directory);
     for (const QString &file : files)
         out << file << '\n';
@@ -149,10 +151,11 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_updates(std::make_unique<Updates>(bus, system,
           updateDirectory.isEmpty() ? Updates::defaultDataDir() : updateDirectory,
           QStringLiteral(AMBIENT_VERSION))),
-      m_settingsWindow(std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich,
-          *m_updates,
-          SettingsHooks { [this](const Secrets &secrets) { applySecrets(secrets); },
-              [this] { return m_cache->totalBytes(); }, [this] { m_slideshow->clearCache(); } })),
+      m_settingsWindow(
+          std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich, *m_updates,
+              SettingsHooks { [this](const Secrets &secrets) { applySecrets(secrets); },
+                  [this] { return m_cache->totalBytes(); }, [this] { m_slideshow->clearCache(); },
+                  [this] { return m_slideshow->screenPixels(); } })),
       m_bridgeWatcher(std::make_unique<NameWatcher>(QString::fromLatin1(kBridgeService), bus))
 {
     m_settingsWindow->setBridgePresent(m_bridgeWatcher->present());
@@ -191,6 +194,23 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
     });
     connect(&m_activation->players(), &MprisWatcher::changed, this,
         [this] { m_bridge->setTracks(m_activation->players().tracks()); });
+    connect(m_slideshow.get(), &Slideshow::countsChanged, this,
+        [this] { m_controller->setPictureCounts(m_slideshow->counts()); });
+    m_controller->setPictureCounts(m_slideshow->counts());
+    connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this, &App::watchScreen);
+    watchScreen(QGuiApplication::primaryScreen());
+}
+
+void App::watchScreen(QScreen *screen)
+{
+    const auto follow = [this, screen] {
+        m_slideshow->setScreenPixels(
+            screen ? physicalPixels(screen->size(), screen->devicePixelRatio()) : QSize());
+    };
+    follow();
+    disconnect(m_screenGeometry);
+    if (screen)
+        m_screenGeometry = connect(screen, &QScreen::geometryChanged, this, follow);
 }
 
 App::~App()

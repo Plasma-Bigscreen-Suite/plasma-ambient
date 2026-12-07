@@ -19,6 +19,8 @@ QJsonObject MediaItem::details() const
     details.insert(u"attribution"_s, attribution);
     details.insert(u"width"_s, size.width());
     details.insert(u"height"_s, size.height());
+    if (measured)
+        details.insert(u"measured"_s, true);
     details.insert(u"faces"_s, boxes);
     details.insert(u"source_url"_s, sourceUrl.toString());
     return details;
@@ -35,6 +37,7 @@ MediaItem MediaItem::fromDetails(const QString &key, const QJsonObject &details)
     item.region = details.value("region"_L1).toString();
     item.attribution = details.value("attribution"_L1).toString();
     item.size = QSize(details.value("width"_L1).toInt(), details.value("height"_L1).toInt());
+    item.measured = details.value("measured"_L1).toBool();
     for (const QJsonValue &value : details.value("faces"_L1).toArray()) {
         const QJsonArray box = value.toArray();
         if (box.size() == 4)

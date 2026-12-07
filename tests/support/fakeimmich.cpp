@@ -1,5 +1,7 @@
 #include "fakeimmich.h"
 
+#include "sizedpicture.h"
+
 #include <QBuffer>
 #include <QImage>
 #include <QJsonArray>
@@ -215,8 +217,9 @@ Response FakeImmich::search(const QJsonObject &body) const
         if (!ids.contains(asset.id) || result.size() >= size)
             continue;
         QJsonObject exif { { u"city"_s, asset.city }, { u"description"_s, asset.description } };
+        const QSize size = asset.size.isEmpty() ? QSize(64, 36) : asset.size;
         result.append(QJsonObject { { u"id"_s, asset.id }, { u"type"_s, asset.type },
-            { u"width"_s, 64 }, { u"height"_s, 36 },
+            { u"width"_s, size.width() }, { u"height"_s, size.height() },
             { u"localDateTime"_s, asset.taken.startOfDay(Qt::UTC).toString(Qt::ISODateWithMs) },
             { u"exifInfo"_s, exif } });
     }
@@ -293,21 +296,45 @@ std::optional<Response> FakeImmich::answer(const SeenRequest &request) const
             { u"imageHeight"_s, 36 }, { u"boundingBoxX1"_s, 16 }, { u"boundingBoxY1"_s, 9 },
             { u"boundingBoxX2"_s, 32 }, { u"boundingBoxY2"_s, 27 } } }));
     }
-    static const QRegularExpression media(u"^/api/assets/([^/]+)/(thumbnail|video/playback)$"_s);
+    static const QRegularExpression media(
+        u"^/api/assets/([^/]+)/(thumbnail|video/playback|original)$"_s);
     const QRegularExpressionMatch match = media.match(path);
     if (match.hasMatch()) {
         if (!need(u"asset.view"_s))
             return delayed(error(403, u"Missing permission: asset.view"_s));
+        const QString kind = match.captured(2);
         for (const FakeAsset &asset : assets) {
             if (asset.id != match.captured(1))
                 continue;
-            if (match.captured(2) == u"thumbnail"_s
-                && query.queryItemValue(u"size"_s) != u"preview"_s)
-                return delayed(error(400, u"size must be preview"_s));
+            const QString size = query.queryItemValue(u"size"_s);
             Response response;
-            response.headers = { { "Content-Type",
-                match.captured(2) == u"thumbnail"_s ? "image/png" : "video/mp4" } };
-            response.body = match.captured(2) == u"thumbnail"_s ? picture() : QByteArray(1024, 'v');
+            if (kind == u"thumbnail"_s && size == u"fullsize"_s) {
+                response.status = 302;
+                response.headers = { { "Location",
+                    asset.webSupported
+                        ? u"/api/assets/%1/original"_s.arg(asset.id).toUtf8()
+                        : u"/api/assets/%1/thumbnail?size=preview"_s.arg(asset.id).toUtf8() } };
+                return delayed(response);
+            }
+            if (kind == u"thumbnail"_s && size != u"preview"_s)
+                return delayed(error(400, u"size must be preview or fullsize"_s));
+            if (kind == u"original"_s && !need(u"asset.download"_s))
+                return delayed(error(403, u"Missing permission: asset.download"_s));
+            response.headers
+                = { { "Content-Type", kind == u"video/playback"_s ? "video/mp4" : "image/bmp" } };
+            if (kind == u"video/playback"_s) {
+                response.body = QByteArray(1024, 'v');
+            } else if (asset.size.isEmpty()) {
+                response.headers = { { "Content-Type", "image/png" } };
+                response.body = picture();
+            } else {
+                // The preview: scaled down to previewSide on its long side.
+                const int side = std::max(asset.size.width(), asset.size.height());
+                const QSize shown = kind == u"original"_s || side <= previewSide
+                    ? asset.size
+                    : asset.size.scaled(previewSide, previewSide, Qt::KeepAspectRatio);
+                response.body = sizedPicture(shown);
+            }
             return delayed(response);
         }
         return delayed(error(404, u"Asset not found"_s));

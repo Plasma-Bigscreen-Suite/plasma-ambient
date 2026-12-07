@@ -8,11 +8,13 @@
 #include "mediacache.h"
 #include "scenicclient.h"
 #include "settingsstore.h"
+#include "sizedpicture.h"
 #include "slideshow.h"
 #include "testrandom.h"
 #include "viewbridge.h"
 
 #include <QFile>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -53,6 +55,37 @@ struct Fixture {
         QJsonObject details = item.details();
         details.insert(u"collection"_s, collection);
         cache.add(key, details);
+    }
+
+    // A cached picture whose file is `size` pixels (a header only), not yet measured: as an older
+    // version left it. A video when `video`; an unreadable file when `size` is empty.
+    void cacheSized(const QString &key, QSize size, bool video = false)
+    {
+        QVERIFY(cache.prepare());
+        QFile file(cache.filePath(key));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(size.isEmpty() ? QByteArray("not a picture") : fake::sizedPicture(size));
+        file.close();
+        MediaItem item;
+        item.key = key;
+        item.size = QSize(9000, 6000); // what a source said; the file decides
+        if (video)
+            item.kind = u"video"_s;
+        QJsonObject details = item.details();
+        details.insert(u"collection"_s, u"mountains"_s);
+        cache.add(key, details);
+    }
+
+    QJsonObject pictures() const { return controller.getState().value(u"pictures"_s).toObject(); }
+
+    // Steps through the slideshow until the source has nothing more to download.
+    void drain(int steps = 12)
+    {
+        for (int i = 0; i < steps; ++i) {
+            QTRY_VERIFY(!slideshow.busy());
+            slideshow.next();
+        }
+        QTRY_VERIFY(!slideshow.busy());
     }
 
     // A cached Immich item found under `identity`.
@@ -107,6 +140,8 @@ struct Fixture {
     Slideshow slideshow { cache, scenic, immich, bridge, controller, clock,
         ambient::test::seeded(7) };
     Settings slideshowSettings;
+    QMetaObject::Connection counts = QObject::connect(&slideshow, &Slideshow::countsChanged,
+        &controller, [this] { controller.setPictureCounts(slideshow.counts()); });
 };
 
 } // namespace
@@ -475,6 +510,207 @@ private Q_SLOTS:
         f.configure({ { u"source"_s, u"scenic"_s } });
         QTest::qWait(500);
         QVERIFY(f.cache.keys(u"immich-"_s).isEmpty());
+    }
+
+    // The Commons fixture's four pictures: 3840 wide copies of 3840x1918, 3840x1941, 3840x2550
+    // and 3840x2510; originals of 8841x4415 (22 MB), 13206x6676 (53 MB: too large), 4288x2848
+    // and 4032x2636.
+    void scenicPicturesFollowTheQuality_data()
+    {
+        QTest::addColumn<QString>("option");
+        QTest::addColumn<QSize>("screen");
+        QTest::addColumn<QStringList>("cached");
+        QTest::addColumn<QStringList>("originals");
+        const QStringList all { u"commons-22046362"_s, u"commons-22068720"_s, u"commons-27597836"_s,
+            u"commons-28822769"_s };
+        QTest::newRow("any") << u"any"_s << QSize(3841, 2160) << all << QStringList();
+        QTest::newRow("hd") << u"hd"_s << QSize(3841, 2160) << all << QStringList();
+        // The 2:1 picture comes as its original; the 53 MB one not at all.
+        const QStringList fourK { u"commons-22046362"_s, u"commons-27597836"_s,
+            u"commons-28822769"_s };
+        QTest::newRow("4k") << u"4k"_s << QSize(3841, 2160) << fourK
+                            << QStringList { u"commons-22046362"_s };
+        QTest::newRow("screen at 225 %")
+            << u"screen"_s << QSize(3841, 2160) << fourK << QStringList { u"commons-22046362"_s };
+        QTest::newRow("screen, 1080p") << u"screen"_s << QSize(1920, 1080) << all << QStringList();
+    }
+
+    void scenicPicturesFollowTheQuality()
+    {
+        QFETCH(QString, option);
+        QFETCH(QSize, screen);
+        QFETCH(QStringList, cached);
+        QFETCH(QStringList, originals);
+        fake::FakeScenic fake;
+        fake.sizedDownloads = true;
+        fake.commons = fake::FakeScenic::Commons::Fixture;
+        Fixture f(fake.endpoints());
+        f.configure({ { u"collection"_s, u"mountains"_s }, { u"min_resolution"_s, option } });
+        f.slideshow.setScreenPixels(screen);
+        f.slideshow.setActive(true);
+        f.drain();
+        QStringList keys = f.cache.keys(u"commons-"_s);
+        QCOMPARE(keys, cached);
+        int fromOriginals = 0;
+        for (const QString &key : std::as_const(keys)) {
+            // Every file was measured, and it is what it was said to be.
+            const MediaItem item = MediaItem::fromDetails(key, f.cache.details(key));
+            QVERIFY(item.measured);
+            QCOMPARE(item.size, QImageReader(f.cache.filePath(key)).size());
+            const bool original = item.size.width() > 3840;
+            QCOMPARE(original, originals.contains(key));
+            fromOriginals += original ? 1 : 0;
+        }
+        QCOMPARE(fromOriginals, originals.size());
+        // Everything cached (NASA's too) is good enough, so it all plays.
+        const qsizetype total = f.cache.keys().size();
+        QCOMPARE(f.pictures().value(u"total"_s).toInt(), total);
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), total);
+        QCOMPARE(f.pictures().value(u"showing_all"_s).toBool(), false);
+        QCOMPARE(f.slideshow.playlistItems().size(), total);
+    }
+
+    void tooFewGoodPicturesShowAll()
+    {
+        Fixture f;
+        f.configure({ { u"collection"_s, u"mountains"_s }, { u"min_resolution"_s, u"4k"_s } });
+        f.slideshow.setScreenPixels(QSize(3841, 2160));
+        f.cacheSized(u"commons-1"_s, QSize(1920, 1080));
+        f.cacheSized(u"commons-2"_s, QSize(1440, 960));
+        f.cacheSized(u"commons-3"_s, QSize(3840, 2160));
+        f.cacheSized(u"commons-4"_s, QSize());
+        f.cacheSized(u"commons-5"_s, QSize(), true);
+        f.slideshow.setActive(true);
+        // Measured once, from the header: the source's word is replaced.
+        const QJsonObject details = f.cache.details(u"commons-2"_s);
+        QCOMPARE(details.value(u"width"_s).toInt(), 1440);
+        QVERIFY(details.value(u"measured"_s).toBool());
+        QVERIFY(!f.cache.details(u"commons-5"_s).contains(u"measured"_s)); // a video is not
+        // Two good enough (a 4K picture and the video): too few, so everything plays.
+        QCOMPARE(f.pictures(),
+            (QJsonObject { { u"total"_s, 5 }, { u"eligible"_s, 2 }, { u"too_small"_s, 2 },
+                { u"unknown_size"_s, 1 }, { u"showing_all"_s, true } }));
+        QCOMPARE(f.slideshow.playlistItems().size(), 5);
+        QVERIFY(f.bridge.hasPicture());
+        // One more: three good enough, and only they play.
+        f.cacheSized(u"commons-6"_s, QSize(4032, 3024));
+        f.configure({ { u"min_resolution"_s, u"hd"_s } });
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 4);
+        f.configure({ { u"min_resolution"_s, u"4k"_s } });
+        QCOMPARE(f.pictures(),
+            (QJsonObject { { u"total"_s, 6 }, { u"eligible"_s, 3 }, { u"too_small"_s, 2 },
+                { u"unknown_size"_s, 1 }, { u"showing_all"_s, false } }));
+        QStringList playing = f.slideshow.playlistItems();
+        playing.sort();
+        QCOMPARE(playing, (QStringList { u"commons-3"_s, u"commons-5"_s, u"commons-6"_s }));
+        // Any: all of them, as before the setting existed.
+        f.configure({ { u"min_resolution"_s, u"any"_s } });
+        QCOMPARE(f.slideshow.playlistItems().size(), 6);
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 6);
+        QCOMPARE(f.pictures().value(u"showing_all"_s).toBool(), false);
+    }
+
+    void nothingGoodEnoughStillShowsPictures()
+    {
+        Fixture f;
+        f.configure({ { u"collection"_s, u"mountains"_s }, { u"min_resolution"_s, u"4k"_s } });
+        f.cacheSized(u"commons-1"_s, QSize(1920, 1080));
+        f.cacheSized(u"commons-2"_s, QSize(1280, 720));
+        f.slideshow.setActive(true);
+        QVERIFY(f.bridge.hasPicture());
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 0);
+        QCOMPARE(f.pictures().value(u"showing_all"_s).toBool(), true);
+        // With nothing cached at all, the gradient, as always.
+        f.slideshow.clearCache();
+        f.slideshow.setActive(false);
+        Fixture empty;
+        empty.configure({ { u"min_resolution"_s, u"4k"_s } });
+        empty.slideshow.setActive(true);
+        QVERIFY(!empty.bridge.hasPicture());
+        QCOMPARE(empty.pictures().value(u"total"_s).toInt(), 0);
+        QCOMPARE(empty.pictures().value(u"showing_all"_s).toBool(), false);
+    }
+
+    void aNewScreenSizeJudgesAgain()
+    {
+        Fixture f;
+        f.configure({ { u"collection"_s, u"mountains"_s }, { u"min_resolution"_s, u"screen"_s } });
+        for (int i = 0; i < 3; ++i) {
+            f.cacheSized(u"commons-hd%1"_s.arg(i), QSize(1920, 1080));
+            f.cacheSized(u"commons-uhd%1"_s.arg(i), QSize(3840, 2160));
+        }
+        // Not known yet: as 1080p.
+        f.slideshow.setActive(true);
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 6);
+        f.slideshow.setScreenPixels(QSize(3841, 2160));
+        QCOMPARE(f.slideshow.screenPixels(), QSize(3841, 2160));
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 3);
+        QCOMPARE(f.slideshow.playlistItems().size(), 3);
+        f.slideshow.setScreenPixels(QSize(3841, 2160)); // the same: nothing to do
+        f.slideshow.setScreenPixels(QSize(1920, 1080));
+        QCOMPARE(f.slideshow.screenPixels(), QSize(1920, 1080));
+        QCOMPARE(f.pictures().value(u"eligible"_s).toInt(), 6);
+    }
+
+    void immichFetchesWhatTheScreenNeeds_data()
+    {
+        QTest::addColumn<QString>("option");
+        QTest::addColumn<QSize>("screen");
+        QTest::addColumn<bool>("canDownload");
+        QTest::addColumn<QByteArray>("size");
+        QTest::addColumn<QSize>("measured");
+        QTest::addColumn<bool>("eligible");
+        // A 4K screen needs more than the preview even with "any".
+        QTest::newRow("any, 4K screen") << u"any"_s << QSize(3841, 2160) << true
+                                        << QByteArray("fullsize") << QSize(6000, 4000) << true;
+        QTest::newRow("any, 720p screen") << u"any"_s << QSize(1280, 720) << true
+                                          << QByteArray("preview") << QSize(1440, 960) << true;
+        QTest::newRow("hd, 720p screen") << u"hd"_s << QSize(1280, 720) << true
+                                         << QByteArray("fullsize") << QSize(6000, 4000) << true;
+        QTest::newRow("4k") << u"4k"_s << QSize(3841, 2160) << true << QByteArray("fullsize")
+                            << QSize(6000, 4000) << true;
+        // The key may not download originals: the preview comes, and it is too small.
+        QTest::newRow("4k, no asset.download")
+            << u"4k"_s << QSize(3841, 2160) << false << QByteArray("fullsize") << QSize(1440, 960)
+            << false;
+    }
+
+    void immichFetchesWhatTheScreenNeeds()
+    {
+        QFETCH(QString, option);
+        QFETCH(QSize, screen);
+        QFETCH(bool, canDownload);
+        QFETCH(QByteArray, size);
+        QFETCH(QSize, measured);
+        QFETCH(bool, eligible);
+        FakeImmich server;
+        fake::FakeAsset big { FakeImmich::uuid(1) };
+        big.size = QSize(6000, 4000);
+        // Too small by what the server says: never downloaded unless the setting is "any".
+        fake::FakeAsset small { FakeImmich::uuid(2) };
+        small.size = QSize(1600, 1200);
+        server.assets = { big, small };
+        if (!canDownload)
+            server.permissions.remove(u"asset.download"_s);
+        Fixture f;
+        f.slideshow.setScreenPixels(screen);
+        f.useImmich(server.base(), { { u"min_resolution"_s, option } });
+        f.slideshow.setActive(true);
+        f.drain(4);
+        const QString key = u"immich-"_s + FakeImmich::uuid(1);
+        QVERIFY(f.cache.contains(key));
+        QCOMPARE(f.cache.contains(u"immich-"_s + FakeImmich::uuid(2)), option == u"any"_s);
+        QCOMPARE(MediaItem::fromDetails(key, f.cache.details(key)).size, measured);
+        int asked = 0;
+        for (const fake::SeenRequest &request : std::as_const(server.server.requests)) {
+            if (request.target.startsWith(
+                    "/api/assets/" + FakeImmich::uuid(1).toUtf8() + "/thumbnail"))
+                asked += request.target.endsWith("size=" + size) ? 1 : 0;
+        }
+        QCOMPARE(asked, 1);
+        QCOMPARE(f.slideshow.playlistItems().contains(key),
+            eligible || option == u"any"_s || f.pictures().value(u"showing_all"_s).toBool());
+        QCOMPARE(f.pictures().value(u"too_small"_s).toInt(), eligible ? 0 : 1);
     }
 };
 

@@ -48,7 +48,7 @@ struct Fixture {
                     immich.setServer(
                         normaliseServerUrl(secrets.immichUrl, &problem), secrets.immichApiKey);
                 },
-            [this] { return bytes; }, [this] { ++cleared; } };
+            [this] { return bytes; }, [this] { ++cleared; }, [this] { return screen; } };
     }
 
     // Puts the cursor on the row of `key` and returns the row.
@@ -104,6 +104,7 @@ struct Fixture {
     QList<Secrets> applied;
     qint64 bytes = 0;
     int cleared = 0;
+    QSize screen;
     // The user's systemd, with the update timer on.
     fake::FakeSystemd systemd;
     bool systemdUp = systemd.publish();
@@ -139,14 +140,15 @@ void commit(QQuickItem *field, const QString &text)
 const QRectF kKeyboard(474, 712, 972, 368);
 
 // Kept when AMBIENT_SCREENSHOTS names a directory; `keyboard` is drawn where the on-screen keyboard
-// would be.
-void keep(SettingsWindow &window, const QString &name, const QRectF &keyboard = QRectF())
+// would be. `size` is the window's size in logical pixels.
+void keep(SettingsWindow &window, const QString &name, const QRectF &keyboard = QRectF(),
+    QSize size = QSize(1920, 1080))
 {
     const QString directory = qEnvironmentVariable("AMBIENT_SCREENSHOTS");
     if (directory.isEmpty())
         return;
     window.window()->showNormal();
-    window.window()->setGeometry(0, 0, 1920, 1080);
+    window.window()->setGeometry(QRect(QPoint(0, 0), size));
     QTest::qWait(400);
     QImage image = qobject_cast<QQuickView *>(window.window())->grabWindow();
     if (!keyboard.isEmpty()) {
@@ -180,7 +182,7 @@ private Q_SLOTS:
         const QList<QStringList> expected {
             { u"preview"_s, u"enabled"_s, u"idle_timeout"_s, u"idle_source"_s,
                 u"paused_video_timeout"_s },
-            { u"source"_s, u"collection"_s, u"style"_s, u"interval"_s },
+            { u"source"_s, u"collection"_s, u"min_resolution"_s, u"style"_s, u"interval"_s },
             { u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"motion"_s, u"overscan"_s,
                 u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s,
                 u"relocate_minutes"_s },
@@ -370,6 +372,65 @@ private Q_SLOTS:
         QVERIFY(previewed.wait(4000));
     }
 
+    // The picture quality row: its values, and a hint that counts the kept pictures it leaves.
+    void pictureQualityRow()
+    {
+        Fixture f;
+        const QVariantMap row = f.at(u"min_resolution"_s);
+        QCOMPARE(row.value(u"label"_s).toString(), u"Picture quality"_s);
+        QCOMPARE(row.value(u"kind"_s).toString(), u"choice"_s);
+        QCOMPARE(row.value(u"value"_s).toString(), u"Any"_s);
+        const QString general
+            = u"Leaves out pictures smaller than this, which look soft on a large screen"_s;
+        QCOMPARE(row.value(u"hint"_s).toString(), general);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels(),
+            (QStringList { u"Default: Any"_s, u"Any"_s, u"HD or better"_s, u"4K or better"_s,
+                u"At least this screen"_s }));
+        f.choose(u"4K or better"_s);
+        QCOMPARE(f.controller.settings().minResolution(), u"4k"_s);
+        QCOMPARE(f.value(u"min_resolution"_s), u"4K or better"_s);
+        // Nothing kept yet: what it does.
+        const auto hint = [&f] { return f.at(u"min_resolution"_s).value(u"hint"_s).toString(); };
+        QCOMPARE(hint(), general);
+
+        QSignalSpy rows(&f.model, &SettingsController::rowsChanged);
+        f.controller.setPictureCounts({ 10, 7, 2, 1, false });
+        QVERIFY(!rows.isEmpty());
+        QCOMPARE(hint(), u"7 of 10 kept pictures are 4K or better"_s);
+        // The same counts again change nothing.
+        rows.clear();
+        f.controller.setPictureCounts({ 10, 7, 2, 1, false });
+        QCOMPARE(rows.size(), 0);
+        f.controller.setPictureCounts({ 10, 2, 8, 0, true });
+        QCOMPARE(hint(), u"Only 2 kept pictures are 4K or better yet; showing all"_s);
+        f.controller.setPictureCounts({ 10, 1, 9, 0, true });
+        QCOMPARE(hint(), u"Only 1 kept picture is 4K or better yet; showing all"_s);
+        f.controller.setPictureCounts({ 10, 0, 9, 1, true });
+        QCOMPARE(hint(), u"No kept pictures are 4K or better yet; showing all"_s);
+        f.press(Qt::Key_Left);
+        QCOMPARE(f.controller.settings().minResolution(), u"hd"_s);
+        QCOMPARE(hint(), u"No kept pictures are HD or better yet; showing all"_s);
+
+        // At least this screen: the screen's size, until pictures are counted.
+        f.press(Qt::Key_Right);
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().minResolution(), u"screen"_s);
+        QCOMPARE(hint(), u"No kept pictures are as large as this screen yet; showing all"_s);
+        f.controller.setPictureCounts({ 4, 4, 0, 0, false });
+        QCOMPARE(hint(), u"4 of 4 kept pictures are as large as this screen"_s);
+        f.controller.setPictureCounts({ });
+        QCOMPARE(hint(), general); // the screen's size is not known
+        f.screen = QSize(3840, 2160);
+        QCOMPARE(hint(),
+            u"Only pictures that fill this screen's 3840 x 2160 pixels without enlarging"_s);
+        // Any leaves nothing out.
+        f.press(Qt::Key_Right);
+        QCOMPARE(f.controller.settings().minResolution(), u"any"_s);
+        f.controller.setPictureCounts({ 10, 10, 0, 0, false });
+        QCOMPARE(hint(), general);
+    }
+
     void statusCard()
     {
         FakeImmich server;
@@ -509,7 +570,7 @@ private Q_SLOTS:
         QCOMPARE(f.model.item(), 0);
         f.choose(u"Pan"_s);
         QCOMPARE(f.model.page(), u"rows"_s);
-        QCOMPARE(f.model.row(), 2); // back on the row
+        QCOMPARE(f.model.row(), 3); // back on the row
         QCOMPARE(f.controller.settings().style(), u"pan"_s);
         QCOMPARE(f.model.message(), u"Saved"_s);
         f.press(Qt::Key_Return);
@@ -1454,6 +1515,7 @@ private Q_SLOTS:
         auto *message = root->findChild<QQuickItem *>(u"settingsMessage"_s);
         QVERIFY(sections && rows && items && message);
         int checks = 0;
+        int focusedChecks = 0; // with a focused item in view
         const auto check = [&](const QString &where) {
             QTest::qWait(30);
             ++checks;
@@ -1475,6 +1537,7 @@ private Q_SLOTS:
                 auto *current = list->property("currentItem").value<QQuickItem *>();
                 if (!list->isVisible() || !current || !current->property("focused").toBool())
                     continue;
+                ++focusedChecks;
                 const QRectF shown = current->mapRectToItem(
                     list, QRectF(0, 0, current->width(), current->height()));
                 QVERIFY2(shown.left() >= -0.5 && shown.top() >= -0.5
@@ -1590,6 +1653,57 @@ private Q_SLOTS:
         QTRY_VERIFY(!model.message().isEmpty());
         check(u"update now"_s);
         QVERIFY(checks > 80);
+        QVERIFY2(focusedChecks > 70, qPrintable(QString::number(focusedChecks)));
+    }
+
+    // The picture quality row in the window, focused, at each value (kept with
+    // AMBIENT_SCREENSHOTS; run with QT_SCALE_FACTOR=2.25 for the television's scale): the value
+    // and the hint fit.
+    void pictureQualityRowInTheWindow()
+    {
+        // A 4K television at 225 % is 1707x960 logical pixels.
+        const QSize logical = qEnvironmentVariable("QT_SCALE_FACTOR") == "2.25"_L1
+            ? QSize(1707, 960)
+            : QSize(1920, 1080);
+        Fixture f;
+        f.screen = QSize(3840, 2160);
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QVERIFY(window.open());
+        auto *view = qobject_cast<QQuickView *>(window.window());
+        view->showNormal();
+        view->setGeometry(QRect(QPoint(0, 0), logical));
+        QVERIFY(QTest::qWaitForWindowExposed(view));
+        SettingsController &model = *window.model();
+        QVERIFY(model.locate(u"min_resolution"_s));
+        auto *rows = view->rootObject()->findChild<QQuickItem *>(u"settingsRows"_s);
+        QVERIFY(rows);
+        const QList<std::pair<QString, PictureCounts>> values {
+            { u"any"_s, { 48, 48, 0, 0, false } },
+            { u"hd"_s, { 48, 41, 6, 1, false } },
+            { u"4k"_s, { 48, 2, 45, 1, true } },
+            { u"screen"_s, { 48, 17, 30, 1, false } },
+        };
+        for (const auto &[value, counts] : values) {
+            while (f.controller.settings().minResolution() != value)
+                model.key(Qt::Key_Right);
+            f.controller.setPictureCounts(counts);
+            QTest::qWait(30);
+            auto *current = rows->property("currentItem").value<QQuickItem *>();
+            QVERIFY2(current && current->property("focused").toBool(),
+                qPrintable(u"%1 %2 %3"_s.arg(rows->property("currentIndex").toInt())
+                        .arg(model.row())
+                        .arg(model.page())));
+            for (QQuickItem *item : current->findChildren<QQuickItem *>()) {
+                if (item->inherits("QQuickText") && item->isVisible()) {
+                    QVERIFY2(!item->property("truncated").toBool(),
+                        qPrintable(value + u": "_s + item->property("text").toString()));
+                }
+            }
+            keep(window, u"quality-"_s + value, { }, logical);
+        }
+        model.key(Qt::Key_Return);
+        QCOMPARE(model.page(), u"choices"_s);
+        keep(window, u"quality-choices"_s, { }, logical);
     }
 
     void connectedIsSaid() { QCOMPARE(connectionMessage(ImmichResult::Ok, { }), u"Connected"_s); }
@@ -1960,7 +2074,7 @@ private Q_SLOTS:
         }
         // Every row was reached, and every setting changed by keys (the source went to Immich and
         // back with "Forget Immich").
-        QCOMPARE(visited.size(), 38);
+        QCOMPARE(visited.size(), 39);
         const QJsonObject after = f.controller.settings().toJson();
         for (const KeySpec &spec : settingKeys()) {
             const QString name = QString::fromLatin1(spec.name);

@@ -254,6 +254,16 @@ Item {
             bottomMargin: root.focusRoomY
             preferredHighlightBegin: root.focusRoomY
             preferredHighlightEnd: height - root.focusRoomY
+            // Another section with as many rows would keep the delegates and lay them out again
+            // around the one in view, leaving the first row above the list: a new section gets
+            // new delegates, as one with another number of rows does. Emptying the list resets
+            // its current index, so that is bound again too.
+            readonly property int shownSection: root.settings.section
+            onShownSectionChanged: {
+                rows.model = 0;
+                rows.model = Qt.binding(() => root.settings.rows.length);
+                rows.currentIndex = Qt.binding(() => root.settings.row);
+            }
 
             delegate: Focusable {
                 id: row

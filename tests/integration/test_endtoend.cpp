@@ -314,6 +314,61 @@ private Q_SLOTS:
         QCOMPARE(session(), u"active"_s);
     }
 
+    // Picture quality: set from the command line and a link, refused when unknown, kept over a
+    // restart; with 4K only the large photos are fetched, at full size, and get_state counts them.
+    void minResolutionThroughTheCliLinksAndState()
+    {
+        FakeImmich immich;
+        const auto asset = [](int n, QSize size) {
+            FakeAsset a;
+            a.id = FakeImmich::uuid(n);
+            a.size = size;
+            return a;
+        };
+        immich.assets = { asset(1, { 6000, 4000 }), asset(2, { 3024, 4032 }),
+            asset(3, { 1920, 1080 }), asset(4, { 1280, 720 }) };
+        const QJsonObject secrets { { u"immich_url"_s, immich.base().toString() },
+            { u"immich_api_key"_s, immich.key } };
+        QVERIFY(writeFile(configDir() + u"/secrets.json"_s, QJsonDocument(secrets).toJson()));
+        QFile::setPermissions(
+            configDir() + u"/secrets.json"_s, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QVERIFY(startService());
+        QCOMPARE(state()[u"min_resolution"_s].toString(), u"any"_s);
+        for (const QString &bad : { u"min_resolution=8k"_s, u"min_resolution="_s,
+                 u"min_resolution=4K"_s, u"min_resolution=1"_s }) {
+            const CliResult result = cli({ u"configure"_s, bad });
+            QCOMPARE(result.code, 1);
+            QCOMPARE(result.error(), u"invalid_request"_s);
+        }
+        QCOMPARE(cli({ u"plasma-ambient://configure?min_resolution=screen"_s }).code, 0);
+        QCOMPARE(state()[u"min_resolution"_s].toString(), u"screen"_s);
+        const CliResult result
+            = cli({ u"configure"_s, u"source=immich"_s, u"min_resolution=4k"_s, u"interval=5"_s });
+        QCOMPARE(result.code, 0);
+        QCOMPARE(result.result()[u"min_resolution"_s].toString(), u"4k"_s);
+        QVERIFY(stopService());
+
+        QVERIFY(startService());
+        QCOMPARE(state()[u"min_resolution"_s].toString(), u"4k"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(state()[u"immich"_s][u"configured"_s].toBool(), 10000);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        const QSet<QString> large { FakeImmich::uuid(1), FakeImmich::uuid(2) };
+        QTRY_COMPARE_WITH_TIMEOUT(downloaded(immich), large, 30000);
+        QTest::qWait(1000);
+        QCOMPARE(downloaded(immich), large); // the small ones are never fetched
+        // At full size: the originals.
+        QSet<QByteArray> originals;
+        for (const SeenRequest &request : immich.server.requests) {
+            if (request.path().endsWith("/original"))
+                originals.insert(request.path());
+        }
+        QCOMPARE(originals.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(state()[u"pictures"_s].toObject(),
+            (QJsonObject { { u"total"_s, 2 }, { u"eligible"_s, 2 }, { u"too_small"_s, 0 },
+                { u"unknown_size"_s, 0 }, { u"showing_all"_s, false } }),
+            10000);
+    }
+
     void idleStartsAndInputStops()
     {
         QVERIFY(startService());
@@ -481,7 +536,9 @@ private Q_SLOTS:
             u"style"_s, u"interval"_s, u"show_clock"_s, u"show_date"_s, u"show_music"_s,
             u"idle_timeout"_s, u"immich"_s, u"current"_s,
             // Beyond the contract, which allows more keys: the burn-in protection.
-            u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s };
+            u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
+            // and the picture quality, with the kept pictures it leaves.
+            u"min_resolution"_s, u"pictures"_s };
         contract.sort();
         QCOMPARE(keys, contract);
         QStringList immichKeys = result[u"immich"_s].toObject().keys();

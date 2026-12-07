@@ -178,6 +178,12 @@ ScenicPage parseCommons(const QJsonObject &response, int minimumWidth)
         item.size = thumb.isEmpty()
             ? QSize(width, height)
             : QSize(info.value("thumbwidth"_L1).toInt(), info.value("thumbheight"_L1).toInt());
+        // The original too, when a picture's 3840 wide copy is not tall enough for a setting
+        // that asks for more and the original is not too large to download.
+        if (!thumb.isEmpty() && info.value("size"_L1).toInteger() <= kMaxImageBytes) {
+            item.fullUrl = QUrl(info.value("url"_L1).toString());
+            item.fullSize = QSize(width, height);
+        }
         item.title = captionFromFileTitle(file.value("title"_L1).toString());
         QString artist = htmlToText(textOf(metadata, "Artist"), 80);
         if (artist.isEmpty())
@@ -251,7 +257,7 @@ QUrl nasaAssetUrl(const QUrl &api, const QString &nasaId)
     return url;
 }
 
-QUrl pickNasaFile(const QJsonObject &asset, const QString &kind)
+QUrl pickNasaFile(const QJsonObject &asset, const QString &kind, bool original)
 {
     QStringList files;
     for (const QJsonValue &value :
@@ -259,7 +265,8 @@ QUrl pickNasaFile(const QJsonObject &asset, const QString &kind)
         files.append(value.toObject().value("href"_L1).toString());
     const QStringList preferred = kind == "video"_L1
         ? QStringList { u"~medium.mp4"_s, u"~large.mp4"_s, u"~mobile.mp4"_s, u"~orig.mp4"_s }
-        : QStringList { u"~large.jpg"_s, u"~orig.jpg"_s, u"~medium.jpg"_s };
+        : original ? QStringList { u"~orig.jpg"_s, u"~large.jpg"_s, u"~medium.jpg"_s }
+                   : QStringList { u"~large.jpg"_s, u"~orig.jpg"_s, u"~medium.jpg"_s };
     for (const QString &suffix : preferred) {
         for (const QString &file : std::as_const(files)) {
             if (file.endsWith(suffix))

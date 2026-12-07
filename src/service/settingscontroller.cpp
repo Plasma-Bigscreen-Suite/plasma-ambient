@@ -66,6 +66,8 @@ constexpr std::array kRows {
     RowSpec { "source", "Pictures from", "choice", 1,
         "Scenic pictures from Wikimedia Commons and NASA, or your own Immich photos" },
     RowSpec { "collection", "Collection", "choice", 1, "Which scenic pictures to show" },
+    RowSpec { "min_resolution", "Picture quality", "choice", 1,
+        "Leaves out pictures smaller than this, which look soft on a large screen" },
     RowSpec { "style", "Motion style", "choice", 1, "How each picture moves while it shows" },
     RowSpec { "interval", "Each picture for", "stepper", 1,
         "How long one picture stays before the next" },
@@ -159,6 +161,10 @@ const QHash<QString, QString> &choiceLabels()
     static const QHash<QString, QString> labels {
         { u"source/scenic"_s, u"Scenic collections"_s },
         { u"source/immich"_s, u"Immich"_s },
+        { u"min_resolution/any"_s, u"Any"_s },
+        { u"min_resolution/hd"_s, u"HD or better"_s },
+        { u"min_resolution/4k"_s, u"4K or better"_s },
+        { u"min_resolution/screen"_s, u"At least this screen"_s },
         { u"style/kenburns"_s, u"Aerial"_s },
         { u"style/pan"_s, u"Pan"_s },
         { u"style/crossfade"_s, u"Cross-fade"_s },
@@ -309,6 +315,14 @@ SettingsController::SettingsController(Controller &controller, SettingsStore &st
     }
     connect(&m_controller, &Controller::settingsChanged, this, &SettingsController::changed);
     connect(&m_controller, &Controller::stateChanged, this, &SettingsController::statusChanged);
+    // The picture quality row counts the kept pictures that are good enough.
+    connect(&m_controller, &Controller::stateChanged, this, [this] {
+        if (m_controller.pictureCounts() == m_counts)
+            return;
+        m_counts = m_controller.pictureCounts();
+        Q_EMIT rowsChanged();
+    });
+    m_counts = m_controller.pictureCounts();
     connect(&m_immich, &ImmichClient::connectedChanged, this, &SettingsController::statusChanged);
     connect(&m_updates, &Updates::stateChanged, this, &SettingsController::rowsChanged);
     m_previewTimer.setInterval(3000);
@@ -462,6 +476,35 @@ QString SettingsController::valueText(const QString &key, const QJsonValue &valu
     return key == "albums"_L1 ? u"All"_s : key == "people"_L1 ? u"Anyone"_s : u"Any"_s;
 }
 
+// What the quality setting leaves of the kept pictures, or, with nothing kept or "Any", what it is.
+QString SettingsController::qualityHint() const
+{
+    const QString option = m_controller.settings().minResolution();
+    if (option == "any"_L1 || m_counts.total == 0) {
+        const QSize screen = m_hooks.screenPixels ? m_hooks.screenPixels() : QSize();
+        if (option == "screen"_L1 && !screen.isEmpty()) {
+            return u"Only pictures that fill this screen's %1 x %2 pixels without enlarging"_s
+                .arg(screen.width())
+                .arg(screen.height());
+        }
+        return QString::fromLatin1(findRow(u"min_resolution"_s)->hint);
+    }
+    const QString quality = option == "screen"_L1
+        ? u"as large as this screen"_s
+        : choiceLabels().value(u"min_resolution/"_s + option);
+    if (m_counts.showingAll) {
+        if (m_counts.eligible == 0)
+            return u"No kept pictures are %1 yet; showing all"_s.arg(quality);
+        if (m_counts.eligible == 1)
+            return u"Only 1 kept picture is %1 yet; showing all"_s.arg(quality);
+        return u"Only %1 kept pictures are %2 yet; showing all"_s.arg(m_counts.eligible)
+            .arg(quality);
+    }
+    return u"%1 of %2 kept pictures are %3"_s.arg(m_counts.eligible)
+        .arg(m_counts.total)
+        .arg(quality);
+}
+
 QVariantList SettingsController::rows() const
 {
     const QJsonObject values = m_controller.settings().toJson();
@@ -482,6 +525,8 @@ QVariantList SettingsController::rows() const
             hint = u"The update timer is not installed here"_s;
         else if (key == "auto_update"_L1 && m_updates.state() == Updates::State::Unknown)
             hint = u"systemd has not said yet whether the update timer is on"_s;
+        if (key == "min_resolution"_L1)
+            hint = qualityHint();
         if (key == "update_now"_L1 && !m_updates.waiting().isEmpty())
             hint = u"Switches to the staged %1 now"_s.arg(m_updates.waiting());
         const bool updates

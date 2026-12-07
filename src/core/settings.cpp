@@ -19,6 +19,7 @@ const char *const kDefaults = R"({
     "source": "scenic",
     "collection": "all",
     "style": "kenburns",
+    "min_resolution": "any",
     "interval": 45,
     "show_clock": true,
     "show_date": true,
@@ -148,6 +149,7 @@ const QList<KeySpec> &settingKeys()
         { "source", KeyType::Choice, 0, 0, "scenic|immich", false },
         { "collection", KeyType::Collection, 0, 0, "", false },
         { "style", KeyType::Choice, 0, 0, "kenburns|pan|crossfade|still", false },
+        { "min_resolution", KeyType::Choice, 0, 0, "any|hd|4k|screen", false },
         { "interval", KeyType::Int, 5, 3600, "", false },
         { "show_clock", KeyType::Bool, 0, 0, "", false },
         { "show_date", KeyType::Bool, 0, 0, "", false },
@@ -217,6 +219,11 @@ QString Settings::collection() const
 QString Settings::style() const
 {
     return text("style");
+}
+
+QString Settings::minResolution() const
+{
+    return text("min_resolution");
 }
 
 int Settings::interval() const

@@ -1,6 +1,8 @@
 // What is on screen during a session: a shuffled walk through the cached items of the chosen
 // source (a scenic collection, or the Immich photos the filters choose), one new item fetched and
 // downloaded per step, the gradient when nothing is cached.
+// min_resolution leaves out pictures too small (resolution.h): known sizes at the source, the
+// rest measured once downloaded; with too few good enough, all show (PictureCounts).
 // Network failures only mean "nothing new this round": the cache keeps playing, and requests
 // back off (30 s, 2 min, then every 10 min).
 #pragma once
@@ -8,6 +10,7 @@
 #include "media.h"
 #include "playlist.h"
 #include "ports.h"
+#include "resolution.h"
 #include "settings.h"
 
 #include <QObject>
@@ -35,6 +38,11 @@ public:
     void setExposed(bool exposed);
     void setVideoSupported(bool supported);
     bool videoSupported() const { return m_videoSupported; }
+    // The output's size in physical pixels, for min_resolution = screen and for how large a
+    // picture is fetched.
+    void setScreenPixels(QSize pixels);
+    QSize screenPixels() const;
+    PictureCounts counts() const { return m_counts; }
 
     // Shows the next item now; the interval timer calls it too.
     void next();
@@ -51,6 +59,9 @@ public:
     int intervalMs() const { return m_timer.interval(); }
     qint64 retryAtMs() const { return m_retryAt; }
 
+Q_SIGNALS:
+    void countsChanged();
+
 private:
     bool immich() const;
     QByteArray immichIdentity() const;
@@ -65,6 +76,7 @@ private:
     void succeeded();
     void show(const QString &key);
     void updateTimer();
+    MinResolution minResolution() const;
 
     MediaCache &m_cache;
     ScenicClient &m_scenic;
@@ -89,6 +101,8 @@ private:
     int m_failures = 0;
     qint64 m_retryAt = 0;
     int m_generation = 0; // bumped when the source changes; stale replies are dropped
+    QSize m_screen;
+    PictureCounts m_counts;
 };
 
 } // namespace ambient

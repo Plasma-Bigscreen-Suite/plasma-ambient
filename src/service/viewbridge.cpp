@@ -29,6 +29,7 @@ QVariantMap toMap(const ItemTransform &transform)
 LumaGrid lumaGrid(const QString &file)
 {
     QImageReader reader(file);
+    reader.setAutoTransform(true); // as the view shows it
     const QSize size = reader.size();
     if (size.isEmpty())
         return { };

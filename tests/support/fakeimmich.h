@@ -7,7 +7,9 @@
 //   not UUIDs (any version: which versions the server accepts was not verified). Like the real
 //   builder it leaves trashed assets in unless trashedAt is asked.
 // Every call but the version needs the right x-api-key (401); each endpoint needs its permission
-// (403).
+// (403). Photos as the real server gives them: `thumbnail?size=preview` at most previewSide on the
+// long side; `thumbnail?size=fullsize` a redirect to `original` (which needs asset.download) for a
+// web-supported original, else to the preview (this server makes no full-size copies).
 #pragma once
 
 #include "fakehttp.h"
@@ -15,6 +17,7 @@
 #include <QDate>
 #include <QJsonObject>
 #include <QSet>
+#include <QSize>
 #include <QStringList>
 
 namespace fake {
@@ -31,6 +34,10 @@ struct FakeAsset {
     QDate taken { 2024, 6, 1 };
     QString city;
     QString description;
+    // The original's pixel size; the full-size and preview copies follow it (sizedPicture). Empty:
+    // a small real picture.
+    QSize size;
+    bool webSupported = true; // a JPEG or PNG original, which full size redirects to
 };
 
 struct FakePerson {
@@ -55,7 +62,8 @@ public:
     QString key = QStringLiteral("secret-key-123");
     QSet<QString> permissions { QStringLiteral("asset.read"), QStringLiteral("asset.view"),
         QStringLiteral("album.read"), QStringLiteral("person.read"), QStringLiteral("face.read"),
-        QStringLiteral("tag.read") };
+        QStringLiteral("tag.read"), QStringLiteral("asset.download") };
+    int previewSide = 1440; // the server's preview size, on the long side
     QList<FakeAsset> assets;
     QList<FakePerson> people;
     QList<QPair<QString, QString>> albums; // id, name

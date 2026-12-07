@@ -4,10 +4,15 @@
 
 #include "endpoints.h"
 #include "fakehttp.h"
+#include "sizedpicture.h"
 
 #include <QBuffer>
 #include <QFile>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrl>
 
 namespace fake {
 
@@ -43,6 +48,40 @@ public:
     Commons commons = Commons::Fixture;
     bool failDownloads = false;
     int downloadDelayMs = 0;
+    // Downloads come at the sizes the fixtures give (Commons: the original's, the 3840 wide
+    // copy's; NASA, which lists none: an original of 5568x3712 and a large copy of 1920x1280),
+    // as header-only pictures (sizedPicture).
+    bool sizedDownloads = false;
+
+    // The pixel size of the file at `path`, as sizedDownloads serves it.
+    QSize sizeOf(const QByteArray &path) const
+    {
+        if (path.endsWith("~orig.jpg"))
+            return { 5568, 3712 };
+        if (path.endsWith("~large.jpg"))
+            return { 1920, 1280 };
+        const QJsonArray pages
+            = QJsonDocument::fromJson(fixture(QStringLiteral("commons/featured-mountains.json")))
+                  .object()
+                  .value(QStringLiteral("query"))
+                  .toObject()
+                  .value(QStringLiteral("pages"))
+                  .toArray();
+        for (const QJsonValue &page : pages) {
+            const QJsonObject info
+                = page.toObject().value(QStringLiteral("imageinfo")).toArray().at(0).toObject();
+            const auto pathOf = [&info](const char *field) {
+                return QUrl(info.value(QLatin1String(field)).toString()).path().toUtf8();
+            };
+            if (pathOf("url") == path)
+                return { info.value(QStringLiteral("width")).toInt(),
+                    info.value(QStringLiteral("height")).toInt() };
+            if (pathOf("thumburl") == path)
+                return { info.value(QStringLiteral("thumbwidth")).toInt(),
+                    info.value(QStringLiteral("thumbheight")).toInt() };
+        }
+        return { };
+    }
 
 private:
     QByteArray fixture(const QString &name) const
@@ -72,6 +111,10 @@ private:
             return Response { 200, fixture(QStringLiteral("nasa/asset-image.json")) };
         if (failDownloads)
             return Response { 500, "broken" };
+        if (sizedDownloads) {
+            return Response { 200, sizedPicture(sizeOf(path)), { { "Content-Type", "image/bmp" } },
+                downloadDelayMs };
+        }
         return Response { 200, picture(), { { "Content-Type", "image/png" } }, downloadDelayMs };
     }
 };

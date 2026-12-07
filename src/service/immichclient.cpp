@@ -259,7 +259,7 @@ void ImmichClient::faces(const QString &assetId, std::function<void(const QList<
 }
 
 void ImmichClient::download(
-    const MediaItem &item, const QString &file, std::function<void(bool ok)> done)
+    const MediaItem &item, const QString &file, std::function<void(bool ok)> done, bool full)
 {
     if (!configured() || !isImmichId(item.sourceId)) {
         done(false);
@@ -269,13 +269,22 @@ void ImmichClient::download(
     HttpRequest call = request(QStringLiteral("/api/assets/%1/%2")
             .arg(item.sourceId,
                 video ? QStringLiteral("video/playback") : QStringLiteral("thumbnail")));
-    if (!video)
-        call.url.setQuery(QUrlQuery { { QStringLiteral("size"), QStringLiteral("preview") } });
+    // Full size redirects, within the server, to the original or to the preview.
+    if (!video) {
+        call.url.setQuery(QUrlQuery { { QStringLiteral("size"),
+            full ? QStringLiteral("fullsize") : QStringLiteral("preview") } });
+    }
     call.maxBytes = video ? kMaxVideoBytes : kMaxImageBytes;
     call.timeoutMs = video ? m_timeoutMs * 8 : m_timeoutMs * 2;
     call.saveTo = file;
-    send(
-        call, [done](ImmichResult result, const HttpReply &) { done(result == ImmichResult::Ok); });
+    send(call, [this, item, file, done, full, video](ImmichResult result, const HttpReply &) {
+        if (result != ImmichResult::Ok && full && !video && m_answerIsCurrent) {
+            qCInfo(lcImmich) << "the full-size photo could not be had; fetching the preview";
+            download(item, file, done, false);
+            return;
+        }
+        done(result == ImmichResult::Ok);
+    });
 }
 
 } // namespace ambient

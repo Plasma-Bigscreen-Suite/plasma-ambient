@@ -10,6 +10,7 @@
 // carries it.
 #pragma once
 
+#include "resolution.h"
 #include "settingsstore.h"
 
 #include <QColor>
@@ -35,6 +36,8 @@ struct SettingsHooks {
     // The bytes in the media cache, and emptying it.
     std::function<qint64()> cacheBytes;
     std::function<void()> clearCache;
+    // The output's physical pixel size, for the picture quality row; may be empty.
+    std::function<QSize()> screenPixels;
 };
 
 class SettingsController : public QObject {
@@ -168,6 +171,7 @@ private:
     QString currentKey() const;
     QString currentKind() const;
     QString valueText(const QString &key, const QJsonValue &value) const;
+    QString qualityHint() const;
     QStringList listValues() const;
     int itemCount() const;
     bool apply(const QJsonObject &arguments);
@@ -206,6 +210,7 @@ private:
     ImmichClient &m_immich;
     Updates &m_updates;
     SettingsHooks m_hooks;
+    PictureCounts m_counts;
     Secrets m_secrets;
     QStringList m_collectionIds;
     QStringList m_collectionNames;

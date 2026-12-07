@@ -11,6 +11,7 @@ Ambient can show photos (and, if you choose, videos) from your own
    | --- | --- |
    | `asset.read` | finding photos that match your filters |
    | `asset.view` | downloading them |
+   | `asset.download` | full-size photos for a 4K screen or **Picture quality** (optional: without it photos come in the 1440-pixel preview size) |
    | `album.read` | the album list in the settings |
    | `person.read` | the people list in the settings |
    | `tag.read` | the tag list in the settings (optional: without it tags are chosen with `configure`) |
@@ -44,8 +45,12 @@ checked. With `http` the key crosses the network unencrypted: use it only inside
 - **Show** chooses photos, videos or both. Videos play muted.
 
 Ambient asks the server for 20 random matching photos at a time and downloads one each time it
-shows one, so the cache fills gradually. Photos are downloaded in Immich's `preview` size, not the
-original.
+shows one, so the cache fills gradually. On a screen up to 1440 pixels high and wide, with
+**Picture quality** at Any, photos are downloaded in Immich's `preview` size (1440 pixels on the
+long side by default). On a larger screen, or with any other **Picture quality**, Ambient asks for
+the full-size photo: Immich gives the original for JPEG, PNG, WebP, AVIF, GIF and BMP files and the
+preview for others (HEIC, RAW). Photos too small for **Picture quality** are never downloaded;
+Immich reports each photo's size with it (see [settings.md](settings.md#picture-quality)).
 
 Servers from version 3.2 on take the filter in one request. With older servers a list of people
 can only mean "all of them", so for **Any of them** Ambient asks once per person.

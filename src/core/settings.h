@@ -47,6 +47,7 @@ public:
     QString source() const;
     QString collection() const;
     QString style() const;
+    QString minResolution() const; // any, hd, 4k or screen: see resolution.h
     int interval() const;
     bool showClock() const;
     bool showDate() const;

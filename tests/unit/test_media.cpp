@@ -36,6 +36,16 @@ private Q_SLOTS:
         QCOMPARE(back.size, item.size);
         QCOMPARE(back.faces, item.faces);
         QVERIFY(back.url.isEmpty());
+        QVERIFY(!back.measured);
+        QVERIFY(!details.contains("measured"_L1));
+        // A size read from the file is marked so; the larger copy is not kept.
+        item.measured = true;
+        item.fullUrl = QUrl(u"https://example.org/full.jpg"_s);
+        item.fullSize = QSize(8000, 4000);
+        const MediaItem measured = MediaItem::fromDetails(u"nasa-1"_s, item.details());
+        QVERIFY(measured.measured);
+        QVERIFY(measured.fullUrl.isEmpty());
+        QVERIFY(measured.fullSize.isEmpty());
     }
 
     void oddDetailsFallBackToAnImage()

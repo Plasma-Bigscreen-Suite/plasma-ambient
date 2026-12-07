@@ -61,6 +61,7 @@ Every change is saved at once and applies without a restart.
 | General | Paused video waits | `paused_video_timeout` | Not at all to 24 hours, default 5 minutes: how long a paused video keeps Ambient away |
 | Pictures | Pictures from | `source` | Scenic collections (default), Immich |
 | Pictures | Collection | `collection` | Everything (default), Mountains & national parks, Cities & architecture, Oceans & coastlines, Forests, Earth & space, Landmarks, Seasonal |
+| Pictures | Picture quality | `min_resolution` | Any (default, `any`), HD or better (`hd`), 4K or better (`4k`), At least this screen (`screen`): leaves out pictures smaller than that; see [Picture quality](#picture-quality) |
 | Pictures | Motion style | `style` | Aerial (default, the value is `kenburns`), Pan, Cross-fade, Still. Aerial: the picture never stands still. A panorama (or a picture much taller than the screen) travels along its long side from one end to the other; any other picture drifts slowly from one corner towards the opposite one while it zooms gently in or out (between 9.6 and 16 %). The move lasts as long as the picture shows, at a steady pace of at most 40 pixels a second at 1080p, and the next picture fades in while both keep moving. |
 | Pictures | Each picture for | `interval` | 5 seconds to 1 hour, default 45 seconds |
 | On screen | Clock, Date, Playing song | `show_clock`, `show_date`, `show_music` | On (default), Off |
@@ -91,6 +92,62 @@ Every change is saved at once and applies without a restart.
 | Advanced | Reset all settings | | Every setting back to its default; the Immich address and key stay |
 
 The Immich rows matter only with "Pictures from: Immich". See [immich.md](immich.md).
+
+## Picture quality
+
+`min_resolution` leaves out pictures that would look soft on a large screen. It judges the pixel
+size of the file that is shown, never a smaller preview of it, either way round, with 2 % to
+spare on each side:
+
+| Value | Shown | For example |
+| --- | --- | --- |
+| `any` (default) | every picture | |
+| `hd` | long side at least 1920 and short side at least 1080 | 1920x1080, 1080x1920, 4032x3024 |
+| `4k` | long side at least 3840 and short side at least 2160 | 3840x2160, 2160x3840, 6000x4000, 3840x2140 |
+| `screen` | at least the screen's own pixel size, as the screen stands | 3840x2160 and larger on a 4K television |
+
+- **Portrait pictures** count by their sides, whichever way round: a 2160x3840 picture is "4K",
+  though on a landscape screen it is enlarged to fill the width (Aerial moves along it). With
+  `screen` it is compared as the screen stands, so it has to be as wide as the screen too.
+- **Slightly under** is allowed by 2 %: 3840x2140 (a 4K picture cropped by a few rows) counts as
+  4K. A 4000x1800 panorama does not: its short side would be enlarged by a fifth.
+- **At least this screen** is the screen's size in pixels: its size times its scale, so a 4K
+  television at 225 % is 3840x2160. When the screen changes (another output, another
+  resolution) the pictures are judged again. Until the screen is known, 1920x1080.
+
+Where the size comes from:
+
+- **Immich** reports each photo's size; a photo too small is never downloaded. With anything but
+  `any` (or on a screen larger than 1440 pixels), Ambient asks Immich for the full-size photo,
+  which Immich gives as the original for JPEG, PNG, WebP, AVIF, GIF and BMP files (and as its
+  1440-pixel preview for others, such as HEIC and RAW). The original needs the key's
+  `asset.download` permission; without it Ambient falls back to the preview, which is then
+  measured like any other file (and is too small for `4k`).
+- **Wikimedia Commons** reports each picture's size. Ambient downloads a 3840-pixel wide copy;
+  when only the original is large enough (a wide panorama whose copy is too short) and it is at
+  most 40 MB, the original is downloaded instead.
+- **NASA** does not say; with anything but `any` Ambient downloads the original rather than the
+  large copy, and measures it.
+- **Downloaded files** are measured from their header (no decoding). A picture whose size cannot
+  be read counts as "unknown size" and is shown only with `any`.
+- **Videos** are left alone: their size is not known before they are downloaded, and they always
+  count as good enough.
+
+Pictures already downloaded stay in the cache, so going back to `any` shows them again at once.
+Larger pictures take more space: the cache (`cache_limit_mb`) holds fewer of them.
+
+**Never a blank screen.** When fewer than 3 of the downloaded pictures are good enough, all of
+them show until better ones arrive, and the Picture quality row says so ("No kept pictures are
+4K or better yet; showing all", or "Only 2 kept pictures are ..."); otherwise it says how many are
+("7 of 10 kept pictures are 4K or better"). With nothing downloaded yet, the fallback gradient
+shows as before. `plasma-ambient state` shows `min_resolution` and the counts:
+
+```json
+"pictures": { "total": 10, "eligible": 7, "too_small": 2, "unknown_size": 1, "showing_all": false }
+```
+
+`total` counts the downloaded pictures and videos of the chosen source; `eligible` those good
+enough (videos always are); `showing_all` is true while all show because too few are.
 
 ## Burn-in protection
 
@@ -159,7 +216,9 @@ Immich tag ids; dates as `YYYY-MM-DD` or `none`), except `idle_source`, `music_p
 `ignored_inhibitors`, which only the television sets. The burn-in keys (`burn_in_protection`,
 `clock_position`, `text_color`, `relocate_minutes`) work from the command line and links; the
 bridge checks the keys it forwards against its own list, which does not have them yet.
-`plasma-ambient state` shows them too, after the keys of the suite's contract.
+`plasma-ambient state` shows them too, after the keys of the suite's contract. The same goes for
+`min_resolution` (`plasma-ambient configure min_resolution=4k`,
+`plasma-ambient://configure?min_resolution=screen`), which `state` shows with `pictures`.
 
 Lists are comma separated (`albums=ID,ID`; `albums=` clears the list). Booleans are `true` and
 `false`. A value out of range is refused with `invalid_request` and nothing changes.

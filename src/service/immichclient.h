@@ -52,8 +52,13 @@ public:
     void people(std::function<void(ImmichResult, const QList<NamedId> &)> done);
     // Face boxes of an asset; empty when unknown. A key without face.read is not asked again.
     void faces(const QString &assetId, std::function<void(const QList<QRectF> &)> done);
-    // The preview of an image or the playback of a video, written to `file`.
-    void download(const MediaItem &item, const QString &file, std::function<void(bool ok)> done);
+    // A photo or the playback of a video, written to `file`. A photo comes in full size when `full`
+    // (the original for JPEG, PNG and other formats a browser shows, Immich's full-size copy for
+    // the others when the server makes them, else its preview), or as Immich's preview (1440 pixels
+    // on the long side unless the server is set otherwise). When the full size cannot be had (too
+    // large, or the key may not download originals) the preview is fetched instead.
+    void download(const MediaItem &item, const QString &file, std::function<void(bool ok)> done,
+        bool full = false);
 
 Q_SIGNALS:
     void connectedChanged(bool connected);

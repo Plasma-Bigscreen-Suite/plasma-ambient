@@ -55,6 +55,7 @@ QJsonObject Controller::getState() const
     inputs.immichConfigured = m_immichConfigured;
     inputs.immichConnected = m_immichConnected;
     inputs.current = m_current;
+    inputs.pictures = m_pictures;
     return stateJson(inputs);
 }
 
@@ -155,6 +156,12 @@ void Controller::setImmichStatus(bool configured, bool connected)
 {
     m_immichConfigured = configured;
     m_immichConnected = connected;
+    publish();
+}
+
+void Controller::setPictureCounts(const PictureCounts &counts)
+{
+    m_pictures = counts;
     publish();
 }
 

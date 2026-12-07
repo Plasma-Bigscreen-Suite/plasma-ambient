@@ -5,6 +5,7 @@
 #include "testrandom.h"
 
 #include <QFile>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -412,6 +413,55 @@ private Q_SLOTS:
         ok.reset();
         f.client.download(bad, dir.filePath(u"bad"_s), [&](bool success) { ok = success; });
         QVERIFY(ok.has_value() && !*ok);
+    }
+
+    void fullSizeFollowsTheServer()
+    {
+        Fixture f;
+        QTemporaryDir dir;
+        FakeAsset big { asset(20) };
+        big.size = QSize(6000, 4000);
+        FakeAsset heic { asset(21) };
+        heic.size = QSize(4032, 3024);
+        heic.webSupported = false;
+        f.server.assets << big << heic;
+        const auto download = [&](const QString &id, bool full) {
+            MediaItem item;
+            item.sourceId = id;
+            std::optional<bool> ok;
+            const QString file = dir.filePath(id + (full ? u"-full"_s : u"-preview"_s));
+            f.server.server.requests.clear();
+            f.client.download(item, file, [&](bool success) { ok = success; }, full);
+            if (!QTest::qWaitFor([&] { return ok.has_value(); }, 5000) || !*ok)
+                return QSize(-1, -1);
+            return QImageReader(file).size();
+        };
+        const auto targets = [&] {
+            QByteArrayList list;
+            for (const fake::SeenRequest &request : std::as_const(f.server.server.requests))
+                list.append(request.target);
+            return list;
+        };
+        const QByteArray base = "/api/assets/" + asset(20).toUtf8();
+        // Full size: a JPEG original, through the server's redirect.
+        QCOMPARE(download(asset(20), true), QSize(6000, 4000));
+        QCOMPARE(
+            targets(), (QByteArrayList { base + "/thumbnail?size=fullsize", base + "/original" }));
+        // The preview: 1440 on the long side.
+        QCOMPARE(download(asset(20), false), QSize(1440, 960));
+        QCOMPARE(targets(), (QByteArrayList { base + "/thumbnail?size=preview" }));
+        // An original a browser cannot show, on a server that makes no full-size copies: the
+        // server sends its preview.
+        QCOMPARE(download(asset(21), true), QSize(1440, 1080));
+        // A key that may not download originals: the preview, asked for again.
+        f.server.permissions.remove(u"asset.download"_s);
+        QCOMPARE(download(asset(20), true), QSize(1440, 960));
+        QCOMPARE(targets(),
+            (QByteArrayList { base + "/thumbnail?size=fullsize", base + "/original",
+                base + "/thumbnail?size=preview" }));
+        // No such asset: the preview is tried once, then it fails.
+        QCOMPARE(download(asset(99), true), QSize(-1, -1));
+        QCOMPARE(targets().size(), 2);
     }
 
     void keyNeverInLogs()
