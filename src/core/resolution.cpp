@@ -1,5 +1,7 @@
 #include "resolution.h"
 
+#include "motion.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +18,11 @@ bool atLeast(int side, int needed)
 }
 
 } // namespace
+
+PictureShape parsePictureShape(const QString &value)
+{
+    return value == "panorama"_L1 ? PictureShape::Panorama : PictureShape::Any;
+}
 
 MinResolution parseMinResolution(const QString &value)
 {
@@ -58,18 +65,53 @@ Fit fitsResolution(QSize size, MinResolution option, QSize screen)
     return fits ? Fit::Yes : Fit::No;
 }
 
-std::optional<MediaItem> renditionFor(const MediaItem &item, MinResolution option, QSize screen)
+Verdict judge(QSize size, const PictureFilter &filter)
+{
+    const bool any = filter.resolution == MinResolution::Any && filter.shape == PictureShape::Any;
+    if (any)
+        return Verdict::Eligible;
+    if (size.isEmpty())
+        return Verdict::UnknownSize;
+    const QSize screen = filter.screen.isEmpty() ? kDefaultScreenPixels : filter.screen;
+    if (filter.shape == PictureShape::Panorama && !isPanorama(size, screen))
+        return Verdict::NotPanorama;
+    return fitsResolution(size, filter.resolution, screen) == Fit::Yes ? Verdict::Eligible
+                                                                       : Verdict::TooSmall;
+}
+
+std::optional<MediaItem> renditionFor(const MediaItem &item, const PictureFilter &filter)
 {
     if (item.kind == "video"_L1)
         return item;
-    if (fitsResolution(item.size, option, screen) != Fit::No)
-        return item;
-    if (!item.fullUrl.isEmpty() && fitsResolution(item.fullSize, option, screen) == Fit::Yes) {
-        MediaItem full = item;
-        full.url = item.fullUrl;
-        full.size = item.fullSize;
-        return full;
+    const QSize screen = filter.screen.isEmpty() ? kDefaultScreenPixels : filter.screen;
+    const auto sharp
+        = [&](QSize size) { return fitsResolution(size, filter.resolution, screen) == Fit::Yes; };
+    MediaItem full = item;
+    full.url = item.fullUrl;
+    full.size = item.fullSize;
+    const bool hasFull = !item.fullUrl.isEmpty();
+    if (filter.shape == PictureShape::Any) {
+        if (fitsResolution(item.size, filter.resolution, screen) != Fit::No)
+            return item;
+        if (hasFull && sharp(item.fullSize))
+            return full;
+        return std::nullopt;
     }
+    // Panoramas only: the shape is the same in every copy.
+    if (!isPanorama(item.size.isEmpty() ? item.fullSize : item.size, screen))
+        return std::nullopt;
+    const auto tallEnough
+        = [&](QSize size) { return sharp(size) && atLeast(size.height(), screen.height()); };
+    if (tallEnough(item.size))
+        return item;
+    if (hasFull && tallEnough(item.fullSize))
+        return full;
+    // Not as tall as the screen anywhere: the taller copy, if min_resolution allows it.
+    const bool fullTaller = hasFull && item.fullSize.height() > item.size.height();
+    if (fullTaller && sharp(item.fullSize))
+        return full;
+    if (sharp(item.size))
+        return item;
     return std::nullopt;
 }
 

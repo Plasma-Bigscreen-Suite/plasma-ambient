@@ -68,7 +68,7 @@ private Q_SLOTS:
             u"show_music"_s, u"idle_timeout"_s, u"immich"_s, u"current"_s,
             // Beyond the contract, which allows more keys.
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
-            u"min_resolution"_s, u"pictures"_s };
+            u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s };
         keys.sort();
         expected.sort();
         QCOMPARE(keys, expected);
@@ -93,17 +93,21 @@ private Q_SLOTS:
         QCOMPARE(state.value(u"text_color"_s).toString(), u"shifting"_s);
         QCOMPARE(state.value(u"relocate_minutes"_s).toInt(), 5);
         QCOMPARE(state.value(u"min_resolution"_s).toString(), u"any"_s);
+        QCOMPARE(state.value(u"picture_shape"_s).toString(), u"any"_s);
         QCOMPARE(state.value(u"pictures"_s).toObject(),
             (QJsonObject { { u"total"_s, 0 }, { u"eligible"_s, 0 }, { u"too_small"_s, 0 },
-                { u"unknown_size"_s, 0 }, { u"showing_all"_s, false } }));
-        inputs.pictures = { 12, 2, 9, 1, true };
-        inputs.settings
-            = configure(Settings(), { { u"min_resolution"_s, u"4k"_s } }, { u"all"_s }).settings;
+                { u"unknown_size"_s, 0 }, { u"not_panorama"_s, 0 }, { u"showing_all"_s, false } }));
+        inputs.pictures = { 15, 2, 9, 1, true, 3 };
+        inputs.settings = configure(Settings(),
+            { { u"min_resolution"_s, u"4k"_s }, { u"picture_shape"_s, u"panorama"_s } },
+            { u"all"_s })
+                              .settings;
         const QJsonObject counted = stateJson(inputs);
         QCOMPARE(counted.value(u"min_resolution"_s).toString(), u"4k"_s);
+        QCOMPARE(counted.value(u"picture_shape"_s).toString(), u"panorama"_s);
         QCOMPARE(counted.value(u"pictures"_s).toObject(),
-            (QJsonObject { { u"total"_s, 12 }, { u"eligible"_s, 2 }, { u"too_small"_s, 9 },
-                { u"unknown_size"_s, 1 }, { u"showing_all"_s, true } }));
+            (QJsonObject { { u"total"_s, 15 }, { u"eligible"_s, 2 }, { u"too_small"_s, 9 },
+                { u"unknown_size"_s, 1 }, { u"not_panorama"_s, 3 }, { u"showing_all"_s, true } }));
         QCOMPARE(state.value(u"immich"_s).toObject().value(u"configured"_s).toBool(), true);
         QCOMPARE(state.value(u"immich"_s).toObject().value(u"connected"_s).toBool(), false);
     }

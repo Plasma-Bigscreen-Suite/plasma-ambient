@@ -365,8 +365,62 @@ private Q_SLOTS:
         QCOMPARE(originals.size(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(state()[u"pictures"_s].toObject(),
             (QJsonObject { { u"total"_s, 2 }, { u"eligible"_s, 2 }, { u"too_small"_s, 0 },
-                { u"unknown_size"_s, 0 }, { u"showing_all"_s, false } }),
+                { u"unknown_size"_s, 0 }, { u"not_panorama"_s, 0 }, { u"showing_all"_s, false } }),
             10000);
+    }
+
+    // Panoramas only and "Pan panoramas only": from the command line and a link, refused when
+    // unknown, kept over a restart; with Immich only the panorama is fetched, and counted.
+    void panoramasThroughTheCliLinksAndState()
+    {
+        FakeImmich immich;
+        const auto asset = [](int n, QSize size) {
+            FakeAsset a;
+            a.id = FakeImmich::uuid(n);
+            a.size = size;
+            return a;
+        };
+        immich.assets = { asset(1, { 12000, 3000 }), asset(2, { 6000, 4000 }),
+            asset(3, { 8000, 2000 }), asset(4, { 4000, 1800 }) };
+        const QJsonObject secrets { { u"immich_url"_s, immich.base().toString() },
+            { u"immich_api_key"_s, immich.key } };
+        QVERIFY(writeFile(configDir() + u"/secrets.json"_s, QJsonDocument(secrets).toJson()));
+        QFile::setPermissions(
+            configDir() + u"/secrets.json"_s, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QVERIFY(startService());
+        QCOMPARE(state()[u"picture_shape"_s].toString(), u"any"_s);
+        for (const QString &bad : { u"picture_shape=wide"_s, u"picture_shape="_s,
+                 u"picture_shape=Panorama"_s, u"style=panoramas"_s }) {
+            const CliResult result = cli({ u"configure"_s, bad });
+            QCOMPARE(result.code, 1);
+            QCOMPARE(result.error(), u"invalid_request"_s);
+        }
+        QCOMPARE(
+            cli({ u"plasma-ambient://configure?picture_shape=panorama&style=panorama"_s }).code, 0);
+        QCOMPARE(state()[u"picture_shape"_s].toString(), u"panorama"_s);
+        QCOMPARE(state()[u"style"_s].toString(), u"panorama"_s);
+        const CliResult result = cli({ u"configure"_s, u"source=immich"_s, u"min_resolution=4k"_s,
+            u"picture_shape=panorama"_s, u"interval=5"_s });
+        QCOMPARE(result.code, 0);
+        QCOMPARE(result.result()[u"picture_shape"_s].toString(), u"panorama"_s);
+        QVERIFY(stopService());
+
+        QVERIFY(startService());
+        QCOMPARE(state()[u"picture_shape"_s].toString(), u"panorama"_s);
+        QCOMPARE(state()[u"style"_s].toString(), u"panorama"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(state()[u"immich"_s][u"configured"_s].toBool(), 10000);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        // Only the 4K panorama: the other panorama is 2000 tall, the rest are no panoramas.
+        const QSet<QString> wanted { FakeImmich::uuid(1) };
+        QTRY_COMPARE_WITH_TIMEOUT(downloaded(immich), wanted, 30000);
+        QTest::qWait(1000);
+        QCOMPARE(downloaded(immich), wanted);
+        // It shows (the only one kept), and the state counts it.
+        QTRY_COMPARE_WITH_TIMEOUT(state()[u"pictures"_s].toObject(),
+            (QJsonObject { { u"total"_s, 1 }, { u"eligible"_s, 1 }, { u"too_small"_s, 0 },
+                { u"unknown_size"_s, 0 }, { u"not_panorama"_s, 0 }, { u"showing_all"_s, false } }),
+            10000);
+        QCOMPARE(session(), u"active"_s);
     }
 
     void idleStartsAndInputStops()
@@ -538,7 +592,7 @@ private Q_SLOTS:
             // Beyond the contract, which allows more keys: the burn-in protection.
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
             // and the picture quality, with the kept pictures it leaves.
-            u"min_resolution"_s, u"pictures"_s };
+            u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s };
         contract.sort();
         QCOMPARE(keys, contract);
         QStringList immichKeys = result[u"immich"_s].toObject().keys();

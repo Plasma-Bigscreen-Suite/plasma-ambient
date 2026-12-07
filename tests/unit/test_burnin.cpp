@@ -375,6 +375,30 @@ private Q_SLOTS:
         QCOMPARE(overlayParams(with({ { u"clock_position"_s, u"top"_s } })).fixed, Anchor::Top);
     }
 
+    // The motion style moves the picture only: the text moves, drifts, fades and changes colour
+    // the same way whether the picture travels or stands still.
+    void theMotionStyleLeavesTheProtectionAlone()
+    {
+        const auto params = [](const QString &style, const QString &level) {
+            return overlayParams(
+                with({ { u"style"_s, style }, { u"burn_in_protection"_s, level } }));
+        };
+        for (const QString &level : { u"off"_s, u"standard"_s, u"strong"_s }) {
+            const OverlayParams aerial = params(u"kenburns"_s, level);
+            for (const QString &style : { u"pan"_s, u"crossfade"_s, u"still"_s, u"panorama"_s }) {
+                const OverlayParams other = params(style, level);
+                QCOMPARE(other.moving, aerial.moving);
+                QCOMPARE(other.fixed, aerial.fixed);
+                QCOMPARE(other.color, aerial.color);
+                QCOMPARE(other.relocateMs, aerial.relocateMs);
+                QCOMPARE(other.intervalMs, aerial.intervalMs);
+                QCOMPARE(other.hiddenShare, aerial.hiddenShare);
+                QCOMPARE(other.fadeMs, aerial.fadeMs);
+                QCOMPARE(other.driftAmplitude, aerial.driftAmplitude);
+            }
+        }
+    }
+
     void aMoveFadesOutPlacesAndFadesIn()
     {
         OverlayPlan plan;

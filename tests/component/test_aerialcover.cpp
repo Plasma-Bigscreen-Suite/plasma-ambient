@@ -81,6 +81,21 @@ int backgroundPixels(const QImage &frame)
     return found;
 }
 
+// The largest difference of one colour channel between two frames of the same size.
+int largestDifference(const QImage &a, const QImage &b)
+{
+    int largest = 0;
+    for (int y = 0; y < a.height(); y += 2) {
+        for (int x = 0; x < a.width(); x += 2) {
+            const QRgb p = a.pixel(x, y);
+            const QRgb q = b.pixel(x, y);
+            largest = std::max({ largest, std::abs(qRed(p) - qRed(q)),
+                std::abs(qGreen(p) - qGreen(q)), std::abs(qBlue(p) - qBlue(q)) });
+        }
+    }
+    return largest;
+}
+
 void keep(const QImage &frame, const QString &name)
 {
     const QString directory = qEnvironmentVariable("AMBIENT_SCREENSHOTS");
@@ -152,6 +167,59 @@ private Q_SLOTS:
                 qPrintable(u"%1 at the %2: %3 background pixels"_s.arg(name, moments[i])
                         .arg(backgroundPixels(frame))));
         }
+    }
+
+    void panoramaStyleMovesPanoramasOnly_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<bool>("moves");
+        QTest::newRow("panorama 6:1") << QSize(6000, 1000) << true;
+        QTest::newRow("photo 3:2") << QSize(3000, 2000) << false;
+        QTest::newRow("wide 2:1, no panorama") << QSize(4000, 2000) << false;
+    }
+
+    // "Pan panoramas only" at the television's density: a panorama travels sideways, covering
+    // the screen; any other picture stands still, the same frame from start to end.
+    void panoramaStyleMovesPanoramasOnly()
+    {
+        QFETCH(QSize, size);
+        QFETCH(bool, moves);
+        QTemporaryDir temp;
+        SettingsStore store { temp.path() };
+        Controller controller { store, u"1.0.0"_s };
+        fake::FakeClock clock;
+        ViewBridge bridge { clock, ambient::test::fixed(0) };
+        AmbientWindow window { controller, bridge };
+        bridge.setSettings(configure(Settings(),
+            { { u"interval"_s, 5 }, { u"style"_s, u"panorama"_s }, { u"show_clock"_s, false },
+                { u"show_date"_s, false } },
+            { u"all"_s })
+                .settings);
+        controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = true; });
+        QTRY_VERIFY(window.exposed());
+        auto *view = qobject_cast<QQuickView *>(window.window());
+        view->setWindowStates(Qt::WindowNoState);
+        view->setGeometry(0, 0, 1707, 960);
+        QTRY_COMPARE(bridge.viewSize(), QSizeF(1707, 960));
+        MediaItem item;
+        item.key = u"commons-1"_s;
+        item.size = size;
+        bridge.showPicture(writePicture(temp, size), item);
+        // The move from one end to the other, as the view is told it, and as it looks.
+        QCOMPARE(bridge.from() != bridge.to(), moves);
+        QCOMPARE(bridge.from().value(u"scale"_s), bridge.to().value(u"scale"_s));
+        const QString name = u"panorama-style-%1x%2"_s.arg(size.width()).arg(size.height());
+        QTest::qWait(1700); // faded in
+        const QImage early = view->grabWindow();
+        QTest::qWait(2500);
+        const QImage late = view->grabWindow();
+        QCOMPARE(early.size(), QSize(3841, 2160));
+        keep(early, name + u"-early"_s);
+        keep(late, name + u"-late"_s);
+        // Still: the same frame, give or take a level of rounding; moving: far from it.
+        QCOMPARE(largestDifference(early, late) > 16, moves);
+        QCOMPARE(backgroundPixels(early), 0);
+        QCOMPARE(backgroundPixels(late), 0);
     }
 
     // The window changes shape half way through the travel: the rest of it still covers.

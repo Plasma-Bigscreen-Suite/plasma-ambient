@@ -14,6 +14,7 @@
 #include <QInputMethod>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QLoggingCategory>
 #include <QPalette>
 #include <QPointer>
@@ -68,6 +69,8 @@ constexpr std::array kRows {
     RowSpec { "collection", "Collection", "choice", 1, "Which scenic pictures to show" },
     RowSpec { "min_resolution", "Picture quality", "choice", 1,
         "Leaves out pictures smaller than this, which look soft on a large screen" },
+    RowSpec { "picture_shape", "Pictures to show", "choice", 1,
+        "Panoramas only: the wide pictures that travel across the screen" },
     RowSpec { "style", "Motion style", "choice", 1, "How each picture moves while it shows" },
     RowSpec { "interval", "Each picture for", "stepper", 1,
         "How long one picture stays before the next" },
@@ -165,10 +168,13 @@ const QHash<QString, QString> &choiceLabels()
         { u"min_resolution/hd"_s, u"HD or better"_s },
         { u"min_resolution/4k"_s, u"4K or better"_s },
         { u"min_resolution/screen"_s, u"At least this screen"_s },
+        { u"picture_shape/any"_s, u"All"_s },
+        { u"picture_shape/panorama"_s, u"Panoramas only"_s },
         { u"style/kenburns"_s, u"Aerial"_s },
         { u"style/pan"_s, u"Pan"_s },
         { u"style/crossfade"_s, u"Cross-fade"_s },
         { u"style/still"_s, u"Still"_s },
+        { u"style/panorama"_s, u"Pan panoramas only"_s },
         { u"motion/full"_s, u"Full"_s },
         { u"motion/reduced"_s, u"Reduced"_s },
         { u"motion/none"_s, u"None"_s },
@@ -476,33 +482,46 @@ QString SettingsController::valueText(const QString &key, const QJsonValue &valu
     return key == "albums"_L1 ? u"All"_s : key == "people"_L1 ? u"Anyone"_s : u"Any"_s;
 }
 
-// What the quality setting leaves of the kept pictures, or, with nothing kept or "Any", what it is.
-QString SettingsController::qualityHint() const
+// What the quality and shape settings leave of the kept pictures; with nothing kept, or with the
+// row's own setting at its "any", what the setting is.
+QString SettingsController::pictureHint(const QString &key) const
 {
-    const QString option = m_controller.settings().minResolution();
-    if (option == "any"_L1 || m_counts.total == 0) {
-        const QSize screen = m_hooks.screenPixels ? m_hooks.screenPixels() : QSize();
-        if (option == "screen"_L1 && !screen.isEmpty()) {
+    const QString resolution = m_controller.settings().minResolution();
+    const bool panoramas = m_controller.settings().pictureShape() == "panorama"_L1;
+    const bool quality = key == "min_resolution"_L1;
+    if ((quality ? resolution == "any"_L1 : !panoramas) || m_counts.total == 0) {
+        QSize screen = m_hooks.screenPixels ? m_hooks.screenPixels() : QSize();
+        if (quality && resolution == "screen"_L1 && !screen.isEmpty()) {
             return u"Only pictures that fill this screen's %1 x %2 pixels without enlarging"_s
                 .arg(screen.width())
                 .arg(screen.height());
         }
-        return QString::fromLatin1(findRow(u"min_resolution"_s)->hint);
+        if (!quality && panoramas) {
+            if (screen.isEmpty())
+                screen = kDefaultScreenPixels;
+            const double ratio = double(screen.width()) / screen.height() / kPanoramaShare;
+            return u"Only pictures at least %1 times as wide as tall, which travel across this "
+                   "screen"_s.arg(QLocale::c().toString(ratio, 'f', 2));
+        }
+        return QString::fromLatin1(findRow(key)->hint);
     }
-    const QString quality = option == "screen"_L1
-        ? u"as large as this screen"_s
-        : choiceLabels().value(u"min_resolution/"_s + option);
+    // What the kept pictures have to be: "4K or better", "panoramas", "HD or better panoramas".
+    QString what = resolution == "screen"_L1 ? u"as large as this screen"_s
+        : resolution == "any"_L1 ? QString()
+                                 : choiceLabels().value(u"min_resolution/"_s + resolution);
+    if (panoramas) {
+        what = what.isEmpty()           ? u"panoramas"_s
+            : resolution == "screen"_L1 ? u"panoramas "_s + what
+                                        : what + u" panoramas"_s;
+    }
     if (m_counts.showingAll) {
         if (m_counts.eligible == 0)
-            return u"No kept pictures are %1 yet; showing all"_s.arg(quality);
+            return u"No kept pictures are %1 yet; showing all"_s.arg(what);
         if (m_counts.eligible == 1)
-            return u"Only 1 kept picture is %1 yet; showing all"_s.arg(quality);
-        return u"Only %1 kept pictures are %2 yet; showing all"_s.arg(m_counts.eligible)
-            .arg(quality);
+            return u"Only 1 kept picture is %1 yet; showing all"_s.arg(what);
+        return u"Only %1 kept pictures are %2 yet; showing all"_s.arg(m_counts.eligible).arg(what);
     }
-    return u"%1 of %2 kept pictures are %3"_s.arg(m_counts.eligible)
-        .arg(m_counts.total)
-        .arg(quality);
+    return u"%1 of %2 kept pictures are %3"_s.arg(m_counts.eligible).arg(m_counts.total).arg(what);
 }
 
 QVariantList SettingsController::rows() const
@@ -525,8 +544,8 @@ QVariantList SettingsController::rows() const
             hint = u"The update timer is not installed here"_s;
         else if (key == "auto_update"_L1 && m_updates.state() == Updates::State::Unknown)
             hint = u"systemd has not said yet whether the update timer is on"_s;
-        if (key == "min_resolution"_L1)
-            hint = qualityHint();
+        if (key == "min_resolution"_L1 || key == "picture_shape"_L1)
+            hint = pictureHint(key);
         if (key == "update_now"_L1 && !m_updates.waiting().isEmpty())
             hint = u"Switches to the staged %1 now"_s.arg(m_updates.waiting());
         const bool updates
@@ -722,8 +741,9 @@ QString SettingsController::hint() const
 
 bool SettingsController::previewShown() const
 {
-    return (m_section == 1 || m_section == 2)
-        && (m_page == Page::Sections || m_page == Page::Rows || m_page == Page::Choices);
+    // Not on a page of choices: its list takes the whole width, and the preview shows the saved
+    // settings, not the focused choice.
+    return (m_section == 1 || m_section == 2) && (m_page == Page::Sections || m_page == Page::Rows);
 }
 
 QVariantMap SettingsController::preview() const

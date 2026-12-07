@@ -1,8 +1,9 @@
 // What is on screen during a session: a shuffled walk through the cached items of the chosen
 // source (a scenic collection, or the Immich photos the filters choose), one new item fetched and
 // downloaded per step, the gradient when nothing is cached.
-// min_resolution leaves out pictures too small (resolution.h): known sizes at the source, the
-// rest measured once downloaded; with too few good enough, all show (PictureCounts).
+// min_resolution and picture_shape leave out pictures too small or not panoramas (resolution.h):
+// known sizes at the source, the rest measured once downloaded; with too few left, all show
+// (PictureCounts).
 // Network failures only mean "nothing new this round": the cache keeps playing, and requests
 // back off (30 s, 2 min, then every 10 min).
 #pragma once
@@ -77,6 +78,7 @@ private:
     void show(const QString &key);
     void updateTimer();
     MinResolution minResolution() const;
+    PictureFilter filter() const;
 
     MediaCache &m_cache;
     ScenicClient &m_scenic;

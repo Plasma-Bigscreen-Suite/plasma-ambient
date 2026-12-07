@@ -1,0 +1,325 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "pages": [
+   {
+    "pageid": 91000001,
+    "ns": 6,
+    "title": "File:Lake panorama at dawn.jpg",
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 30000000,
+      "width": 12000,
+      "height": 3000,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Lake_panorama_at_dawn.jpg/3840px-Lake_panorama_at_dawn.jpg",
+      "thumbwidth": 3840,
+      "thumbheight": 960,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Lake_panorama_at_dawn.jpg",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Lake_panorama_at_dawn.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/91000001",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Lake panorama at dawn",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+       },
+       "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "pageid": 91000002,
+    "ns": 6,
+    "title": "File:Ridge panorama in winter.jpg",
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 25000000,
+      "width": 11000,
+      "height": 2160,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Ridge_panorama_in_winter.jpg/3840px-Ridge_panorama_in_winter.jpg",
+      "thumbwidth": 3840,
+      "thumbheight": 754,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Ridge_panorama_in_winter.jpg",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Ridge_panorama_in_winter.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/91000002",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Ridge panorama in winter",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+       },
+       "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "pageid": 91000003,
+    "ns": 6,
+    "title": "File:Valley panorama from the pass.jpg",
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 15000000,
+      "width": 8000,
+      "height": 2000,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Valley_panorama_from_the_pass.jpg/3840px-Valley_panorama_from_the_pass.jpg",
+      "thumbwidth": 3840,
+      "thumbheight": 960,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Valley_panorama_from_the_pass.jpg",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Valley_panorama_from_the_pass.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/91000003",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Valley panorama from the pass",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+       },
+       "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "pageid": 91000004,
+    "ns": 6,
+    "title": "File:Glacier panorama, very large file.jpg",
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 60000000,
+      "width": 20000,
+      "height": 5000,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Glacier_panorama_very_large_file.jpg/3840px-Glacier_panorama_very_large_file.jpg",
+      "thumbwidth": 3840,
+      "thumbheight": 960,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Glacier_panorama_very_large_file.jpg",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Glacier_panorama_very_large_file.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/91000004",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Glacier panorama, very large file",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+       },
+       "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "pageid": 91000005,
+    "ns": 6,
+    "title": "File:Mountain lake.jpg",
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 12000000,
+      "width": 6000,
+      "height": 4000,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Mountain_lake.jpg/3840px-Mountain_lake.jpg",
+      "thumbwidth": 3840,
+      "thumbheight": 2560,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Mountain_lake.jpg",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Mountain_lake.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/91000005",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Mountain lake",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+       },
+       "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "pageid": 91000006,
+    "ns": 6,
+    "title": "File:Wide but no panorama.jpg",
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 6000000,
+      "width": 4000,
+      "height": 1800,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Wide_but_no_panorama.jpg/3840px-Wide_but_no_panorama.jpg",
+      "thumbwidth": 3840,
+      "thumbheight": 1728,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Wide_but_no_panorama.jpg",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Wide_but_no_panorama.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/91000006",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Wide but no panorama",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "chensiyuan",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+       },
+       "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   }
+  ]
+ }
+}

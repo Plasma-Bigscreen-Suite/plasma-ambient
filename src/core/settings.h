@@ -48,6 +48,7 @@ public:
     QString collection() const;
     QString style() const;
     QString minResolution() const; // any, hd, 4k or screen: see resolution.h
+    QString pictureShape() const; // any or panorama: see resolution.h
     int interval() const;
     bool showClock() const;
     bool showDate() const;

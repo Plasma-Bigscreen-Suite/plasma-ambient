@@ -82,14 +82,16 @@ QJsonObject stateJson(const StateInputs &inputs)
     state.insert(QStringLiteral("clock_position"), settings.clockPosition());
     state.insert(QStringLiteral("text_color"), settings.textColor());
     state.insert(QStringLiteral("relocate_minutes"), settings.relocateMinutes());
-    // Also beyond it: which pictures are sharp enough, and how many of the cached ones are.
+    // Also beyond it: which pictures show (sharp enough, panoramas), and how many cached ones do.
     state.insert(QStringLiteral("min_resolution"), settings.minResolution());
+    state.insert(QStringLiteral("picture_shape"), settings.pictureShape());
     const PictureCounts &counts = inputs.pictures;
     state.insert(QStringLiteral("pictures"),
         QJsonObject { { QStringLiteral("total"), counts.total },
             { QStringLiteral("eligible"), counts.eligible },
             { QStringLiteral("too_small"), counts.tooSmall },
             { QStringLiteral("unknown_size"), counts.unknownSize },
+            { QStringLiteral("not_panorama"), counts.notPanorama },
             { QStringLiteral("showing_all"), counts.showingAll } });
     state.insert(QStringLiteral("immich"), immich);
     state.insert(

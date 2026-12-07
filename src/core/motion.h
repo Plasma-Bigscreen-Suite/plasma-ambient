@@ -1,6 +1,7 @@
 // The camera move over one picture: aerial (style "kenburns": a steady travel along a panorama,
-// or a slow diagonal drift with a gentle zoom), pan, or a still frame. Faces that
-// were found in the picture stay inside the frame for the whole move.
+// or a slow diagonal drift with a gentle zoom), pan, a still frame, or "panorama": the aerial
+// travel for a panorama and a still frame for every other picture. Faces that were found in the
+// picture stay inside the frame for the whole move.
 #pragma once
 
 #include "random.h"
@@ -12,11 +13,21 @@
 
 namespace ambient {
 
-enum class Style { KenBurns, Pan, Crossfade, Still };
+enum class Style { KenBurns, Pan, Crossfade, Still, Panorama };
 enum class Motion { Full, Reduced, None };
 
 Style parseStyle(const QString &style);
 Motion parseMotion(const QString &motion);
+
+// A picture whose frame, filling the view's height, shows this share of its width or less is a
+// panorama; the aerial travel goes along it.
+inline constexpr double kPanoramaShare = 0.6;
+
+// Whether a picture (pixel size) is a panorama on a view (any size of that shape): at least
+// 1 / kPanoramaShare times as wide, relative to its height, as the view. On a 16:9 screen that
+// is 2.96:1 or wider (3000x1000 is, 2.9:1 is not). Only wide pictures count: a tall picture is no
+// panorama, though the aerial travel goes along it too. An empty size is none.
+bool isPanorama(QSizeF image, QSizeF view);
 
 // Rectangles are in picture coordinates normalised to 0..1 on each axis.
 struct MotionPath {

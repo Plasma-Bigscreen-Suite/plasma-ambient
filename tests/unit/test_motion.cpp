@@ -45,6 +45,7 @@ private Q_SLOTS:
         QCOMPARE(parseStyle(u"crossfade"_s), Style::Crossfade);
         QCOMPARE(parseStyle(u"still"_s), Style::Still);
         QCOMPARE(parseStyle(u"kenburns"_s), Style::KenBurns);
+        QCOMPARE(parseStyle(u"panorama"_s), Style::Panorama);
         QCOMPARE(parseStyle(u"other"_s), Style::KenBurns);
         QCOMPARE(parseMotion(u"reduced"_s), Motion::Reduced);
         QCOMPARE(parseMotion(u"none"_s), Motion::None);
@@ -59,7 +60,7 @@ private Q_SLOTS:
         const QList<QSizeF> images
             = { QSizeF(6000, 4000), QSizeF(3000, 4000), QSizeF(3840, 2160), QSizeF(8000, 2000) };
         for (const QSizeF &image : images) {
-            for (int style = 0; style < 4; ++style) {
+            for (int style = 0; style < 5; ++style) {
                 for (int motion = 0; motion < 3; ++motion) {
                     QTest::addRow(
                         "%dx%d s%d m%d", int(image.width()), int(image.height()), style, motion)
@@ -203,6 +204,77 @@ private Q_SLOTS:
         QCOMPARE(tall.from.x(), tall.to.x());
     }
 
+    void panoramaIsWideAgainstTheView_data()
+    {
+        QTest::addColumn<QSizeF>("image");
+        QTest::addColumn<QSizeF>("view");
+        QTest::addColumn<bool>("panorama");
+        // 16:9 / 0.6 = 2.963: the edge in pixels.
+        QTest::newRow("3:1") << QSizeF(3000, 1000) << uhd << true;
+        QTest::newRow("2.97:1") << QSizeF(2970, 1000) << uhd << true;
+        QTest::newRow("2.95:1") << QSizeF(2950, 1000) << uhd << false;
+        QTest::newRow("2:1") << QSizeF(3840, 1918) << uhd << false;
+        QTest::newRow("16:9") << QSizeF(3840, 2160) << uhd << false;
+        QTest::newRow("11000x2160") << QSizeF(11000, 2160) << uhd << true;
+        // Tall pictures are no panoramas, however tall.
+        QTest::newRow("1:4 portrait") << QSizeF(1000, 4000) << uhd << false;
+        // On a 4:3 screen the edge is 2.22:1; on a portrait screen a 16:9 picture is one.
+        QTest::newRow("2.5:1 on 4:3") << QSizeF(2500, 1000) << QSizeF(1600, 1200) << true;
+        QTest::newRow("16:9 on 9:16") << QSizeF(1920, 1080) << QSizeF(1080, 1920) << true;
+        QTest::newRow("no size") << QSizeF() << uhd << false;
+        QTest::newRow("no view") << QSizeF(3000, 1000) << QSizeF() << false;
+    }
+
+    void panoramaIsWideAgainstTheView()
+    {
+        QFETCH(QSizeF, image);
+        QFETCH(QSizeF, view);
+        QFETCH(bool, panorama);
+        QCOMPARE(isPanorama(image, view), panorama);
+        // The aerial travel goes sideways along exactly these.
+        if (!image.isEmpty() && !view.isEmpty()) {
+            const MotionPath path = planMotion(
+                image, view, { }, Style::KenBurns, Motion::Full, test::sequence({ 0, 0, 0 }));
+            const bool sideways = path.from.height() == 1.0 && path.to.height() == 1.0
+                && path.from.width() == path.to.width() && path.from.x() != path.to.x();
+            QCOMPARE(sideways, panorama);
+        }
+    }
+
+    // "Pan panoramas only": a panorama travels exactly as in aerial; every other picture stands
+    // exactly as in Still.
+    void panoramaStylePansPanoramasOnly()
+    {
+        for (const QSizeF &image : { QSizeF(8000, 2000), QSizeF(11000, 2160) }) {
+            for (const double seconds : { 5.0, 45.0, 600.0 }) {
+                const MotionPath aerial = planMotion(
+                    image, uhd, { }, Style::KenBurns, Motion::Full, test::sequence({ 1 }), seconds);
+                const MotionPath panorama = planMotion(
+                    image, uhd, { }, Style::Panorama, Motion::Full, test::sequence({ 1 }), seconds);
+                QCOMPARE(panorama.from, aerial.from);
+                QCOMPARE(panorama.to, aerial.to);
+                QVERIFY(panorama.from != panorama.to);
+            }
+        }
+        const QList<QRectF> faces { QRectF(0.1, 0.2, 0.1, 0.1) };
+        for (const QSizeF &image :
+            { QSizeF(6000, 4000), QSizeF(3840, 2160), QSizeF(2000, 5000), QSizeF(3840, 1918) }) {
+            const MotionPath still
+                = planMotion(image, uhd, faces, Style::Still, Motion::Full, test::seeded(3), 45);
+            const MotionPath panorama
+                = planMotion(image, uhd, faces, Style::Panorama, Motion::Full, test::seeded(3), 45);
+            QCOMPARE(panorama.from, still.from);
+            QCOMPARE(panorama.to, panorama.from);
+        }
+        // Reduced motion travels less; none stands still.
+        const MotionPath reduced = planMotion(QSizeF(8000, 2000), uhd, { }, Style::Panorama,
+            Motion::Reduced, test::sequence({ 0 }), 600);
+        QVERIFY(reduced.from != reduced.to);
+        const MotionPath none = planMotion(QSizeF(8000, 2000), uhd, { }, Style::Panorama,
+            Motion::None, test::sequence({ 0 }), 600);
+        QCOMPARE(none.from, none.to);
+    }
+
     void aerialNeverRacesOnShortIntervals()
     {
         // 40 pixels a second at 1080p, 80 at 2160p: a 5 s picture travels at most 400 pixels.
@@ -258,7 +330,7 @@ private Q_SLOTS:
             QSizeF(1280, 720), QSizeF(1920, 1080), QSizeF(960, 1707), QSizeF(1024, 768) };
         for (const QSizeF &image : images) {
             for (const QSizeF &view : views) {
-                for (int style = 0; style < 4; ++style) {
+                for (int style = 0; style < 5; ++style) {
                     for (int motion = 0; motion < 3; ++motion) {
                         for (quint32 seed = 0; seed < 4; ++seed) {
                             const MotionPath path
