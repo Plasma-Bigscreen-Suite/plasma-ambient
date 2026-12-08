@@ -115,7 +115,11 @@ done
 [ "$(id -u)" != 0 ] || fail "run this as the television's user, not as root"
 
 if [ "$uninstall" = 1 ]; then
-    systemctl --user disable --now plasma-ambient-update.timer plasma-ambient.service 2>/dev/null || true
+    for unit in plasma-ambient-update.timer plasma-ambient.service; do
+        if [ -f "$units/$unit" ] && ! systemctl --user disable --now "$unit"; then
+            fail "could not stop $unit; installed files were kept. Fix the user service error and retry --uninstall"
+        fi
+    done
     rm -f "$units/plasma-ambient.service" "$units/plasma-ambient-update.service" \
         "$units/plasma-ambient-update.timer" "$dbus_dir/org.bigscreen.Ambient.service" \
         "$apps_dir/plasma-ambient.desktop" "$apps_dir/plasma-ambient-url.desktop" "$bin/plasma-ambient"

@@ -96,6 +96,8 @@ curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/lat
 This stops and removes the service, the timer, the programs, the command line and the menu
 entries. Your settings and the picture cache stay; the uninstaller prints how to remove them
 (`rm -rf ~/.config/plasma-ambient ~/.cache/plasma-ambient`).
+If stopping an installed service or timer fails, the uninstaller reports the unit and keeps
+the installed files. Correct the user-service error and run the same command again.
 
 ## Building it yourself
 
