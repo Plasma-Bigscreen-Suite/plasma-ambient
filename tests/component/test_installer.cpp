@@ -179,6 +179,36 @@ private Q_SLOTS:
             (QStringList { u"0.2.0"_s, u"0.3.0"_s }));
     }
 
+    void uninstallKeepsFilesAfterStopFailure_data()
+    {
+        QTest::addColumn<QString>("unit");
+        QTest::newRow("timer") << QStringLiteral("plasma-ambient-update.timer");
+        QTest::newRow("service") << QStringLiteral("plasma-ambient.service");
+    }
+
+    void uninstallKeepsFilesAfterStopFailure()
+    {
+        QFETCH(QString, unit);
+        QCOMPARE(install(release()).exitCode, 0);
+        const QString script
+            = s->data() + QStringLiteral("/current/share/plasma-ambient/install.sh");
+        const QString stub = s->pathDir() + QStringLiteral("/systemctl");
+        QVERIFY(QFile::remove(stub));
+        QVERIFY(writeFile(stub,
+            "#!/bin/sh\ncase \"$*\" in *\"" + unit.toUtf8() + "\"*) exit 1 ;; esac\nexit 0\n",
+            true));
+        const ScriptResult result = s->run(script, { QStringLiteral("--uninstall") });
+        QCOMPARE(result.exitCode, 1);
+        QVERIFY(result.err.contains(unit));
+        QVERIFY(QFile::exists(s->data()));
+        QVERIFY(QFile::exists(s->units() + QStringLiteral("/plasma-ambient.service")));
+        QVERIFY(QFile::exists(script));
+        QVERIFY(writeFile(
+            stub, readFile(sourceDir() + QStringLiteral("/tests/fixtures/stubs/systemctl")), true));
+        QCOMPARE(s->run(script, { QStringLiteral("--uninstall") }).exitCode, 0);
+        QVERIFY(!QFile::exists(s->data()));
+    }
+
     void uninstallRemovesEverythingButSettings()
     {
         QCOMPARE(install(release()).exitCode, 0);
@@ -186,8 +216,8 @@ private Q_SLOTS:
         writeFile(s->home() + u"/.config/plasma-ambient/secrets.json"_s, "{}\n");
         const ScriptResult result = install(release(), { u"--uninstall"_s });
         QCOMPARE(result.exitCode, 0);
-        QVERIFY(s->logged(
-            u"systemctl --user disable --now plasma-ambient-update.timer plasma-ambient.service"_s));
+        QVERIFY(s->logged(u"systemctl --user disable --now plasma-ambient-update.timer"_s));
+        QVERIFY(s->logged(u"systemctl --user disable --now plasma-ambient.service"_s));
         QVERIFY(!QFile::exists(s->data()));
         QVERIFY(!QFile::exists(s->units() + u"/plasma-ambient.service"_s));
         QVERIFY(!QFile::exists(s->units() + u"/plasma-ambient-update.timer"_s));
