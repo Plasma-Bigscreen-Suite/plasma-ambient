@@ -11,6 +11,7 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -444,11 +445,17 @@ private Q_SLOTS:
         video.status = u"Playing"_s;
         QVERIFY(video.publish());
         QVERIFY(startService());
+        QCOMPARE(cli({ u"configure"_s, u"idle_timeout=30"_s }).code, 0);
+        // Idle while the video plays, as on a film longer than the idle time.
         idle(true);
         QCOMPARE(sessionAfter(1500), u"idle"_s);
-        // The video stops: nothing blocks any more.
+        // The video stops: the whole idle time runs again from now; it does not start at once.
+        QElapsedTimer sinceStop;
+        sinceStop.start();
         video.setStatus(u"Stopped"_s);
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        QCOMPARE(sessionAfter(3000), u"idle"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 40000);
+        QVERIFY(sinceStop.elapsed() >= 30000);
         idle(false);
         QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
 
@@ -474,11 +481,14 @@ private Q_SLOTS:
         QVERIFY(startService());
         idle(true);
         QCOMPARE(sessionAfter(1500), u"idle"_s);
+        // Glance steps back: the idle time runs again from now, but `start` works at once.
         glance.setState(u"passive"_s);
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
         // A manual start overrides Glance.
-        idle(false);
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        QCOMPARE(cli({ u"stop"_s }).code, 0);
+        QCOMPARE(session(), u"idle"_s);
         glance.setState(u"interactive"_s);
         QCOMPARE(cli({ u"start"_s }).code, 0);
         QCOMPARE(session(), u"active"_s);
@@ -492,9 +502,11 @@ private Q_SLOTS:
         QVERIFY(startService());
         idle(true);
         QCOMPARE(sessionAfter(1500), u"idle"_s);
-        // Assist goes away: an absent peer counts as idle.
+        // Assist goes away: an absent peer counts as idle, and the idle time runs again from now.
         assist.unpublish();
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
     }
 
     void lockStopsAndRefusesStart()

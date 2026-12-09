@@ -35,6 +35,7 @@ enum class Blocker {
     VideoPaused,
     Glance,
     Assist,
+    IdleRestarted,
 };
 
 QString blockerName(Blocker blocker);
@@ -48,6 +49,9 @@ struct PolicyInputs {
     QString assistState = QStringLiteral("idle");
     QList<PlayerSnapshot> players;
     int pausedVideoTimeout = 300;
+    int idleTimeout = 300;
+    // How long ago the last hold (see `held`) let go, in milliseconds; -1 when none has.
+    qint64 releasedForMs = -1;
     bool startRequested = false; // a `start` command is being handled
 };
 
@@ -56,16 +60,36 @@ struct Decision {
     Blocker blocker = Blocker::None;
 };
 
+// Whether something holds Ambient back that, when it lets go, gives the user the whole idle time
+// again: an inhibition, a playing video, Glance interactive or fullscreen, Assist busy. The
+// compositor's idle time runs on while they hold (a film is longer than the idle time), so the
+// idle time is counted again from the moment the last of them lets go. A paused video is not a
+// hold: the idle time counts from the pause, and paused_video_timeout keeps Ambient away besides.
+bool held(const PolicyInputs &inputs);
+
+// When the last hold let go, from what `held` was at each evaluation.
+class HoldTracker {
+public:
+    // Records whether the inputs hold at `nowMs` (monotonic) and returns how long ago the last
+    // hold let go, for PolicyInputs::releasedForMs.
+    qint64 observe(bool holding, qint64 nowMs);
+
+private:
+    bool m_holding = false;
+    qint64 m_releasedAtMs = -1;
+};
+
 // The session that should exist given the inputs and the current session.
 //
 // Locked always ends everything. A manual start overrides idle, the enabled switch, inhibitions,
 // players and the peers, but not the lock; it lasts until input, `stop` or the lock. An idle
-// session starts only when nothing blocks it and ends when the user is back, when Ambient is
-// disabled, or when a video starts playing. Glance and Assist appearing above a running session
-// do not end it.
+// session starts only when nothing blocks it, and not before the idle time has passed again since
+// the last hold let go; it ends when the user is back, when Ambient is disabled, or when a video
+// starts playing. Glance and Assist appearing above a running session do not end it.
 Decision decide(const PolicyInputs &inputs, Session current);
 
-// Seconds until a paused video stops blocking, or -1 when no such wait is pending.
+// Seconds until a wait ends (a paused video stops blocking, or the idle time since the last hold
+// has passed), or -1 when no such wait is pending.
 int secondsUntilRecheck(const PolicyInputs &inputs);
 
 // Whether PolicyAgent's active inhibitions block the screen saver. Each entry is

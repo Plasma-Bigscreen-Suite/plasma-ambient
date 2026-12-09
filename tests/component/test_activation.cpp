@@ -170,10 +170,144 @@ private Q_SLOTS:
         f.idle.setIdle(true);
         QCOMPARE(f.controller.session(), Session::None);
         if (blocking == GlanceInteractive) {
-            // The blocker gone, the idle user gets Ambient.
+            // The blocker gone, the idle user gets Ambient after the whole idle time again.
             glance.setState(u"idle"_s);
-            QTRY_COMPARE(f.controller.session(), Session::Idle);
+            QTRY_COMPARE(f.controller.inputs().glanceState, u"idle"_s);
+            QCOMPARE(f.controller.session(), Session::None);
+            f.clock.advance(300000);
+            f.activation->refreshPlayers();
+            QCOMPARE(f.controller.session(), Session::Idle);
         }
+    }
+
+    // A film plays longer than the idle time: the compositor reports idle while it plays.
+    // When it ends, the user gets the whole idle time again, counted from the end.
+    void playbackEndGivesTheWholeIdleTimeAgain_data()
+    {
+        QTest::addColumn<bool>("vanish");
+        QTest::newRow("stopped") << false;
+        QTest::newRow("player gone without stopping") << true;
+    }
+
+    void playbackEndGivesTheWholeIdleTimeAgain()
+    {
+        QFETCH(bool, vanish);
+        Fixture f;
+        f.change({ { u"idle_timeout"_s, 180 } });
+        fake::FakeMprisPlayer video(u"stremio"_s);
+        video.status = u"Playing"_s;
+        QVERIFY(video.publish());
+        QTRY_COMPARE(f.controller.inputs().players.size(), 1);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Playing);
+        f.clock.advance(180000);
+        f.idle.setIdle(true);
+        QCOMPARE(f.controller.session(), Session::None);
+        f.clock.advance(2 * 3600 * 1000);
+        if (vanish) {
+            video.unpublish();
+            QTRY_VERIFY(f.controller.inputs().players.isEmpty());
+        } else {
+            video.setStatus(u"Stopped"_s);
+            QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Stopped);
+        }
+        QCOMPARE(f.controller.session(), Session::None);
+        QVERIFY(f.activation->recheckTimer().isActive());
+        QCOMPARE(f.activation->recheckTimer().interval(), 181000);
+        f.clock.advance(179000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::None);
+        f.clock.advance(1000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::Idle);
+        QVERIFY(!f.activation->recheckTimer().isActive());
+    }
+
+    // A key after the end of playback: the idle time counts from the key, as the compositor
+    // reports it.
+    void inputAfterPlaybackCountsFromTheInput()
+    {
+        Fixture f;
+        fake::FakeMprisPlayer video(u"vlc"_s);
+        video.status = u"Playing"_s;
+        QVERIFY(video.publish());
+        QTRY_COMPARE(f.controller.inputs().players.size(), 1);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Playing);
+        f.idle.setIdle(true);
+        video.setStatus(u"Stopped"_s);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Stopped);
+        f.clock.advance(100000);
+        f.idle.setIdle(false);
+        f.clock.advance(300000);
+        f.idle.setIdle(true);
+        QCOMPARE(f.controller.session(), Session::Idle);
+    }
+
+    // Several holds overlap: the idle time counts from the last one to let go.
+    void overlappingHoldsCountFromTheLast()
+    {
+        Fixture f;
+        fake::FakePolicyAgent agent;
+        agent.entries = { { u"idle"_s, u"org.example.Player"_s, u"playing"_s, u"block"_s, 0 } };
+        QVERIFY(
+            agent.publish(QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"agent"_s)));
+        QTRY_VERIFY(f.controller.inputs().inhibited);
+        fake::FakeMprisPlayer video(u"vlc"_s);
+        video.status = u"Playing"_s;
+        QVERIFY(video.publish());
+        QTRY_COMPARE(f.controller.inputs().players.size(), 1);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Playing);
+        f.idle.setIdle(true);
+        video.setStatus(u"Stopped"_s);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Stopped);
+        QVERIFY(!f.activation->recheckTimer().isActive());
+        f.clock.advance(600000);
+        agent.announce({ });
+        QTRY_VERIFY(!f.controller.inputs().inhibited);
+        QCOMPARE(f.controller.session(), Session::None);
+        QCOMPARE(f.activation->recheckTimer().interval(), 301000);
+        f.clock.advance(300000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::Idle);
+    }
+
+    // A paused film: the idle time counts from the pause, and the paused-video wait still holds.
+    void pausedFilmCountsFromThePause()
+    {
+        Fixture f;
+        f.change({ { u"paused_video_timeout"_s, 60 } });
+        fake::FakeMprisPlayer video(u"vlc"_s);
+        video.status = u"Playing"_s;
+        QVERIFY(video.publish());
+        QTRY_COMPARE(f.controller.inputs().players.size(), 1);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Playing);
+        f.idle.setIdle(true);
+        video.setStatus(u"Paused"_s);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Paused);
+        QCOMPARE(f.activation->recheckTimer().interval(), 61000);
+        f.clock.advance(61000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::None);
+        QCOMPARE(f.activation->recheckTimer().interval(), 240000);
+        f.clock.advance(239000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::Idle);
+    }
+
+    // `start` still starts at once while the idle time runs again.
+    void startWorksWhileTheIdleTimeRunsAgain()
+    {
+        Fixture f;
+        fake::FakeMprisPlayer video(u"vlc"_s);
+        video.status = u"Playing"_s;
+        QVERIFY(video.publish());
+        QTRY_COMPARE(f.controller.inputs().players.size(), 1);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Playing);
+        f.idle.setIdle(true);
+        video.setStatus(u"Stopped"_s);
+        QTRY_COMPARE(f.controller.inputs().players.first().status, Playback::Stopped);
+        QCOMPARE(f.controller.session(), Session::None);
+        QCOMPARE(f.run(u"start"_s), u"ok"_s);
+        QCOMPARE(f.controller.session(), Session::Manual);
     }
 
     void pausedVideoRecheckTimerStartsLater()
