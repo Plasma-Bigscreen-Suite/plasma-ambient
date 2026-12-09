@@ -61,6 +61,7 @@ private Q_SLOTS:
         QCOMPARE(blockerName(Blocker::VideoPaused), u"video_paused"_s);
         QCOMPARE(blockerName(Blocker::Glance), u"glance"_s);
         QCOMPARE(blockerName(Blocker::Assist), u"assist"_s);
+        QCOMPARE(blockerName(Blocker::IdleRestarted), u"idle_restarted"_s);
     }
 
     // The truth table: each row changes one input from `ready()` (or a few, where it matters
@@ -143,6 +144,32 @@ private Q_SLOTS:
         row("assist busy: no start", in, Session::None, Session::None, Blocker::Assist);
         row("assist above a session keeps it", in, Session::Idle, Session::Idle, Blocker::None);
 
+        // The idle time runs again from the moment the last hold let go.
+        in = ready();
+        in.idleTimeout = 180;
+        in.releasedForMs = 0;
+        row("hold just let go: no start", in, Session::None, Session::None, Blocker::IdleRestarted);
+        in.releasedForMs = 179999;
+        row("idle time not yet passed again: no start", in, Session::None, Session::None,
+            Blocker::IdleRestarted);
+        row("a running session is not ended by a let-go hold", in, Session::Idle, Session::Idle,
+            Blocker::None);
+        in.startRequested = true;
+        row("start works at once after a hold", in, Session::None, Session::Manual, Blocker::None);
+        in.startRequested = false;
+        in.releasedForMs = 180000;
+        row("idle time passed again: start", in, Session::None, Session::Idle, Blocker::None);
+        in.releasedForMs = -1;
+        row("nothing ever held: start", in, Session::None, Session::Idle, Blocker::None);
+        in.releasedForMs = 10;
+        in.idle = false;
+        row("not idle is named before the idle time", in, Session::None, Session::None,
+            Blocker::NotIdle);
+        in.idle = true;
+        in.players = { player(PlayerKind::Video, Playback::Paused, 5) };
+        row("paused video is named before the idle time", in, Session::None, Session::None,
+            Blocker::VideoPaused);
+
         in = ready();
         in.locked = true;
         row("locked: no start", in, Session::None, Session::None, Blocker::Locked);
@@ -212,6 +239,80 @@ private Q_SLOTS:
             player(PlayerKind::Video, Playback::Playing, 0),
             player(PlayerKind::Video, Playback::Paused, 400) };
         QCOMPARE(secondsUntilRecheck(inputs), 50);
+    }
+
+    void recheckWaitsForTheIdleTimeAfterAHold()
+    {
+        PolicyInputs inputs = ready();
+        inputs.idleTimeout = 180;
+        inputs.releasedForMs = 0;
+        QCOMPARE(secondsUntilRecheck(inputs), 180);
+        inputs.releasedForMs = 179001;
+        QCOMPARE(secondsUntilRecheck(inputs), 1);
+        inputs.releasedForMs = 178999;
+        QCOMPARE(secondsUntilRecheck(inputs), 2);
+        inputs.releasedForMs = 180000;
+        QCOMPARE(secondsUntilRecheck(inputs), -1);
+        // The sooner of a paused video and the idle time.
+        inputs.releasedForMs = 100000;
+        inputs.pausedVideoTimeout = 60;
+        inputs.players = { player(PlayerKind::Video, Playback::Paused, 30) };
+        QCOMPARE(secondsUntilRecheck(inputs), 30);
+        inputs.players = { player(PlayerKind::Video, Playback::Paused, 0) };
+        inputs.pausedVideoTimeout = 600;
+        QCOMPARE(secondsUntilRecheck(inputs), 80);
+        // Nothing to wait for while the user is present or something holds.
+        inputs.players = { };
+        inputs.idle = false;
+        QCOMPARE(secondsUntilRecheck(inputs), -1);
+        inputs.idle = true;
+        inputs.inhibited = true;
+        QCOMPARE(secondsUntilRecheck(inputs), -1);
+    }
+
+    void whatHolds()
+    {
+        PolicyInputs inputs = ready();
+        QVERIFY(!held(inputs));
+        inputs.players = { player(PlayerKind::Video, Playback::Paused, 1),
+            player(PlayerKind::Music, Playback::Playing),
+            player(PlayerKind::Video, Playback::Stopped) };
+        QVERIFY(!held(inputs));
+        inputs.glanceState = u"passive"_s;
+        QVERIFY(!held(inputs));
+        inputs.locked = true;
+        inputs.enabled = false;
+        QVERIFY(!held(inputs));
+
+        inputs = ready();
+        inputs.inhibited = true;
+        QVERIFY(held(inputs));
+        inputs = ready();
+        inputs.players = { player(PlayerKind::Video, Playback::Playing) };
+        QVERIFY(held(inputs));
+        for (const char *state : { "interactive", "fullscreen" }) {
+            inputs = ready();
+            inputs.glanceState = QString::fromLatin1(state);
+            QVERIFY(held(inputs));
+        }
+        inputs = ready();
+        inputs.assistState = u"listening"_s;
+        QVERIFY(held(inputs));
+    }
+
+    void holdTrackerCountsFromTheLastLetGo()
+    {
+        HoldTracker tracker;
+        QCOMPARE(tracker.observe(false, 1000), -1);
+        QCOMPARE(tracker.observe(false, 5000), -1);
+        QCOMPARE(tracker.observe(true, 6000), -1);
+        QCOMPARE(tracker.observe(true, 9000), -1);
+        QCOMPARE(tracker.observe(false, 10000), 0);
+        QCOMPARE(tracker.observe(false, 12500), 2500);
+        // Held again: the next let-go counts afresh.
+        QCOMPARE(tracker.observe(true, 13000), -1);
+        QCOMPARE(tracker.observe(false, 20000), 0);
+        QCOMPARE(tracker.observe(false, 21000), 1000);
     }
 
     void inhibitionsThatCount()

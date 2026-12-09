@@ -1,5 +1,7 @@
 #include "policy.h"
 
+#include <algorithm>
+
 namespace ambient {
 
 using namespace Qt::StringLiterals;
@@ -37,6 +39,7 @@ QString blockerName(Blocker blocker)
         "video_paused",
         "glance",
         "assist",
+        "idle_restarted",
     };
     return QString::fromLatin1(names[static_cast<int>(blocker)]);
 }
@@ -54,7 +57,26 @@ bool videoPlaying(const PolicyInputs &inputs)
 
 bool videoRecentlyPaused(const PolicyInputs &inputs)
 {
-    return secondsUntilRecheck(inputs) > 0;
+    for (const PlayerSnapshot &player : inputs.players) {
+        if (player.kind == PlayerKind::Video && player.status == Playback::Paused
+            && player.pausedForSeconds < inputs.pausedVideoTimeout)
+            return true;
+    }
+    return false;
+}
+
+bool glanceInFront(const PolicyInputs &inputs)
+{
+    return inputs.glanceState == "interactive"_L1 || inputs.glanceState == "fullscreen"_L1;
+}
+
+// Milliseconds left until the idle time has passed again since the last hold let go; 0 when it
+// has, or when nothing let go.
+qint64 idleTimeLeftMs(const PolicyInputs &inputs)
+{
+    if (inputs.releasedForMs < 0)
+        return 0;
+    return std::max<qint64>(0, qint64(inputs.idleTimeout) * 1000 - inputs.releasedForMs);
 }
 
 Blocker idleBlocker(const PolicyInputs &inputs)
@@ -69,14 +91,32 @@ Blocker idleBlocker(const PolicyInputs &inputs)
         return Blocker::VideoPlaying;
     if (videoRecentlyPaused(inputs))
         return Blocker::VideoPaused;
-    if (inputs.glanceState == "interactive"_L1 || inputs.glanceState == "fullscreen"_L1)
+    if (glanceInFront(inputs))
         return Blocker::Glance;
     if (inputs.assistState != "idle"_L1)
         return Blocker::Assist;
+    if (idleTimeLeftMs(inputs) > 0)
+        return Blocker::IdleRestarted;
     return Blocker::None;
 }
 
 } // namespace
+
+bool held(const PolicyInputs &inputs)
+{
+    return inputs.inhibited || videoPlaying(inputs) || glanceInFront(inputs)
+        || inputs.assistState != "idle"_L1;
+}
+
+qint64 HoldTracker::observe(bool holding, qint64 nowMs)
+{
+    if (holding)
+        m_releasedAtMs = -1;
+    else if (m_holding)
+        m_releasedAtMs = nowMs;
+    m_holding = holding;
+    return m_releasedAtMs < 0 ? -1 : nowMs - m_releasedAtMs;
+}
 
 Decision decide(const PolicyInputs &inputs, Session current)
 {
@@ -106,6 +146,14 @@ int secondsUntilRecheck(const PolicyInputs &inputs)
         const qint64 left = inputs.pausedVideoTimeout - player.pausedForSeconds;
         if (left > 0 && (wait < 0 || left < wait))
             wait = static_cast<int>(left);
+    }
+    // Only while the user is idle and nothing holds: otherwise a new idle report or the next
+    // change of the inputs decides.
+    const qint64 idleLeftMs = inputs.idle && !held(inputs) ? idleTimeLeftMs(inputs) : 0;
+    if (idleLeftMs > 0) {
+        const int idleLeft = static_cast<int>((idleLeftMs + 999) / 1000);
+        if (wait < 0 || idleLeft < wait)
+            wait = idleLeft;
     }
     return wait;
 }

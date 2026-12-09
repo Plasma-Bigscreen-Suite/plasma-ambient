@@ -2,12 +2,14 @@
 // the peers and the players, fed into the controller.
 #pragma once
 
+#include "policy.h"
 #include "ports.h"
 
 #include <QDBusConnection>
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 
 namespace ambient {
@@ -26,7 +28,8 @@ public:
     ~Activation() override;
 
     MprisWatcher &players() const { return *m_players; }
-    // Runs while a paused video blocks: it fires when the paused video stops blocking.
+    // Runs while a wait blocks: it fires when a paused video stops blocking, or when the idle time
+    // has passed again since the last hold let go.
     const QTimer &recheckTimer() const { return m_recheck; }
 
     // Reads the players' state into the policy again; the recheck timer calls it.
@@ -37,10 +40,14 @@ Q_SIGNALS:
 
 private:
     void applySettings();
+    // Changes the inputs, with how long ago the last hold let go, and schedules the next recheck.
+    void update(const std::function<void(PolicyInputs &)> &change);
     void scheduleRecheck();
 
     Controller &m_controller;
     IdleSource &m_idle;
+    const Clock &m_clock;
+    HoldTracker m_holds;
     std::unique_ptr<LockWatcher> m_lock;
     std::unique_ptr<InhibitionWatcher> m_inhibitions;
     std::unique_ptr<PeerWatcher> m_glance;
