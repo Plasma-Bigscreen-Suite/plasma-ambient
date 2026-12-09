@@ -220,6 +220,27 @@ private Q_SLOTS:
         QTRY_VERIFY(!app.controller().inputs().locked);
     }
 
+    // The suite's contract (section 10): OpenSettings fails with Error.Locked while locked.
+    void openSettingsWhileLockedIsAnError()
+    {
+        QTemporaryDir temp;
+        fake::FakeScreenSaver saver;
+        saver.active = true;
+        QVERIFY(saver.publish());
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus());
+        QCOMPARE(app.start(), kExitOk);
+        QTRY_VERIFY(app.controller().inputs().locked);
+        QSignalSpy open(&app.endpoint(), &DBusEndpoint::openSettingsRequested);
+        const QDBusMessage reply
+            = client().call(QDBusMessage::createMethodCall(
+                                service, path, u"org.bigscreen.Ambient.Local"_s, u"OpenSettings"_s),
+                QDBus::BlockWithGui);
+        QCOMPARE(reply.type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(reply.errorName(), u"org.bigscreen.Ambient.Error.Locked"_s);
+        QCOMPARE(open.size(), 0);
+        QVERIFY(!app.settingsWindow().window());
+    }
+
     void settingsWindowSeesTheBridgeAndTheCache()
     {
         QTemporaryDir temp;
