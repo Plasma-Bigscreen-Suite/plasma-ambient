@@ -68,7 +68,9 @@ private Q_SLOTS:
             u"show_music"_s, u"idle_timeout"_s, u"immich"_s, u"current"_s,
             // Beyond the contract, which allows more keys.
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
-            u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s };
+            u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s,
+            // Motion scenery: the setting and what can play.
+            u"scenery"_s, u"footage"_s };
         keys.sort();
         expected.sort();
         QCOMPARE(keys, expected);
@@ -110,6 +112,35 @@ private Q_SLOTS:
                 { u"unknown_size"_s, 1 }, { u"not_panorama"_s, 3 }, { u"showing_all"_s, true } }));
         QCOMPARE(state.value(u"immich"_s).toObject().value(u"configured"_s).toBool(), true);
         QCOMPARE(state.value(u"immich"_s).toObject().value(u"connected"_s).toBool(), false);
+    }
+
+    void footageReportsTheSceneryAndWhatCanPlay()
+    {
+        StateInputs inputs;
+        QJsonObject state = stateJson(inputs);
+        QCOMPARE(state.value(u"scenery"_s).toString(), u"photos"_s);
+        QCOMPARE(state.value(u"footage"_s).toObject(),
+            (QJsonObject { { u"available"_s, false }, { u"scene"_s, QJsonValue::Null },
+                { u"offline"_s, QJsonArray() } }));
+        inputs.settings
+            = configure(Settings(), { { u"scenery"_s, u"motion"_s } }, { u"all"_s }).settings;
+        inputs.footage = { true, u"rialto-beach-waves"_s, { u"fife-creek"_s } };
+        state = stateJson(inputs);
+        QCOMPARE(state.value(u"scenery"_s).toString(), u"motion"_s);
+        QCOMPARE(state.value(u"footage"_s).toObject(),
+            (QJsonObject { { u"available"_s, true }, { u"scene"_s, u"rialto-beach-waves"_s },
+                { u"offline"_s, QJsonArray { u"fife-creek"_s } } }));
+        // Footage on screen is a video with its title and credit.
+        MediaItem clip;
+        clip.key = u"scene-fife-creek"_s;
+        clip.kind = u"video"_s;
+        clip.title = u"Fife Creek"_s;
+        clip.region = u"California"_s;
+        clip.attribution = u"Missvain · CC BY 4.0 · Wikimedia Commons"_s;
+        QCOMPARE(currentJson(clip, false).toObject(),
+            (QJsonObject { { u"title"_s, u"Fife Creek"_s }, { u"region"_s, u"California"_s },
+                { u"attribution"_s, u"Missvain · CC BY 4.0 · Wikimedia Commons"_s },
+                { u"kind"_s, u"video"_s } }));
     }
 
     void immichDetailsHiddenUnlessExposed()

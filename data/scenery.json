@@ -1,0 +1,368 @@
+{
+  "format": 1,
+  "source": "Wikimedia Commons",
+  "verified": "2026-12-09",
+  "scenes": [
+    {
+      "id": "rialto-beach-waves",
+      "title": "Waves at Rialto Beach",
+      "place": "Olympic National Park, Washington, USA",
+      "kind": "shore",
+      "creator": "Sea Cow",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Rialto_Beach_Waves_2022.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Rialto_Beach_Waves_2022.webm/500px-Rialto_Beach_Waves_2022.webm.jpg",
+      "duration": 39.13,
+      "fps": 30.0,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Rialto_Beach_Waves_2022.webm",
+          "codec": "vp9",
+          "width": 3840,
+          "height": 2160,
+          "bytes": 162449321
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f3/Rialto_Beach_Waves_2022.webm/Rialto_Beach_Waves_2022.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 12332058
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f3/Rialto_Beach_Waves_2022.webm/Rialto_Beach_Waves_2022.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 1642174
+        }
+      ]
+    },
+    {
+      "id": "kalaloch-beach-sunset",
+      "title": "Sunset waves at Kalaloch",
+      "place": "Olympic Peninsula, Washington, USA",
+      "kind": "shore",
+      "creator": "Joe Mabel",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Waves_crashing_on_rocks_off_Beach_4,_Kalaloch_Beach,_Washington_01.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm/500px-Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm.jpg",
+      "duration": 46.56,
+      "fps": 29.97,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/2/24/Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 50828005
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/24/Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm/Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 27580275
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/24/Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm/Waves_crashing_on_rocks_off_Beach_4%2C_Kalaloch_Beach%2C_Washington_01.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 7919629
+        }
+      ]
+    },
+    {
+      "id": "apollo-beach-waves",
+      "title": "Waves at Apollo Beach",
+      "place": "Canaveral National Seashore, Florida, USA",
+      "kind": "shore",
+      "creator": "Trougnouf",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Waves_waving_at_Apollo_Beach_(Canaveral_National_Seashore,_Florida,_GEDC7077).webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm/500px-Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm.jpg",
+      "duration": 322.09,
+      "fps": 29.97,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/2/29/Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm",
+          "codec": "vp8",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 175878109
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/29/Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm/Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 152841058
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/29/Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm/Waves_waving_at_Apollo_Beach_%28Canaveral_National_Seashore%2C_Florida%2C_GEDC7077%29.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 39230890
+        }
+      ]
+    },
+    {
+      "id": "cattle-point-waves",
+      "title": "Waves at Cattle Point",
+      "place": "San Juan Islands, Washington, USA",
+      "kind": "shore",
+      "creator": "Nick Teague, BLM",
+      "licence": "Public domain",
+      "licence_url": "https://commons.wikimedia.org/wiki/Template:PD-USGov-BLM",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sunny_waves_at_Cattle_Point_(40789227201).webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Sunny_waves_at_Cattle_Point_%2840789227201%29.webm/500px-Sunny_waves_at_Cattle_Point_%2840789227201%29.webm.jpg",
+      "duration": 15.81,
+      "fps": 29.97,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/2/29/Sunny_waves_at_Cattle_Point_%2840789227201%29.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 27017530
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/29/Sunny_waves_at_Cattle_Point_%2840789227201%29.webm/Sunny_waves_at_Cattle_Point_%2840789227201%29.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 7984075
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/29/Sunny_waves_at_Cattle_Point_%2840789227201%29.webm/Sunny_waves_at_Cattle_Point_%2840789227201%29.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 2139534
+        }
+      ]
+    },
+    {
+      "id": "fife-creek",
+      "title": "Fife Creek among the redwoods",
+      "place": "Armstrong Redwoods State Natural Reserve, California, USA",
+      "kind": "stream",
+      "creator": "Missvain",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Fife_Creek_-_January_2023_-_Sarah_Stierch.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5a/Fife_Creek_-_January_2023_-_Sarah_Stierch.webm/500px-Fife_Creek_-_January_2023_-_Sarah_Stierch.webm.jpg",
+      "duration": 13.28,
+      "fps": 25.0,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/Fife_Creek_-_January_2023_-_Sarah_Stierch.webm",
+          "codec": "vp8",
+          "width": 3840,
+          "height": 2160,
+          "bytes": 70595921
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/5a/Fife_Creek_-_January_2023_-_Sarah_Stierch.webm/Fife_Creek_-_January_2023_-_Sarah_Stierch.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 7891152
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/5a/Fife_Creek_-_January_2023_-_Sarah_Stierch.webm/Fife_Creek_-_January_2023_-_Sarah_Stierch.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 2100048
+        }
+      ]
+    },
+    {
+      "id": "sonoma-creek",
+      "title": "Sonoma Creek",
+      "place": "Glen Ellen, California, USA",
+      "kind": "stream",
+      "creator": "Missvain",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm/500px-Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm.jpg",
+      "duration": 10.48,
+      "fps": 25.0,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/7/72/Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm",
+          "codec": "vp8",
+          "width": 3840,
+          "height": 2160,
+          "bytes": 53149652
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/7/72/Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm/Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 6830046
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/7/72/Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm/Sonoma_Creek_-_December_2022_-_Sarah_Stierch.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 1276619
+        }
+      ]
+    },
+    {
+      "id": "desolation-creek",
+      "title": "Desolation Creek from the air",
+      "place": "Oregon, USA",
+      "kind": "stream",
+      "creator": "Ecotrust",
+      "licence": "CC BY 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by/3.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Desolation_Creek_in_Oregon,_USA.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Desolation_Creek_in_Oregon%2C_USA.webm/500px-Desolation_Creek_in_Oregon%2C_USA.webm.jpg",
+      "duration": 174.25,
+      "fps": 29.98,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/9/92/Desolation_Creek_in_Oregon%2C_USA.webm",
+          "codec": "vp8",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 85799725
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/9/92/Desolation_Creek_in_Oregon%2C_USA.webm/Desolation_Creek_in_Oregon%2C_USA.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 110580291
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/9/92/Desolation_Creek_in_Oregon%2C_USA.webm/Desolation_Creek_in_Oregon%2C_USA.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 27597757
+        }
+      ]
+    },
+    {
+      "id": "delaneys-falls",
+      "title": "Delaneys Falls",
+      "place": "Preston, Tasmania, Australia",
+      "kind": "waterfall",
+      "creator": "Psypherium",
+      "licence": "CC0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Delaneys_Falls.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Delaneys_Falls.webm/500px-Delaneys_Falls.webm.jpg",
+      "duration": 41.0,
+      "fps": 30.0,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/8/8b/Delaneys_Falls.webm",
+          "codec": "vp9",
+          "width": 3840,
+          "height": 2160,
+          "bytes": 42975350
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/8b/Delaneys_Falls.webm/Delaneys_Falls.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 26334287
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/8b/Delaneys_Falls.webm/Delaneys_Falls.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 6968464
+        }
+      ]
+    },
+    {
+      "id": "korkeakoski-waterfalls",
+      "title": "Korkeakoski waterfalls",
+      "place": "Kuopio, Finland",
+      "kind": "waterfall",
+      "creator": "LKorhonen",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Korkeakoski_waterfalls.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Korkeakoski_waterfalls.webm/500px-Korkeakoski_waterfalls.webm.jpg",
+      "duration": 28.23,
+      "fps": 60.0,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/b/b6/Korkeakoski_waterfalls.webm",
+          "codec": "av1",
+          "width": 3840,
+          "height": 2160,
+          "bytes": 55580683
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b6/Korkeakoski_waterfalls.webm/Korkeakoski_waterfalls.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 21612905
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b6/Korkeakoski_waterfalls.webm/Korkeakoski_waterfalls.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 5554855
+        }
+      ]
+    },
+    {
+      "id": "rhaeadr-ewynnol",
+      "title": "Rhaeadr Ewynnol",
+      "place": "Betws-y-coed, Wales, UK",
+      "kind": "waterfall",
+      "creator": "Llywelyn2000",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Rhaeadr_Ewynnol,_Betws-y-coed_-_waterfall_in_Wales.webm",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm/500px-Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm.jpg",
+      "duration": 129.69,
+      "fps": 30.0,
+      "renditions": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm",
+          "codec": "av1",
+          "width": 3840,
+          "height": 2160,
+          "bytes": 493001588,
+          "bit_depth": 10
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/a1/Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm/Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm.1080p.vp9.webm",
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 65671530
+        },
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/a1/Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm/Rhaeadr_Ewynnol%2C_Betws-y-coed_-_waterfall_in_Wales.webm.480p.vp9.webm",
+          "codec": "vp9",
+          "width": 854,
+          "height": 480,
+          "bytes": 17789846
+        }
+      ]
+    }
+  ]
+}

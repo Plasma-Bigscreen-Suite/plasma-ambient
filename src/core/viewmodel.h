@@ -29,6 +29,15 @@ QString songLine(const QString &title, const QStringList &artists);
 // How far through the track, 0..1; 0 when the length is unknown.
 double progressFraction(qint64 positionUs, qint64 lengthUs);
 
+// Motion scenery as get_state reports it under `footage`.
+struct FootageStatus {
+    bool available = false; // a session would show the footage now
+    QString scene; // the scene in use; empty: none
+    QStringList offline; // the scenes downloaded for offline use
+
+    bool operator==(const FootageStatus &other) const = default;
+};
+
 struct StateInputs {
     QString version;
     bool ready = false;
@@ -40,6 +49,7 @@ struct StateInputs {
     bool immichConnected = false;
     std::optional<MediaItem> current;
     PictureCounts pictures;
+    FootageStatus footage;
 };
 
 // The full get_state result of contracts section 3. Names, URLs and keys never appear in it.
