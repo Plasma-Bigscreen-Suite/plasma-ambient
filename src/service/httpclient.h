@@ -1,6 +1,6 @@
 // Every request Ambient makes goes through here: one QNetworkAccessManager, a timeout, a size
-// cap, the User-Agent, redirects only to https (or within the same origin), TLS verification
-// always on, and URLs redacted in logs.
+// cap, the User-Agent, redirects only to https (or within the same origin; a request with headers
+// only on its own host), TLS verification always on, and URLs redacted in logs.
 #pragma once
 
 #include <QByteArray>
