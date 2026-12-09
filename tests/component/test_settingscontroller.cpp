@@ -10,6 +10,7 @@
 #include "testrandom.h"
 #include "updates.h"
 
+#include <QAccessible>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -1792,6 +1793,35 @@ private Q_SLOTS:
     }
 
     void connectedIsSaid() { QCOMPARE(connectionMessage(ImmichResult::Ok, { }), u"Connected"_s); }
+
+    void editorsHaveAccessibleLabelsAndKeepSecretsMasked()
+    {
+        Fixture f;
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QVERIFY(window.open());
+        auto *view = qobject_cast<QQuickView *>(window.window());
+        QVERIFY(view);
+        for (const QString &key : { u"immich_server"_s, u"immich_key"_s }) {
+            auto *model = window.model();
+            model->locate(key);
+            model->key(Qt::Key_Return);
+            auto *entry = view->rootObject()->findChild<QQuickItem *>(u"settingsEntry"_s);
+            QVERIFY(entry);
+            QTRY_VERIFY(entry->hasActiveFocus());
+            auto *accessible = QAccessible::queryAccessibleInterface(entry);
+            QVERIFY(accessible);
+            QCOMPARE(accessible->role(), QAccessible::EditableText);
+            QCOMPARE(accessible->text(QAccessible::Name), model->pageTitle());
+            QCOMPARE(entry->property("placeholderText").toString(), model->editPlaceholder());
+            if (model->editSecret()) {
+                QCOMPARE(entry->property("echoMode").toInt(), 2);
+                entry->setProperty("text", u"audit-secret"_s);
+                QVERIFY(accessible->state().passwordEdit);
+                QVERIFY(!accessible->text(QAccessible::Value).contains(u"audit-secret"_s));
+            }
+            model->key(Qt::Key_Escape);
+        }
+    }
 
     void openSettingsCreatesOneWindowAndBackClosesIt()
     {

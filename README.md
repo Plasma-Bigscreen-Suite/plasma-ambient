@@ -76,3 +76,14 @@ the network is down. With an empty cache and no network it shows a slow colour g
 
 MIT, see [LICENSE](LICENSE). `protocols/ext-idle-notify-v1.xml` is the Wayland protocol's own
 text under its MIT licence.
+
+### Shared Qt settings controls
+
+Settings text entry uses Qt Quick Controls Basic TextField, matching the editor migration in
+Glance. Qt provides placeholder rendering and the accessible editable-text interface; the
+existing settings controller still owns remote keys, validation, Save/Cancel, focus return and
+on-screen-keyboard policy. The application keeps its TV focus outline, sizing and overscan.
+QuickControls2 is required explicitly at configure/link time. Password masking and write-only
+secret handling stay in place; accessible labels use the field title, never its secret value.
+This advances audit finding LRS-12 without introducing a shared service or changing settings.
+Physical remote, deployed input-method and screen-reader checks remain rollout validation.
