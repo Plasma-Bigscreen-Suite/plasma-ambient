@@ -643,11 +643,17 @@ Item {
                                  - 2 * sceneryView.spacing)
                 active: root.settings.page === "watch"
                 source: "ScenePreview.qml"
-                onLoaded: scenePreview.item.source = Qt.binding(() => root.settings.watchSource)
                 onStatusChanged: {
                     if (scenePreview.status === Loader.Error)
                         root.settings.watchFailed();
                 }
+            }
+
+            Binding {
+                target: scenePreview.item
+                property: "source"
+                value: root.settings.watchSource
+                when: scenePreview.status === Loader.Ready
             }
 
             Connections {
