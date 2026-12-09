@@ -521,8 +521,10 @@ private Q_SLOTS:
         const CliResult refused = cli({ u"start"_s });
         QCOMPARE(refused.code, 1);
         QCOMPARE(refused.error(), u"locked"_s);
-        // The settings window is refused too, without an error to the caller.
-        QCOMPARE(cli({ u"settings"_s }).code, 0);
+        // The settings window is refused too, with the contract's Error.Locked.
+        const CliResult settings = cli({ u"settings"_s });
+        QCOMPARE(settings.code, 1);
+        QCOMPARE(settings.err, u"plasma-ambient: the session is locked\n"_s);
         screenSaver.setActive(false);
         QTRY_COMPARE_WITH_TIMEOUT(cli({ u"start"_s }).code, 0, 10000);
         QCOMPARE(session(), u"active"_s);
