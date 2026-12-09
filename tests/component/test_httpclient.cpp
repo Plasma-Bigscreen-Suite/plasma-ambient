@@ -232,8 +232,8 @@ private Q_SLOTS:
     }
 
     // The Immich key travels in a header, and QNetworkAccessManager sends every header again
-    // to where a redirect points: a request that carries one follows redirects only on its
-    // own server, while one without still follows to any https server.
+    // to where a redirect points: a request that carries one follows redirects only within its
+    // origin, while one without still follows to any https server.
     void headersStayOnTheirServer()
     {
         QTemporaryDir dir;
@@ -264,6 +264,13 @@ private Q_SLOTS:
         QCOMPARE(server.requests.last().headers.value("x-api-key"), QByteArray("the-key"));
 
         keyed.url = server.url(u"/away"_s);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"refused a redirect"_s));
+        QCOMPARE(fetch(client, keyed).kind, HttpReply::Network);
+        QVERIFY(elsewhere.requests.isEmpty());
+        // Another port of the same host is another server too.
+        server.route(u"/port"_s,
+            { 302, { }, { { "Location", elsewhere.url(u"/x"_s).toString().toUtf8() } } });
+        keyed.url = server.url(u"/port"_s);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"refused a redirect"_s));
         QCOMPARE(fetch(client, keyed).kind, HttpReply::Network);
         QVERIFY(elsewhere.requests.isEmpty());
