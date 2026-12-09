@@ -28,8 +28,11 @@ uninstalling: [docs/install.md](docs/install.md).
 ## Use
 
 Ambient starts by itself after five minutes without input, unless a video is playing, Glance shows
-something interactive or fullscreen, or Assist is busy. Music does not stop it. Locking the
-session stops it, and it does not start while the session is locked. Any key ends it.
+something interactive or fullscreen, or Assist is busy. When they end (a film ends or its player
+closes), the five minutes count again from that moment, or from the last key if that is later: it
+does not start the moment a long film ends. A paused video counts from the pause. Music does not
+stop it. Locking the session stops it, and it does not start while the session is locked. Any key
+ends it.
 
 To change what it shows, open **Ambient Settings** from the application list. It is made for the
 remote (arrows, OK and Back): a status card on top, the sections on the left, every setting with a

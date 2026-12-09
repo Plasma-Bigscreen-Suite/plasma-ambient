@@ -60,9 +60,9 @@ Every change is saved at once and applies without a restart.
 | --- | --- | --- | --- |
 | General | Preview now | | Starts Ambient now; any key ends it and the settings come back |
 | General | Start when idle | `enabled` | On (default), Off. Off still allows `plasma-ambient start`. |
-| General | Start after | `idle_timeout` | 30 seconds to 24 hours without input, default 5 minutes |
+| General | Start after | `idle_timeout` | 30 seconds to 24 hours without input, default 5 minutes; counted again from the end of whatever kept Ambient away (a playing video, a keep-awake request, Glance, Assist) |
 | General | Keep-awake requests | `idle_source` | Respected (default): an application asking the screen to stay on keeps Ambient away. Ignored: only input counts. |
-| General | Paused video waits | `paused_video_timeout` | Not at all to 24 hours, default 5 minutes: how long a paused video keeps Ambient away |
+| General | Paused video waits | `paused_video_timeout` | Not at all to 24 hours, default 5 minutes: how long a paused video keeps Ambient away; the idle time counts from the pause, so Ambient comes after the longer of the two |
 | Pictures | Pictures from | `source` | Scenic collections (default), Immich |
 | Pictures | Scenery | `scenery` | Photos (default, `photos`), Moving footage (`motion`): silent footage of shores, streams and waterfalls streamed from Wikimedia Commons instead of the photos; see [scenery.md](scenery.md) |
 | Pictures | Scene | `scene` | The scene of the footage, chosen in the list of scenes (with thumbnails, a preview, and Download for offline use); none chosen means the first one. Only the television sets it. |

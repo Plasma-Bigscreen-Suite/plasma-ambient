@@ -16,6 +16,7 @@ void applyToInputs(const Settings &settings, PolicyInputs &inputs)
 {
     inputs.enabled = settings.enabled();
     inputs.pausedVideoTimeout = settings.pausedVideoTimeout();
+    inputs.idleTimeout = settings.idleTimeout();
 }
 
 } // namespace
