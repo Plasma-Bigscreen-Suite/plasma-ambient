@@ -7,6 +7,7 @@
 #include "motion.h"
 #include "nowplaying.h"
 #include "ports.h"
+#include "scenery.h"
 #include "settings.h"
 
 #include <QColor>
@@ -83,6 +84,10 @@ class ViewBridge : public QObject {
     Q_PROPERTY(double marginX READ marginX NOTIFY layoutChanged)
     Q_PROPERTY(double marginY READ marginY NOTIFY layoutChanged)
     Q_PROPERTY(double unit READ unit NOTIFY layoutChanged)
+    // Where the video item sits and how it pans (scenery.h ScenePan): {"x", "y", "width",
+    // "height", "toX", "sweepMs"} in view pixels; sweepMs 0 keeps it at x. A cached video fills
+    // the view.
+    Q_PROPERTY(QVariantMap pan READ pan NOTIFY panChanged)
     // false while the window is not exposed (display off): animations pause.
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 
@@ -132,6 +137,9 @@ public:
     double marginY() const;
     double unit() const;
     bool running() const;
+    QVariantMap pan() const;
+    // The slide is motion scenery.
+    bool scene() const { return m_scene; }
 
     void setSettings(const Settings &settings);
     // The view's size in logical pixels, and its device pixel ratio.
@@ -140,6 +148,8 @@ public:
     // A picture from the cache. `imageSize` may be empty when not known yet.
     void showPicture(const QString &file, const MediaItem &item);
     void showFallback();
+    // Motion scenery: `source` is the stream (or the offline copy), `item` its credits and size.
+    void showScene(const QUrl &source, const MediaItem &item);
     // Reads the clock again; also called by the minute timer.
     void refreshClock();
     // The players' tracks, in the order they started playing.
@@ -170,13 +180,20 @@ Q_SIGNALS:
     void pictureFailed();
     // The view cannot play videos (Qt Multimedia is missing); the slideshow stops fetching them.
     void videoUnavailable();
+    void panChanged();
+    // Motion scenery: a frame reached the screen, or the player failed.
+    void sceneFrame();
+    void sceneFailed();
 
 public Q_SLOTS:
     void reportPictureFailed();
     void reportVideoUnavailable();
+    // Every frame the video layer gets, for the smoothness check.
+    void reportVideoFrame();
 
 private:
     void planTransforms(double progress);
+    void planPan();
     void armClockTimer();
     void armOverlayTimer();
     void overlayUpdated();
@@ -192,6 +209,8 @@ private:
     bool m_hasPicture = false;
     bool m_video = false;
     bool m_videoUnavailable = false;
+    bool m_scene = false;
+    ScenePan m_pan;
     QUrl m_source;
     ItemTransform m_from;
     ItemTransform m_to;

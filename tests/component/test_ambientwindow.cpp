@@ -344,6 +344,53 @@ private Q_SLOTS:
         QVERIFY(!f.bridge.video());
     }
 
+    // Motion scenery: wider than the screen, it covers the view and pans; the layer reports its
+    // frames, or the player's failure, to the bridge as the scene's.
+    void sceneryCoversAndPans()
+    {
+        Fixture f;
+        f.start();
+        QTRY_VERIFY(f.window.exposed());
+        auto *view = qobject_cast<QQuickView *>(f.window.window());
+        f.bridge.setViewSize({ 1920, 1080 });
+        QObject *layer = view->rootObject()->findChild<QObject *>(u"videoLayer"_s);
+        QVERIFY(layer);
+        auto *frame = view->rootObject()->findChild<QQuickItem *>(u"videoFrame"_s);
+        auto *move = view->rootObject()->findChild<QObject *>(u"panMove"_s);
+        QVERIFY(frame && move);
+        QSignalSpy failed(&f.bridge, &ViewBridge::sceneFailed);
+        QSignalSpy shown(&f.bridge, &ViewBridge::sceneFrame);
+        MediaItem scene = picture(QSize(2520, 1080));
+        scene.kind = u"video"_s;
+        QTemporaryDir dir;
+        const QUrl missing = QUrl::fromLocalFile(dir.filePath(u"scene.webm"_s));
+        f.bridge.showScene(missing, scene);
+        QVERIFY(f.bridge.scene());
+        QCOMPARE(layer->property("source").toUrl(), missing);
+        QCOMPARE(f.bridge.pan().value(u"toX"_s).toDouble(), -600.0);
+        QCOMPARE(frame->height(), 1080.0);
+        QCOMPARE(frame->width(), 2520.0);
+        QVERIFY(move->property("running").toBool());
+        // The file is not there: the player fails, as the scene's failure.
+        QTRY_VERIFY(failed.size() >= 1);
+        QCOMPARE(shown.size(), 0);
+        f.bridge.reportVideoFrame();
+        QCOMPARE(shown.size(), 1);
+        // Reduced motion: still, centred.
+        const ConfigureResult result
+            = configure(f.controller.settings(), { { u"motion"_s, u"reduced"_s } }, { });
+        f.bridge.setSettings(result.settings);
+        QCOMPARE(frame->x(), -300.0);
+        QVERIFY(!move->property("running").toBool());
+        // A picture again: no scene; its frames are no scene's.
+        f.bridge.showPicture(writeImage(dir), picture(QSize(64, 36)));
+        QVERIFY(!f.bridge.scene());
+        f.bridge.reportVideoFrame();
+        QCOMPARE(shown.size(), 1);
+        f.bridge.showFallback();
+        QVERIFY(!f.bridge.scene());
+    }
+
     void bridgeExposesClockAndDrift()
     {
         fake::FakeClock clock;

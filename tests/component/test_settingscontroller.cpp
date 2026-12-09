@@ -1,16 +1,26 @@
 #include "controller.h"
+#include "fakeclock.h"
+#include "fakehttp.h"
 #include "fakeimmich.h"
 #include "fakesystemd.h"
 #include "httpclient.h"
 #include "immichclient.h"
+#include "motionscenery.h"
+#include "offlinestore.h"
+#include "rangedfile.h"
+#include "scenethumbnails.h"
 #include "settingscontroller.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
+#include "streamrelay.h"
 #include "stubhome.h"
 #include "testrandom.h"
 #include "updates.h"
+#include "viewbridge.h"
 
+#include <QBuffer>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
@@ -35,6 +45,55 @@ using fake::FakeImmich;
 
 namespace {
 
+// tests/fixtures/scenery/tiny.webm: 3 s of ffmpeg's testsrc2 pattern, 320x180, VP9, made with
+// ffmpeg for these tests.
+QByteArray tinyFootage()
+{
+    QFile file(QStringLiteral(AMBIENT_FIXTURES "/scenery/tiny.webm"));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+QJsonObject sceneJson(const fake::FakeHttp &host, const QString &id, const QJsonArray &copies)
+{
+    return { { u"id"_s, id }, { u"title"_s, u"The "_s + id }, { u"place"_s, u"Somewhere"_s },
+        { u"kind"_s, u"stream"_s }, { u"creator"_s, u"Someone"_s }, { u"licence"_s, u"CC0"_s },
+        { u"licence_url"_s, u"https://creativecommons.org/publicdomain/zero/1.0/"_s },
+        { u"source_url"_s, u"https://commons.wikimedia.org/wiki/File:"_s + id + u".webm"_s },
+        { u"thumbnail"_s, host.url(u"/thumb/"_s + id + u".jpg"_s).toString() },
+        { u"duration"_s, 3.0 }, { u"fps"_s, 10.0 }, { u"renditions"_s, copies } };
+}
+
+QByteArray thumbnailJpeg()
+{
+    QImage image(64, 36, QImage::Format_RGB32);
+    image.fill(Qt::darkGreen);
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "JPG");
+    return data;
+}
+
+// Two scenes that play here (the tiny footage) and one whose only copy no television decodes.
+Catalogue sceneryCatalogue(const fake::FakeHttp &host)
+{
+    const qint64 bytes = tinyFootage().size();
+    const auto copy = [&](const QString &path, int height, const QString &codec) {
+        return QJsonObject { { u"url"_s, host.url(path).toString() }, { u"codec"_s, codec },
+            { u"width"_s, height * 16 / 9 }, { u"height"_s, height },
+            { u"bytes"_s, double(bytes) } };
+    };
+    const QJsonArray scenes { sceneJson(host, u"brook"_s, { copy(u"/tiny.webm"_s, 180, u"vp9"_s) }),
+        sceneJson(host, u"falls"_s, { copy(u"/tiny.webm"_s, 180, u"vp9"_s) }),
+        sceneJson(host, u"huge"_s, { copy(u"/huge.webm"_s, 4320, u"av1"_s) }) };
+    QString problem;
+    return *parseCatalogue(
+        QJsonDocument(QJsonObject { { u"format"_s, 1 }, { u"verified"_s, u"2026-12-09"_s },
+                          { u"scenes"_s, scenes } })
+            .toJson(),
+        { host.origin() }, &problem);
+}
+
 struct Fixture {
     explicit Fixture(const QString &directory = QString())
         : store(directory.isEmpty() ? temp.filePath(u"config"_s) : directory),
@@ -50,7 +109,8 @@ struct Fixture {
                     immich.setServer(
                         normaliseServerUrl(secrets.immichUrl, &problem), secrets.immichApiKey);
                 },
-            [this] { return bytes; }, [this] { ++cleared; }, [this] { return screen; } };
+            [this] { return bytes; }, [this] { ++cleared; }, [this] { return screen; }, &scenery,
+            &thumbnails };
     }
 
     // Puts the cursor on the row of `key` and returns the row.
@@ -112,6 +172,20 @@ struct Fixture {
     bool systemdUp = systemd.publish();
     Updates updates { QDBusConnection::sessionBus(), QDBusConnection(QString()), temp.path(),
         u"0.2.0"_s };
+    // Motion scenery, from a local host: the footage, its thumbnails.
+    fake::FakeHttp host;
+    bool served = [this] {
+        host.setHandler(fake::rangedFile("/tiny.webm", tinyFootage()));
+        host.route(u"/thumb/brook.jpg"_s, { 200, thumbnailJpeg() });
+        return true;
+    }();
+    fake::FakeClock clock;
+    ViewBridge bridge { clock, ambient::test::fixed(0.5) };
+    Catalogue catalogue = sceneryCatalogue(host);
+    StreamRelay relay { { host.origin() }, 4e9 };
+    OfflineStore offline { temp.filePath(u"offline-scenery"_s), clock, { host.origin() }, 4e9 };
+    MotionScenery scenery { catalogue, relay, offline, bridge, controller, clock };
+    SceneThumbnails thumbnails { http, catalogue };
     SettingsController model;
 };
 
@@ -184,8 +258,8 @@ private Q_SLOTS:
         const QList<QStringList> expected {
             { u"preview"_s, u"enabled"_s, u"idle_timeout"_s, u"idle_source"_s,
                 u"paused_video_timeout"_s },
-            { u"source"_s, u"collection"_s, u"min_resolution"_s, u"picture_shape"_s, u"style"_s,
-                u"interval"_s },
+            { u"source"_s, u"scenery"_s, u"scene"_s, u"collection"_s, u"min_resolution"_s,
+                u"picture_shape"_s, u"style"_s, u"interval"_s },
             { u"show_clock"_s, u"show_date"_s, u"show_music"_s, u"motion"_s, u"overscan"_s,
                 u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s,
                 u"relocate_minutes"_s },
@@ -630,7 +704,7 @@ private Q_SLOTS:
         QCOMPARE(f.model.item(), 0);
         f.choose(u"Pan"_s);
         QCOMPARE(f.model.page(), u"rows"_s);
-        QCOMPARE(f.model.row(), 4); // back on the row
+        QCOMPARE(f.model.row(), 6); // back on the row
         QCOMPARE(f.controller.settings().style(), u"pan"_s);
         QCOMPARE(f.model.message(), u"Saved"_s);
         f.press(Qt::Key_Return);
@@ -1857,6 +1931,316 @@ private Q_SLOTS:
         QVERIFY(!window.previewing());
     }
 
+    // The scene row opens the browser; a scene's page offers Preview, Use and the offline copy.
+    void scenesAreBrowsedAndChosen()
+    {
+        Fixture f;
+        QCOMPARE(f.value(u"scenery"_s), u"Photos"_s);
+        QCOMPARE(f.value(u"scene"_s), u"The brook"_s);
+        QVERIFY(f.model.hint().contains(u"OK: browse the scenes"_s));
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"scenes"_s);
+        QCOMPARE(f.model.item(), 0);
+        QCOMPARE(f.model.pageTitle(), u"Motion scenery"_s);
+        QVERIFY(f.model.pageHint().contains(u"nothing is kept unless you download it"_s));
+        QCOMPARE(f.model.scenes().size(), 3);
+        QTRY_VERIFY(f.thumbnails.has(u"brook"_s));
+        QVariantList scenes = f.model.scenes();
+        QCOMPARE(keysOf(scenes, "id"), (QStringList { u"brook"_s, u"falls"_s, u"huge"_s }));
+        QVariantMap brook = scenes.first().toMap();
+        QCOMPARE(brook.value(u"label"_s).toString(), u"The brook"_s); // photos are in use
+        QCOMPARE(brook.value(u"line"_s).toString(), u"Somewhere · 3 s, 180p, 1 MB"_s);
+        QCOMPARE(brook.value(u"attribution"_s).toString(), u"Someone · CC0 · Wikimedia Commons"_s);
+        QCOMPARE(brook.value(u"thumbnail"_s).toString(), u"image://scenery/brook?1"_s);
+        QCOMPARE(
+            scenes.at(1).toMap().value(u"thumbnail"_s).toString(), u"image://scenery/falls?0"_s);
+        QCOMPARE(scenes.at(2).toMap().value(u"line"_s).toString(),
+            u"Somewhere · 3 s, no copy plays here"_s);
+
+        // A scene no television here decodes: nothing to preview or download.
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"scene"_s);
+        QCOMPARE(f.model.pageTitle(), u"The huge"_s);
+        QCOMPARE(f.labels(),
+            (QStringList { u"Preview"_s, u"Use this scene"_s,
+                u"Download for offline use (no copy plays here)"_s }));
+        QVERIFY(f.model.hint().contains(u"Back: the list of scenes"_s));
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"No copy of this scene plays here"_s);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"No copy of this scene plays here"_s);
+        QCOMPARE(f.offline.downloading(), QString());
+
+        // Back to the list, the first scene, Use this scene.
+        f.press(Qt::Key_Back);
+        QCOMPARE(f.model.page(), u"scenes"_s);
+        QCOMPARE(f.model.item(), 2);
+        f.press(Qt::Key_Up);
+        f.press(Qt::Key_Up);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Moving footage: The brook"_s);
+        QCOMPARE(f.controller.settings().scenery(), u"motion"_s);
+        QCOMPARE(f.controller.settings().scene(), u"brook"_s);
+        QCOMPARE(f.labels().at(1), u"In use"_s);
+        QCOMPARE(f.model.scenes().first().toMap().value(u"label"_s).toString(),
+            u"The brook  (in use)"_s);
+        QVERIFY(f.model.scenes().first().toMap().value(u"chosen"_s).toBool());
+        f.press(Qt::Key_Back);
+        f.press(Qt::Key_Back);
+        QCOMPARE(f.model.page(), u"rows"_s);
+        QCOMPARE(f.value(u"scenery"_s), u"Moving footage"_s);
+    }
+
+    // Preview streams through memory; Back returns to the list without choosing; OK chooses.
+    void previewStreamsAndBackDoesNotChoose()
+    {
+        Fixture f;
+        f.at(u"scene"_s);
+        f.press(Qt::Key_Return); // the list
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return); // the falls
+        f.press(Qt::Key_Return); // Preview
+        QCOMPARE(f.model.page(), u"watch"_s);
+        QCOMPARE(f.model.pageTitle(), u"The falls"_s);
+        QCOMPARE(f.model.message(), u"Streaming; nothing is kept unless you download it"_s);
+        QCOMPARE(f.model.watchSource().host(), u"127.0.0.1"_s);
+        QCOMPARE(f.relay.streams(), 1);
+        QVERIFY(f.model.hint().contains(u"OK: use this scene"_s));
+        QVERIFY(!f.press(Qt::Key_Down)); // nothing to move on
+        f.press(Qt::Key_Back);
+        QCOMPARE(f.model.page(), u"scenes"_s);
+        QCOMPARE(f.model.item(), 1);
+        QCOMPARE(f.relay.streams(), 0);
+        QVERIFY(f.model.watchSource().isEmpty());
+        QCOMPARE(f.controller.settings().scenery(), u"photos"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"watch"_s);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"scenes"_s);
+        QCOMPARE(f.controller.settings().scene(), u"falls"_s);
+        QCOMPARE(f.controller.settings().scenery(), u"motion"_s);
+        QCOMPARE(f.relay.streams(), 0);
+        // Nothing was kept (test_streamrelay looks at every folder).
+        QVERIFY(!QFile::exists(f.offline.directory()));
+        QDirIterator files(f.temp.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (files.hasNext())
+            QVERIFY2(!files.next().endsWith(u".webm"_s), qPrintable(files.filePath()));
+
+        // The player failing, or the stream, ends the preview.
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"watch"_s);
+        f.model.watchFailed();
+        QCOMPARE(f.model.page(), u"scenes"_s);
+        QVERIFY(f.model.message().startsWith(u"The preview cannot play"_s));
+        f.model.watchFailed(); // not watching: nothing
+        QCOMPARE(f.model.page(), u"scenes"_s);
+        f.host.setHandler([](const fake::SeenRequest &) { return fake::Response { 404, "no" }; });
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"watch"_s);
+        QTRY_COMPARE(f.model.page(), u"scenes"_s);
+        QCOMPARE(f.relay.streams(), 0);
+        // A stream that is not the preview's failing changes nothing.
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        Q_EMIT f.relay.failed(QUrl(u"http://127.0.0.1:1/x.webm"_s));
+        QCOMPARE(f.model.page(), u"watch"_s);
+    }
+
+    // The window plays the preview (muted, from the relay) where Qt Multimedia is installed.
+    void thePreviewPlaysInTheWindow()
+    {
+        Fixture f;
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QVERIFY(window.open());
+        auto *view = qobject_cast<QQuickView *>(window.window());
+        QVERIFY(QTest::qWaitForWindowExposed(view));
+        SettingsController &model = *window.model();
+        model.locate(u"scene"_s);
+        model.key(Qt::Key_Return);
+        model.key(Qt::Key_Return);
+        model.key(Qt::Key_Return);
+        QCOMPARE(model.page(), u"watch"_s);
+        auto *loader = view->rootObject()->findChild<QQuickItem *>(u"settingsScenePreview"_s);
+        QVERIFY(loader);
+        QTRY_COMPARE(loader->property("status").toInt(), 1); // Loader.Ready
+        auto *preview = loader->property("item").value<QQuickItem *>();
+        QCOMPARE(preview->property("source").toUrl(), model.watchSource());
+        keep(window, u"scene-preview"_s);
+        QTest::qWait(2000);
+        QCOMPARE(model.page(), u"watch"_s); // it plays
+        QTRY_VERIFY(f.host.count("/tiny.webm") >= 1);
+        model.key(Qt::Key_Back);
+        QTRY_COMPARE(loader->property("status").toInt(), 0); // unloaded
+        QCOMPARE(f.relay.streams(), 0);
+        window.close();
+    }
+
+    void closingTheWindowEndsThePreview()
+    {
+        Fixture f;
+        {
+            SettingsController model(f.controller, f.store, f.immich, f.updates, f.hooks());
+            model.locate(u"scene"_s);
+            model.key(Qt::Key_Return);
+            model.key(Qt::Key_Return);
+            model.key(Qt::Key_Return);
+            QCOMPARE(model.page(), u"watch"_s);
+            QCOMPARE(f.relay.streams(), 1);
+        }
+        QCOMPARE(f.relay.streams(), 0);
+    }
+
+    void aPreviewThatCannotStreamSaysSo()
+    {
+        Fixture f;
+        StreamRelay closed({ u"https://example.org"_s }, 4e9);
+        MotionScenery scenery(f.catalogue, closed, f.offline, f.bridge, f.controller, f.clock);
+        SettingsHooks hooks = f.hooks();
+        hooks.scenery = &scenery;
+        SettingsController model(f.controller, f.store, f.immich, f.updates, hooks);
+        model.locate(u"scene"_s);
+        model.key(Qt::Key_Return);
+        model.key(Qt::Key_Return);
+        model.key(Qt::Key_Return);
+        QCOMPARE(model.page(), u"scene"_s);
+        QCOMPARE(model.message(), u"The footage cannot be streamed"_s);
+    }
+
+    // "Download for offline use" with its size, its progress, cancelling it, the copy playing
+    // in the preview, and removing it.
+    void aSceneIsDownloadedForOfflineUse()
+    {
+        Fixture f;
+        f.at(u"scene"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return); // the brook
+        QCOMPARE(f.labels().at(2), u"Download for offline use (1 MB)"_s);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        QSignalSpy finished(&f.offline, &OfflineStore::finished);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Downloading The brook (1 MB)"_s);
+        // Another one waits for this one.
+        f.press(Qt::Key_Back);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QVERIFY(f.model.message() == u"Another download is running"_s
+            || f.model.message() == u"Downloaded The brook for offline use"_s);
+        QVERIFY(finished.size() == 1 || finished.wait(10000));
+        QCOMPARE(f.model.message(), u"Downloaded The brook for offline use"_s);
+        f.press(Qt::Key_Back);
+        f.press(Qt::Key_Up);
+        QCOMPARE(f.model.scenes().first().toMap().value(u"line"_s).toString(),
+            u"Somewhere · 3 s, 180p, 1 MB · Downloaded"_s);
+        QVERIFY(f.model.pageHint().contains(
+            u"Downloaded: 1 (1 MB, apart from the space for pictures)"_s));
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels().at(2), u"Remove download (1 MB)"_s);
+        // The preview plays the file.
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"Playing the offline copy"_s);
+        QVERIFY(f.model.watchSource().isLocalFile());
+        QCOMPARE(f.relay.streams(), 0);
+        f.press(Qt::Key_Back);
+        f.press(Qt::Key_Return);
+        // Removing asks first.
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"confirm"_s);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.page(), u"scene"_s);
+        QCOMPARE(f.model.item(), 2);
+        QCOMPARE(f.model.message(), u"The download of The brook was removed"_s);
+        QVERIFY(f.offline.scenes().isEmpty());
+        QCOMPARE(
+            QDir(f.offline.directory()).entryList(QDir::Files), QStringList { u"index.json"_s });
+    }
+
+    void aDownloadIsCancelledOrFails()
+    {
+        Fixture f;
+        f.host.setHandler([](const fake::SeenRequest &) {
+            return fake::Response { 200, tinyFootage(), { }, 3000 };
+        });
+        f.at(u"scene"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.labels().at(2), u"Cancel download (1 MB of 1 MB)"_s);
+        QVERIFY(f.model.scenes().first().toMap().value(u"line"_s).toString().endsWith(
+            u" · Downloading 0 %"_s));
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"The download was cancelled"_s);
+        QCOMPARE(f.labels().at(2), u"Download for offline use (1 MB)"_s);
+        // The host refuses.
+        f.host.setHandler([](const fake::SeenRequest &) { return fake::Response { 404, "no" }; });
+        f.press(Qt::Key_Return);
+        QTRY_COMPARE(f.model.message(), u"The host answered 404"_s);
+    }
+
+    void aDownloadThatCannotBeRemovedSaysSo()
+    {
+        Fixture f;
+        QSignalSpy finished(&f.offline, &OfflineStore::finished);
+        QString problem;
+        QVERIFY(f.offline.download(
+            u"brook"_s, f.catalogue.scenes.first().renditions.first(), &problem));
+        QVERIFY(finished.wait(10000));
+        const QString path = f.offline.filePath(u"brook"_s);
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QDir().mkpath(path + u"/inside"_s));
+        f.at(u"scene"_s);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        f.press(Qt::Key_Down);
+        f.press(Qt::Key_Return);
+        QCOMPARE(f.model.message(), u"The download could not be removed"_s);
+        QVERIFY(QDir(path).removeRecursively());
+    }
+
+    void withoutSceneryTheRowSaysSo()
+    {
+        Fixture f;
+        SettingsHooks hooks = f.hooks();
+        hooks.scenery = nullptr;
+        hooks.thumbnails = nullptr;
+        SettingsController model(f.controller, f.store, f.immich, f.updates, hooks);
+        model.locate(u"scene"_s);
+        QCOMPARE(
+            model.rows().at(model.row()).toMap().value(u"value"_s).toString(), u"Not available"_s);
+        model.key(Qt::Key_Return);
+        QCOMPARE(model.page(), u"rows"_s);
+        QCOMPARE(model.message(), u"Motion scenery is not available"_s);
+        QVERIFY(model.scenes().isEmpty());
+        // Thumbnails are optional.
+        hooks = f.hooks();
+        hooks.thumbnails = nullptr;
+        SettingsController plain(f.controller, f.store, f.immich, f.updates, hooks);
+        plain.locate(u"scene"_s);
+        plain.key(Qt::Key_Return);
+        QCOMPARE(plain.scenes().first().toMap().value(u"thumbnail"_s).toString(),
+            u"image://scenery/brook?0"_s);
+    }
+
     void iconsNeverLeaveAHole()
     {
         IconImages icons;
@@ -1932,6 +2316,15 @@ private Q_SLOTS:
             QVERIFY(items->isVisible());
             QTRY_COMPARE(items->property("currentIndex").toInt(), index);
             QVERIFY(shown(items));
+        };
+        auto *scenes = root->findChild<QQuickItem *>(u"settingsScenes"_s);
+        QVERIFY(scenes);
+        const auto onScene = [&](int index) {
+            QTRY_COMPARE(model.page(), u"scenes"_s);
+            QCOMPARE(model.item(), index);
+            QTRY_VERIFY(scenes->isVisible());
+            QTRY_COMPARE(scenes->property("currentIndex").toInt(), index);
+            QVERIFY(shown(scenes));
         };
         const auto typeInto = [&](const QString &text) {
             QTRY_VERIFY(entry->hasActiveFocus());
@@ -2106,6 +2499,27 @@ private Q_SLOTS:
                     key(Qt::Key_Return); // marks the first
                     key(Qt::Key_Back); // saves and returns
                     onRow(index);
+                } else if (kind == u"scenes"_s) {
+                    // The browser: the scenes with their thumbnails; the second one is chosen
+                    // from its page, and Back returns to the row.
+                    QCOMPARE(value, u"The brook"_s);
+                    key(Qt::Key_Return);
+                    onScene(0);
+                    QTRY_VERIFY(f.thumbnails.has(u"brook"_s));
+                    keep(window, u"scenes"_s);
+                    key(Qt::Key_Down);
+                    onScene(1);
+                    key(Qt::Key_Return);
+                    onItem(u"scene"_s, 0);
+                    keep(window, u"scene"_s);
+                    key(Qt::Key_Down);
+                    key(Qt::Key_Return);
+                    QCOMPARE(model.message(), u"Moving footage: The falls"_s);
+                    key(Qt::Key_Back);
+                    onScene(1);
+                    key(Qt::Key_Back);
+                    onRow(index);
+                    QCOMPARE(now().toString(), u"The falls"_s);
                 } else if (name == u"preview"_s) {
                     key(Qt::Key_Return);
                     QVERIFY(window.previewing());
@@ -2159,7 +2573,7 @@ private Q_SLOTS:
         }
         // Every row was reached, and every setting changed by keys (the source went to Immich and
         // back with "Forget Immich").
-        QCOMPARE(visited.size(), 40);
+        QCOMPARE(visited.size(), 42);
         const QJsonObject after = f.controller.settings().toJson();
         for (const KeySpec &spec : settingKeys()) {
             const QString name = QString::fromLatin1(spec.name);
