@@ -133,7 +133,7 @@ std::optional<QSslConfiguration> selfSignedTls(const QString &directory)
             QStringLiteral("rsa:2048"), QStringLiteral("-nodes"), QStringLiteral("-keyout"), key,
             QStringLiteral("-out"), cert, QStringLiteral("-days"), QStringLiteral("2"),
             QStringLiteral("-subj"), QStringLiteral("/CN=127.0.0.1"), QStringLiteral("-addext"),
-            QStringLiteral("subjectAltName=IP:127.0.0.1") });
+            QStringLiteral("subjectAltName=IP:127.0.0.1,DNS:localhost") });
     if (!openssl.waitForFinished(60000) || openssl.exitCode() != 0)
         return std::nullopt;
     QFile keyFile(key);
