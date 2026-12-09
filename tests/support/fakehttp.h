@@ -59,8 +59,8 @@ private:
     std::function<std::optional<Response>(const SeenRequest &)> m_handler;
 };
 
-// A throwaway self-signed certificate for 127.0.0.1 and localhost, made with the openssl tool. Empty when the
-// tool is missing.
+// A throwaway self-signed certificate for 127.0.0.1 and localhost, made with the openssl tool.
+// Empty when the tool is missing.
 std::optional<QSslConfiguration> selfSignedTls(const QString &directory);
 
 } // namespace fake
