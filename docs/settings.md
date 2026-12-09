@@ -47,8 +47,12 @@ keys do on the focused row and what its default is.
     own Enter saves.
   - The API key is shown as dots while typed, never put into the field and never shown again
     afterwards (the row says "Saved").
-- Removing list entries, clearing the cache, resetting all settings and forgetting Immich ask
-  first; the cursor starts on "Cancel", and Back cancels too.
+- Scene opens the list of scenes (Up and Down, OK opens a scene, Back returns to the row). A
+  scene's page has Preview (OK on the playing preview chooses the scene, Back returns to the list
+  without choosing), Use this scene, and Download for offline use, Cancel download or Remove
+  download: see [scenery.md](scenery.md).
+- Removing list entries, removing a downloaded scene, clearing the cache, resetting all settings
+  and forgetting Immich ask first; the cursor starts on "Cancel", and Back cancels too.
 
 Every change is saved at once and applies without a restart.
 
@@ -60,6 +64,8 @@ Every change is saved at once and applies without a restart.
 | General | Keep-awake requests | `idle_source` | Respected (default): an application asking the screen to stay on keeps Ambient away. Ignored: only input counts. |
 | General | Paused video waits | `paused_video_timeout` | Not at all to 24 hours, default 5 minutes: how long a paused video keeps Ambient away |
 | Pictures | Pictures from | `source` | Scenic collections (default), Immich |
+| Pictures | Scenery | `scenery` | Photos (default, `photos`), Moving footage (`motion`): silent footage of shores, streams and waterfalls streamed from Wikimedia Commons instead of the photos; see [scenery.md](scenery.md) |
+| Pictures | Scene | `scene` | The scene of the footage, chosen in the list of scenes (with thumbnails, a preview, and Download for offline use); none chosen means the first one. Only the television sets it. |
 | Pictures | Collection | `collection` | Everything (default), Mountains & national parks, Cities & architecture, Oceans & coastlines, Forests, Earth & space, Landmarks, Seasonal |
 | Pictures | Picture quality | `min_resolution` | Any (default, `any`), HD or better (`hd`), 4K or better (`4k`), At least this screen (`screen`): leaves out pictures smaller than that; see [Picture quality](#picture-quality) |
 | Pictures | Pictures to show | `picture_shape` | All (default, `any`), Panoramas only (`panorama`); see [Panoramas](#panoramas) |
@@ -267,6 +273,14 @@ bridge checks the keys it forwards against its own list, which does not have the
 `min_resolution` and `picture_shape` (`plasma-ambient configure min_resolution=4k
 picture_shape=panorama`, `plasma-ambient://configure?min_resolution=screen&picture_shape=panorama`),
 which `state` shows with `pictures`, and for `style=panorama`.
+
+`scenery` (`photos` or `motion`) works from the command line and links
+(`plasma-ambient configure scenery=motion`); the bridge has to add it to its list before Home
+Assistant can set it. `state` shows it, with `footage`: `{"available": true, "scene": "<id>",
+"offline": ["<id>", ...]}`: whether footage can play now (motion scenery on, Movement not None,
+not waiting after a failure), the scene in use and the scenes downloaded for offline use. While
+footage shows, `current` has `"kind": "video"` with the scene's title, place and credit. The scene
+itself, and downloading or removing offline copies, are only for the settings window.
 
 Lists are comma separated (`albums=ID,ID`; `albums=` clears the list). Booleans are `true` and
 `false`. A value out of range is refused with `invalid_request` and nothing changes.
