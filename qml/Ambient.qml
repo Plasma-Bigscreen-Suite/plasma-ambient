@@ -99,12 +99,19 @@ Item {
             if (videoLoader.status === Loader.Error)
                 root.bridge.reportVideoUnavailable();
         }
-        onLoaded: root.video.running = Qt.binding(() => root.bridge.running)
+        onLoaded: {
+            root.video.running = Qt.binding(() => root.bridge.running);
+            root.video.pan = Qt.binding(() => root.bridge.pan);
+        }
     }
 
     Connections {
         function onFailed() {
             root.bridge.reportPictureFailed();
+        }
+
+        function onFrameShown() {
+            root.bridge.reportVideoFrame();
         }
 
         target: root.video

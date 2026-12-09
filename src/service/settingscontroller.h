@@ -11,12 +11,14 @@
 #pragma once
 
 #include "resolution.h"
+#include "scenery.h"
 #include "settingsstore.h"
 
 #include <QColor>
 #include <QObject>
 #include <QRectF>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 
 #include <functional>
@@ -25,6 +27,8 @@ namespace ambient {
 
 class Controller;
 class ImmichClient;
+class MotionScenery;
+class SceneThumbnails;
 class Updates;
 struct NamedId;
 enum class ImmichResult;
@@ -38,6 +42,11 @@ struct SettingsHooks {
     std::function<void()> clearCache;
     // The output's physical pixel size, for the picture quality row; may be empty.
     std::function<QSize()> screenPixels;
+    // Motion scenery: its catalogue, streams and offline copies. Without it (screenshots) the
+    // scene rows say so.
+    MotionScenery *scenery = nullptr;
+    // The browser's thumbnails, kept in memory; may be absent.
+    SceneThumbnails *thumbnails = nullptr;
 };
 
 class SettingsController : public QObject {
@@ -47,7 +56,8 @@ class SettingsController : public QObject {
     // The sections {"title", "icon"} and the selected one.
     Q_PROPERTY(QVariantList sections READ sections CONSTANT)
     Q_PROPERTY(int section READ section NOTIFY focusChanged)
-    // "sections", "rows", "choices", "list", "picker", "entry" or "confirm".
+    // "sections", "rows", "choices", "list", "picker", "entry", "confirm", or for motion scenery
+    // "scenes" (the browser), "scene" (one scene's actions, in `items`) and "watch" (its preview).
     Q_PROPERTY(QString page READ page NOTIFY focusChanged)
     // The selected section's rows {"key", "label", "hint", "value", "kind", "enabled"}. Kinds:
     // "switch", "choice", "stepper", "list", "action", "text", "secret", "picker", "date".
@@ -93,12 +103,20 @@ class SettingsController : public QObject {
     // release, the one waiting and why, and the last check.
     Q_PROPERTY(bool updateInfoShown READ updateInfoShown NOTIFY focusChanged)
     Q_PROPERTY(QVariantList updateInfo READ updateInfo NOTIFY rowsChanged)
+    // The motion scenery browser: {"id", "title", "place", "details" (length, size and
+    // resolution of the copy that would play), "attribution", "thumbnail" (an image:// URL),
+    // "chosen", "offline" (Downloaded, the progress, or "")}; `item` is the focused one.
+    Q_PROPERTY(QVariantList scenes READ scenes NOTIFY scenesChanged)
+    // The preview: what the window plays (a stream through memory, or the offline copy), muted.
+    Q_PROPERTY(QUrl watchSource READ watchSource NOTIFY focusChanged)
     // The system's highlight colour, for the focus.
     Q_PROPERTY(QColor accent READ accent CONSTANT)
 
 public:
     SettingsController(Controller &controller, SettingsStore &store, ImmichClient &immich,
         Updates &updates, SettingsHooks hooks, QObject *parent = nullptr);
+    // A preview still playing ends with the window.
+    ~SettingsController() override;
 
     QVariantList status() const;
     QVariantList sections() const;
@@ -128,6 +146,8 @@ public:
     bool updateInfoShown() const;
     QVariantList updateInfo() const;
     QColor accent() const;
+    QVariantList scenes() const;
+    QUrl watchSource() const;
 
     // Whether the suite's bridge is on the bus.
     void setBridgePresent(bool present);
@@ -143,6 +163,8 @@ public:
     Q_INVOKABLE bool submitText(const QString &text);
     // The text field's text, after every change. Kept only while the entry is open.
     Q_INVOKABLE void edited(const QString &text);
+    // The preview could not play (the player's error): back to the list, with a message.
+    Q_INVOKABLE void watchFailed();
     // The part of the window the on-screen keyboard covers, as the input method reports it.
     void setKeyboardRect(const QRectF &rect);
 
@@ -157,11 +179,12 @@ Q_SIGNALS:
     void fieldReset();
     void closeRequested();
     void previewChanged();
+    void scenesChanged();
     // Ambient was started from "Preview now"; the window steps aside until it ends.
     void previewStarted();
 
 private:
-    enum class Page { Sections, Rows, Choices, List, Picker, Entry, Confirm };
+    enum class Page { Sections, Rows, Choices, List, Picker, Entry, Confirm, Scenes, Scene, Watch };
     struct Marked {
         QString id;
         QString name;
@@ -204,6 +227,15 @@ private:
     void updateNow();
     void savePicker();
     bool saveSecrets(const Secrets &secrets);
+    const Scene *focusedScene() const;
+    QString sceneText() const;
+    QString sceneDetails(const Scene &scene) const;
+    QVariantList sceneActions() const;
+    void openScenes();
+    void sceneAction();
+    void chooseScene();
+    void startWatch();
+    void stopWatch();
 
     Controller &m_controller;
     SettingsStore &m_store;
@@ -243,6 +275,10 @@ private:
     bool m_bridgePresent = false;
     QTimer m_previewTimer;
     int m_previewStep = 0;
+    // Motion scenery: the scene whose actions show, and the preview's stream.
+    int m_scene = 0;
+    QUrl m_watch;
+    bool m_watchStreamed = false;
 };
 
 // The text of an Immich result for the settings window; `permission` names what a 403 lacked.

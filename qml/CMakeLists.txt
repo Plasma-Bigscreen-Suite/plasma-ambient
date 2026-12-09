@@ -13,6 +13,7 @@ qt_add_qml_module(ambient_views
         Fallback.qml
         InfoBlock.qml
         Layer.qml
+        ScenePreview.qml
         Settings.qml
         VideoLayer.qml
 )

@@ -93,6 +93,14 @@ QJsonObject stateJson(const StateInputs &inputs)
             { QStringLiteral("unknown_size"), counts.unknownSize },
             { QStringLiteral("not_panorama"), counts.notPanorama },
             { QStringLiteral("showing_all"), counts.showingAll } });
+    // Motion scenery: the setting, and what can play.
+    state.insert(QStringLiteral("scenery"), settings.scenery());
+    const FootageStatus &footage = inputs.footage;
+    state.insert(QStringLiteral("footage"),
+        QJsonObject { { QStringLiteral("available"), footage.available },
+            { QStringLiteral("scene"),
+                footage.scene.isEmpty() ? QJsonValue() : QJsonValue(footage.scene) },
+            { QStringLiteral("offline"), QJsonArray::fromStringList(footage.offline) } });
     state.insert(QStringLiteral("immich"), immich);
     state.insert(
         QStringLiteral("current"), currentJson(inputs.current, settings.exposePhotoDetails()));

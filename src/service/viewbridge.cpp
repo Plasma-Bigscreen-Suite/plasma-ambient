@@ -81,6 +81,7 @@ ViewBridge::ViewBridge(const Clock &clock, Random random, QObject *parent)
     connect(&m_songTimer, &QTimer::timeout, this, &ViewBridge::refreshSong);
     m_overlayTimer.setSingleShot(true);
     connect(&m_overlayTimer, &QTimer::timeout, this, &ViewBridge::refreshOverlay);
+    planPan();
 }
 
 int ViewBridge::slide() const
@@ -311,6 +312,28 @@ bool ViewBridge::running() const
     return m_running;
 }
 
+QVariantMap ViewBridge::pan() const
+{
+    return { { QStringLiteral("x"), m_pan.fromX }, { QStringLiteral("y"), m_pan.y },
+        { QStringLiteral("width"), m_pan.width }, { QStringLiteral("height"), m_pan.height },
+        { QStringLiteral("toX"), m_pan.toX }, { QStringLiteral("sweepMs"), m_pan.sweepMs } };
+}
+
+// Footage covers the view and may pan; any other video fills it.
+void ViewBridge::planPan()
+{
+    const ScenePan pan = m_scene ? planScenePan(m_item.size, m_viewSize,
+                                       QSize(int(m_viewSize.width() * m_devicePixelRatio),
+                                           int(m_viewSize.height() * m_devicePixelRatio)),
+                                       parseMotion(m_settings.motion()))
+                                 : planScenePan({ }, m_viewSize, { }, Motion::None);
+    if (pan.width == m_pan.width && pan.height == m_pan.height && pan.fromX == m_pan.fromX
+        && pan.toX == m_pan.toX && pan.y == m_pan.y && pan.sweepMs == m_pan.sweepMs)
+        return;
+    m_pan = pan;
+    Q_EMIT panChanged();
+}
+
 QSizeF ViewBridge::viewSize() const
 {
     return m_viewSize;
@@ -386,6 +409,7 @@ void ViewBridge::setSettings(const Settings &settings)
     overlayUpdated();
     refreshClock();
     updateSong();
+    planPan();
 }
 
 void ViewBridge::setViewSize(QSizeF size, double devicePixelRatio)
@@ -397,6 +421,7 @@ void ViewBridge::setViewSize(QSizeF size, double devicePixelRatio)
     Q_EMIT layoutChanged();
     Q_EMIT overlayChanged();
     refreshClock();
+    planPan();
     if (!m_hasPicture || m_video)
         return;
     // The rest of the move, planned again for the new shape (a crop of the old shape would not
@@ -445,6 +470,8 @@ void ViewBridge::showPicture(const QString &file, const MediaItem &item)
     planTransforms(0);
     m_hasPicture = true;
     m_video = item.kind == QLatin1String("video");
+    m_scene = false;
+    planPan();
     ++m_slide;
     m_overlay.setBackdrop(m_video ? LumaGrid { } : lumaGrid(file), { path.from, path.to });
     Q_EMIT slideChanged();
@@ -458,8 +485,24 @@ void ViewBridge::showFallback()
     m_source.clear();
     m_hasPicture = false;
     m_video = false;
+    m_scene = false;
     ++m_slide;
     m_overlay.setBackdrop(kFallbackGrid, { });
+    Q_EMIT slideChanged();
+    m_overlay.relocate(m_clock.monotonicMs());
+    overlayUpdated();
+}
+
+void ViewBridge::showScene(const QUrl &source, const MediaItem &item)
+{
+    m_item = item;
+    m_source = source;
+    m_hasPicture = true;
+    m_video = true;
+    m_scene = true;
+    planPan();
+    ++m_slide;
+    m_overlay.setBackdrop(LumaGrid { }, { });
     Q_EMIT slideChanged();
     m_overlay.relocate(m_clock.monotonicMs());
     overlayUpdated();
@@ -510,7 +553,16 @@ void ViewBridge::armOverlayTimer()
 
 void ViewBridge::reportPictureFailed()
 {
-    Q_EMIT pictureFailed();
+    if (m_scene)
+        Q_EMIT sceneFailed();
+    else
+        Q_EMIT pictureFailed();
+}
+
+void ViewBridge::reportVideoFrame()
+{
+    if (m_scene)
+        Q_EMIT sceneFrame();
 }
 
 void ViewBridge::reportVideoUnavailable()

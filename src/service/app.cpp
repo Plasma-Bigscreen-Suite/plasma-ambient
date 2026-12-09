@@ -9,13 +9,17 @@
 #include "immich.h"
 #include "immichclient.h"
 #include "mediacache.h"
+#include "motionscenery.h"
 #include "mpriswatcher.h"
 #include "namewatcher.h"
+#include "offlinestore.h"
 #include "resolution.h"
+#include "scenethumbnails.h"
 #include "scenicclient.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
 #include "slideshow.h"
+#include "streamrelay.h"
 #include "updates.h"
 #include "viewbridge.h"
 #include "waylandidlenotifier.h"
@@ -134,7 +138,8 @@ Endpoints endpointsFromEnvironment()
 
 App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
     QDBusConnection system, const QString &updateDirectory, QObject *parent)
-    : QObject(parent), m_store(std::make_unique<SettingsStore>(configDirectory)),
+    : QObject(parent), m_endpoints(endpointsFromEnvironment()),
+      m_store(std::make_unique<SettingsStore>(configDirectory)),
       m_controller(std::make_unique<Controller>(*m_store, QStringLiteral(AMBIENT_VERSION))),
       m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus)),
       m_clock(std::make_unique<SystemClock>()),
@@ -142,10 +147,19 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
       m_window(std::make_unique<AmbientWindow>(*m_controller, *m_bridge)),
       m_http(std::make_unique<HttpClient>()),
       m_cache(std::make_unique<MediaCache>(cacheDirectory, *m_clock)),
-      m_scenic(std::make_unique<ScenicClient>(*m_http, endpointsFromEnvironment())),
+      m_scenic(std::make_unique<ScenicClient>(*m_http, m_endpoints)),
       m_immich(std::make_unique<ImmichClient>(*m_http, systemRandom)),
       m_slideshow(std::make_unique<Slideshow>(
           *m_cache, *m_scenic, *m_immich, *m_bridge, *m_controller, *m_clock, systemRandom)),
+      m_catalogue(loadCatalogue(m_endpoints.downloadOrigins)),
+      m_relay(std::make_unique<StreamRelay>(m_endpoints.downloadOrigins)),
+      m_offline(std::make_unique<OfflineStore>(
+          (updateDirectory.isEmpty() ? Updates::defaultDataDir() : updateDirectory)
+              + QStringLiteral("/offline-scenery"),
+          *m_clock, m_endpoints.downloadOrigins)),
+      m_scenery(std::make_unique<MotionScenery>(
+          m_catalogue, *m_relay, *m_offline, *m_bridge, *m_controller, *m_clock)),
+      m_thumbnails(std::make_unique<SceneThumbnails>(*m_http, m_catalogue)),
       m_idle(makeIdleSource()),
       m_activation(std::make_unique<Activation>(*m_controller, *m_idle, *m_clock, bus)),
       m_updates(std::make_unique<Updates>(bus, system,
@@ -155,16 +169,19 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
           std::make_unique<SettingsWindow>(*m_controller, *m_store, *m_immich, *m_updates,
               SettingsHooks { [this](const Secrets &secrets) { applySecrets(secrets); },
                   [this] { return m_cache->totalBytes(); }, [this] { m_slideshow->clearCache(); },
-                  [this] { return m_slideshow->screenPixels(); } })),
+                  [this] { return m_slideshow->screenPixels(); }, m_scenery.get(),
+                  m_thumbnails.get() })),
       m_bridgeWatcher(std::make_unique<NameWatcher>(QString::fromLatin1(kBridgeService), bus))
 {
     m_settingsWindow->setBridgePresent(m_bridgeWatcher->present());
     connect(m_bridgeWatcher.get(), &NameWatcher::presentChanged, m_settingsWindow.get(),
         &SettingsWindow::setBridgePresent);
     m_cache->load();
+    m_offline->load();
     const auto applySettings = [this] {
         m_bridge->setSettings(m_controller->settings());
         m_slideshow->setSettings(m_controller->settings());
+        m_scenery->setSettings(m_controller->settings());
     };
     applySettings();
     connect(m_controller.get(), &Controller::settingsChanged, this, applySettings);
@@ -172,9 +189,14 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         m_controller->setImmichStatus(m_immich->configured(), connected);
     });
     applySecrets(m_store->loadSecrets());
+    // Motion scenery decides first; the photos show when it does not play.
     connect(m_controller.get(), &Controller::sessionChanged, this, [this](Session session) {
-        m_slideshow->setActive(session != Session::None);
+        m_scenery->setActive(session != Session::None);
+        m_slideshow->setActive(session != Session::None && m_scenery->showsPhotos());
         m_updates->sessionChanged(session);
+    });
+    connect(m_scenery.get(), &MotionScenery::photosWanted, this, [this](bool photos) {
+        m_slideshow->setActive(m_controller->session() != Session::None && photos);
     });
     connect(m_controller.get(), &Controller::nextRequested, this, [this] { m_slideshow->next(); });
     connect(m_window.get(), &AmbientWindow::exposedChanged, this,
@@ -204,8 +226,10 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
 void App::watchScreen(QScreen *screen)
 {
     const auto follow = [this, screen] {
-        m_slideshow->setScreenPixels(
-            screen ? physicalPixels(screen->size(), screen->devicePixelRatio()) : QSize());
+        const QSize pixels
+            = screen ? physicalPixels(screen->size(), screen->devicePixelRatio()) : QSize();
+        m_slideshow->setScreenPixels(pixels);
+        m_scenery->setScreenPixels(pixels);
     };
     follow();
     disconnect(m_screenGeometry);
