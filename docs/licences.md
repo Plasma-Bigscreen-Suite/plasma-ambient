@@ -24,6 +24,12 @@ The Earth & space collection (and Everything) also uses NASA's image library
 is skipped. The credit names the creator NASA lists, or else the NASA centre, with "Public domain
 in the US".
 
+## Moving footage
+
+The scenes of motion scenery are films on Wikimedia Commons under the same licences (public
+domain, CC0, CC BY, CC BY-SA), listed one by one with their creators and links in
+[scenery.md](scenery.md#where-the-footage-comes-from); each is credited like a picture.
+
 ## Not used
 
 Unsplash, Pexels and other stock services are not used, and no key for any service is shipped.

@@ -46,7 +46,9 @@ const char *const kDefaults = R"({
     "music_players": ["sendspin", "spotify", "mpd", "music", "elisa", "strawberry", "amberol",
                       "rhythmbox", "lollypop", "audacious", "cantata", "navidrome", "plexamp"],
     "ignored_inhibitors": ["org.kde.plasmashell"],
-    "idle_source": "honour_inhibitors"
+    "idle_source": "honour_inhibitors",
+    "scenery": "photos",
+    "scene": null
 })";
 
 struct Checked {
@@ -120,6 +122,10 @@ Checked check(const KeySpec &spec, const QJsonValue &value, const QStringList &c
         return checkList(spec, value, id);
     case KeyType::Names:
         return checkList(spec, value, shortName);
+    case KeyType::OptionalId:
+        if (value.isNull() || (value.isString() && id.match(value.toString()).hasMatch()))
+            return { };
+        return refuse(name + QStringLiteral(" must be an id, or null"));
     case KeyType::Date:
         break;
     }
@@ -178,6 +184,10 @@ const QList<KeySpec> &settingKeys()
         { "music_players", KeyType::Names, 0, 32, "", true },
         { "ignored_inhibitors", KeyType::Names, 0, 32, "", true },
         { "idle_source", KeyType::Choice, 0, 0, "honour_inhibitors|input_only", true },
+        // Motion scenery (scenery.h). The scene is chosen in the settings window only, where it can
+        // be previewed first.
+        { "scenery", KeyType::Choice, 0, 0, "photos|motion", false },
+        { "scene", KeyType::OptionalId, 0, 0, "", true },
     };
     return keys;
 }
@@ -356,6 +366,16 @@ QStringList Settings::ignoredInhibitors() const
 QString Settings::idleSource() const
 {
     return text("idle_source");
+}
+
+QString Settings::scenery() const
+{
+    return text("scenery");
+}
+
+QString Settings::scene() const
+{
+    return text("scene");
 }
 
 QJsonObject Settings::toJson() const

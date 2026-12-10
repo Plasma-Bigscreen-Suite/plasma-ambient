@@ -62,6 +62,7 @@ bool typedValue(const QString &key, const QString &text, QJsonValue *value, QStr
         return true;
     case KeyType::Choice:
     case KeyType::Collection:
+    case KeyType::OptionalId: // file-only: refused above
         break;
     }
     *value = text;

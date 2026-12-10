@@ -28,6 +28,7 @@ Item {
     readonly property real focusRoomY: 10 * root.unit
     readonly property bool subPage: root.settings.page === "choices" || root.settings.page === "list"
                                     || root.settings.page === "picker" || root.settings.page === "confirm"
+                                    || root.settings.page === "scene"
     // While the on-screen keyboard is up, the window keeps to the part above it: the text entry,
     // the message line and the hint bar, without the header, status card and sections.
     readonly property bool keyboardUp: root.settings.keyboardRect.height > 0
@@ -510,8 +511,163 @@ Item {
             }
         }
 
+        // Motion scenery: the scenes to browse (thumbnail, title, place, length and size, credit),
+        // and the preview of one, playing muted in the window.
+        Column {
+            id: sceneryView
+
+            objectName: "settingsScenery"
+            x: sectionColumn.width + 40 * root.unit
+            width: body.width - x
+            height: body.height
+            visible: root.settings.page === "scenes" || root.settings.page === "watch"
+            spacing: 12 * root.unit
+
+            Text {
+                id: sceneryTitle
+
+                width: parent.width
+                text: root.settings.pageTitle
+                textFormat: Text.PlainText
+                color: root.textColor
+                font.pixelSize: 40 * root.unit
+                font.bold: true
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                id: sceneryHint
+
+                width: parent.width
+                text: root.settings.pageHint
+                textFormat: Text.PlainText
+                color: root.secondaryColor
+                font.pixelSize: 24 * root.unit
+                wrapMode: Text.Wrap
+            }
+
+            ListView {
+                id: sceneList
+
+                objectName: "settingsScenes"
+                x: -root.focusRoomX
+                width: parent.width + root.focusRoomX
+                height: sceneryView.height - sceneryTitle.height - sceneryHint.height - 2 * sceneryView.spacing
+                visible: root.settings.page === "scenes"
+                spacing: 12 * root.unit
+                clip: true
+                interactive: false
+                model: root.settings.scenes.length
+                currentIndex: root.settings.item
+                highlight: Item {}
+                highlightMoveDuration: root.settings.motionMs
+                highlightMoveVelocity: -1
+                highlightResizeDuration: 0
+                highlightResizeVelocity: -1
+                highlightRangeMode: ListView.ApplyRange
+                topMargin: root.focusRoomY
+                bottomMargin: root.focusRoomY
+                preferredHighlightBegin: root.focusRoomY
+                preferredHighlightEnd: height - root.focusRoomY
+
+                delegate: Focusable {
+                    id: sceneItem
+
+                    required property int index
+                    readonly property var modelData: root.settings.scenes[sceneItem.index] ?? ({})
+
+                    transform: Translate { x: root.focusRoomX }
+                    width: sceneList.width - 2 * root.focusRoomX
+                    height: 150 * root.unit
+                    focused: root.settings.item === sceneItem.index
+                    selected: sceneItem.modelData.chosen ?? false
+
+                    Image {
+                        id: thumbnail
+
+                        x: 16 * root.unit
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 210 * root.unit
+                        height: 118 * root.unit
+                        fillMode: Image.PreserveAspectCrop
+                        cache: false
+                        source: sceneItem.modelData.thumbnail ?? ""
+                    }
+
+                    Column {
+                        anchors.left: thumbnail.right
+                        anchors.leftMargin: 24 * root.unit
+                        anchors.right: parent.right
+                        anchors.rightMargin: 24 * root.unit
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2 * root.unit
+
+                        Text {
+                            width: parent.width
+                            text: sceneItem.modelData.label ?? ""
+                            textFormat: Text.PlainText
+                            color: root.textColor
+                            font.pixelSize: 30 * root.unit
+                            font.bold: sceneItem.modelData.chosen ?? false
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: sceneItem.modelData.line ?? ""
+                            textFormat: Text.PlainText
+                            color: root.secondaryColor
+                            font.pixelSize: 22 * root.unit
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: sceneItem.modelData.attribution ?? ""
+                            textFormat: Text.PlainText
+                            color: root.secondaryColor
+                            font.pixelSize: 20 * root.unit
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+
+            // The preview: loaded only while it shows, and only where Qt Multimedia is.
+            Loader {
+                id: scenePreview
+
+                objectName: "settingsScenePreview"
+                width: parent.width
+                height: Math.min(width * 9 / 16, sceneryView.height - sceneryTitle.height - sceneryHint.height
+                                 - 2 * sceneryView.spacing)
+                active: root.settings.page === "watch"
+                source: "ScenePreview.qml"
+                onStatusChanged: {
+                    if (scenePreview.status === Loader.Error)
+                        root.settings.watchFailed();
+                }
+            }
+
+            Binding {
+                target: scenePreview.item
+                property: "source"
+                value: root.settings.watchSource
+                when: scenePreview.status === Loader.Ready
+            }
+
+            Connections {
+                function onFailed() {
+                    root.settings.watchFailed();
+                }
+
+                target: scenePreview.item
+                ignoreUnknownSignals: true
+            }
+        }
+
         // A sub-page: the values of a choice, a list, the albums, people or tags to mark, a
-        // confirmation.
+        // confirmation, the actions of a scene.
         Column {
             id: subPageView
 

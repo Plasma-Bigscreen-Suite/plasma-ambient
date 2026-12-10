@@ -8,6 +8,7 @@
 #include "resolution.h"
 #include "scenic.h"
 #include "settings.h"
+#include "viewmodel.h"
 
 #include <QJsonObject>
 #include <QObject>
@@ -44,6 +45,9 @@ public:
     // How many cached pictures there are and how many are good enough for min_resolution.
     void setPictureCounts(const PictureCounts &counts);
     const PictureCounts &pictureCounts() const { return m_pictures; }
+    // What motion scenery can show (get_state `footage`).
+    void setFootage(const FootageStatus &footage);
+    const FootageStatus &footage() const { return m_footage; }
     // Applies settings changed outside `configure` (the settings window), saved like `configure`.
     bool applySettings(const Settings &settings);
 
@@ -73,6 +77,7 @@ private:
     bool m_immichConfigured = false;
     bool m_immichConnected = false;
     PictureCounts m_pictures;
+    FootageStatus m_footage;
     ReplyCache m_replies;
     QJsonObject m_published;
     QString m_publishedState;

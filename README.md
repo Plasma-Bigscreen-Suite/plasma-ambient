@@ -69,6 +69,24 @@ line and 3 when the service is not running.
 Pictures are downloaded ahead and kept in a cache (1 GB by default), so Ambient keeps playing when
 the network is down. With an empty cache and no network it shows a slow colour gradient.
 
+## Moving scenery
+
+Instead of photos, Ambient can show silent, looping footage of shores, streams and waterfalls
+(**Scenery: Moving footage** in the settings, or `plasma-ambient configure scenery=motion`). The
+scenes are freely licensed films from Wikimedia Commons, each credited on screen like a photo;
+the settings window lists them with thumbnails and previews them before you choose.
+
+- **Streamed, not downloaded**: the footage is fetched while it shows and kept in memory only;
+  nothing is written to disk, not even by the video player.
+- **Download for offline use**, per scene in the settings window, keeps a copy in
+  `~/.local/share/plasma-ambient/offline-scenery`, apart from the picture cache and its limit, until
+  you remove it.
+- **Smooth or photos**: when the network is down, or the television cannot play the footage
+  smoothly, the photos show and the footage is tried again later.
+
+Sources, licences, how smoothness is judged and where the files go:
+[docs/scenery.md](docs/scenery.md).
+
 ## More
 
 - What leaves the television: [docs/privacy.md](docs/privacy.md)

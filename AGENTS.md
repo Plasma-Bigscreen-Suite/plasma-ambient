@@ -28,6 +28,11 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   command line or a link. URLs are redacted in logs (`redactUrl`). TLS verification stays on.
 - Scenic pictures come only from Commons and NASA with a licence on the allow-list
   (`src/core/licence.cpp`) and a visible credit. No Unsplash, no Pexels, no bundled pictures.
+- Motion scenery comes only from the catalogue `data/scenery.json` (Commons files, checked on
+  their pages, with the date in `verified`). It is streamed through memory (`StreamRelay`) and
+  never written to disk, except as an offline copy the viewer asks for in the settings window
+  (`OfflineStore`, its own folder and limits, apart from the cache). Nothing from D-Bus, the
+  command line or a link downloads footage or picks the scene.
 - Test hooks (`PLASMA_AMBIENT_IDLE_FIFO`) build only with `AMBIENT_TEST_HOOKS=ON`; releases are
   built without, and `ci/package.sh` fails if one is found.
 - A test that starts a compositor does so only through `tests/integration/test_idle_compositor.sh`,
@@ -74,3 +79,7 @@ sh ci/package.sh 0.0.0                # release files (needs the Qt 6.8.3 SDK, c
 - [ ] `shreyasajj/ci`'s `scripts/setup_repo.py Plasma-Bigscreen-Suite/plasma-ambient --codeql advanced --apply`
       (the repository has its own `codeql.yml`).
 - [ ] By hand on a television: see the manual checks in the pull request that added this file.
+- [ ] Motion scenery: `bigscreen-bridge` adds `scenery` (`photos` | `motion`) to the keys its
+      `ambient_configure` checks; the Home Assistant integration offers it and reads
+      `get_state.footage`; the suite's `docs/contracts.md` (section 3) lists `scenery` and
+      `footage`. Checks on a television: `docs/scenery.md`.

@@ -10,11 +10,14 @@ add_library(ambient_core STATIC
     licence.cpp
     media.cpp
     motion.cpp
+    motionguard.cpp
     nowplaying.cpp
+    offline.cpp
     playlist.cpp
     policy.cpp
     protocol.cpp
     resolution.cpp
+    scenery.cpp
     scenic.cpp
     settings.cpp
     updaterecord.cpp

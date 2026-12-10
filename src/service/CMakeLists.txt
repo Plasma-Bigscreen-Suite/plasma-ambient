@@ -12,20 +12,27 @@ add_library(ambient_service STATIC
     inhibitionwatcher.cpp
     lockwatcher.cpp
     mediacache.cpp
+    motionscenery.cpp
     mpriswatcher.cpp
     namewatcher.cpp
+    offlinestore.cpp
     peerwatcher.cpp
     ports.cpp
+    scenethumbnails.cpp
     scenicclient.cpp
     settingscontroller.cpp
     settingsstore.cpp
     settingswindow.cpp
     updates.cpp
     slideshow.cpp
+    streamrelay.cpp
     viewbridge.cpp
     waylandidlenotifier.cpp
 )
 ambient_strict(ambient_service)
+# The motion scenery catalogue, checked by the unit tests and compiled in.
+qt_add_resources(ambient_service "scenery" PREFIX "/scenery" BASE ${PROJECT_SOURCE_DIR}/data
+    FILES ${PROJECT_SOURCE_DIR}/data/scenery.json)
 if(AMBIENT_TEST_HOOKS)
     target_sources(ambient_service PRIVATE fifoidlesource.cpp)
 endif()
