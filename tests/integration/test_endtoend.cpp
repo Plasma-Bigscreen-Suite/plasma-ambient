@@ -7,10 +7,13 @@
 #include "fakemprisplayer.h"
 #include "fakescenic.h"
 #include "fakescreensaver.h"
+#include "rangedfile.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
+#include <QDirIterator>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -54,6 +57,7 @@ private:
     std::unique_ptr<QTemporaryDir> m_home;
     std::unique_ptr<QProcess> m_service;
     QFile m_idle;
+    QHash<QString, QString> m_env; // more for the service, set by a test
 
     QString path(const QString &relative) const { return m_home->filePath(relative); }
     QString cacheDir() const { return path(u"cache/plasma-ambient"_s); }
@@ -70,6 +74,8 @@ private:
         env.insert(u"XDG_RUNTIME_DIR"_s, path(u"run"_s));
         env.insert(u"PLASMA_AMBIENT_ENDPOINTS"_s, path(u"endpoints.json"_s));
         env.insert(u"PLASMA_AMBIENT_IDLE_FIFO"_s, path(u"idle"_s));
+        for (auto it = m_env.cbegin(); it != m_env.cend(); ++it)
+            env.insert(it.key(), it.value());
         return env;
     }
 
@@ -223,6 +229,27 @@ private:
         }
     }
 
+    // Every file under the private home (its XDG folders and TMPDIR are in it), with its size.
+    QHash<QString, qint64> filesInHome() const
+    {
+        QHash<QString, qint64> files;
+        QDirIterator it(m_home->path(), QDir::Files | QDir::Hidden | QDir::System,
+            QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            it.next();
+            files.insert(it.filePath(), it.fileInfo().size());
+        }
+        return files;
+    }
+
+    static bool isVideo(const QString &file)
+    {
+        QFile in(file);
+        // WebM and Matroska start with the EBML magic; MP4 has "ftyp" at 4.
+        const QByteArray head = in.open(QIODevice::ReadOnly) ? in.read(12) : QByteArray();
+        return head.startsWith("\x1a\x45\xdf\xa3") || head.mid(4, 4) == "ftyp";
+    }
+
 private Q_SLOTS:
     void init()
     {
@@ -238,6 +265,7 @@ private Q_SLOTS:
     {
         QVERIFY(stopService());
         m_home.reset();
+        m_env.clear();
     }
 
     void startStopNextThroughTheCli()
@@ -444,11 +472,17 @@ private Q_SLOTS:
         video.status = u"Playing"_s;
         QVERIFY(video.publish());
         QVERIFY(startService());
+        QCOMPARE(cli({ u"configure"_s, u"idle_timeout=30"_s }).code, 0);
+        // Idle while the video plays, as on a film longer than the idle time.
         idle(true);
         QCOMPARE(sessionAfter(1500), u"idle"_s);
-        // The video stops: nothing blocks any more.
+        // The video stops: the whole idle time runs again from now; it does not start at once.
+        QElapsedTimer sinceStop;
+        sinceStop.start();
         video.setStatus(u"Stopped"_s);
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        QCOMPARE(sessionAfter(3000), u"idle"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 40000);
+        QVERIFY(sinceStop.elapsed() >= 30000);
         idle(false);
         QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
 
@@ -474,11 +508,14 @@ private Q_SLOTS:
         QVERIFY(startService());
         idle(true);
         QCOMPARE(sessionAfter(1500), u"idle"_s);
+        // Glance steps back: the idle time runs again from now, but `start` works at once.
         glance.setState(u"passive"_s);
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
         // A manual start overrides Glance.
-        idle(false);
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        QCOMPARE(cli({ u"stop"_s }).code, 0);
+        QCOMPARE(session(), u"idle"_s);
         glance.setState(u"interactive"_s);
         QCOMPARE(cli({ u"start"_s }).code, 0);
         QCOMPARE(session(), u"active"_s);
@@ -492,9 +529,11 @@ private Q_SLOTS:
         QVERIFY(startService());
         idle(true);
         QCOMPARE(sessionAfter(1500), u"idle"_s);
-        // Assist goes away: an absent peer counts as idle.
+        // Assist goes away: an absent peer counts as idle, and the idle time runs again from now.
         assist.unpublish();
-        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
     }
 
     void lockStopsAndRefusesStart()
@@ -509,8 +548,10 @@ private Q_SLOTS:
         const CliResult refused = cli({ u"start"_s });
         QCOMPARE(refused.code, 1);
         QCOMPARE(refused.error(), u"locked"_s);
-        // The settings window is refused too, without an error to the caller.
-        QCOMPARE(cli({ u"settings"_s }).code, 0);
+        // The settings window is refused too, with the contract's Error.Locked.
+        const CliResult settings = cli({ u"settings"_s });
+        QCOMPARE(settings.code, 1);
+        QCOMPARE(settings.err, u"plasma-ambient: the session is locked\n"_s);
         screenSaver.setActive(false);
         QTRY_COMPARE_WITH_TIMEOUT(cli({ u"start"_s }).code, 0, 10000);
         QCOMPARE(session(), u"active"_s);
@@ -570,6 +611,101 @@ private Q_SLOTS:
         QVERIFY(!registered());
     }
 
+    // Motion scenery: set with configure, streamed through memory while a session shows it, and
+    // credited in get_state; nothing is written anywhere; with the host gone, the photos.
+    void motionSceneryStreamsWithoutFilesAndFallsBack()
+    {
+        // tests/fixtures/scenery/tiny.webm: 3 s of ffmpeg's testsrc2, 320x180, VP9.
+        QFile tiny(QStringLiteral(AMBIENT_FIXTURES "/scenery/tiny.webm"));
+        QVERIFY(tiny.open(QIODevice::ReadOnly));
+        const QByteArray footage = tiny.readAll();
+        FakeHttp host;
+        bool down = false;
+        host.setHandler([&](const SeenRequest &request) -> std::optional<Response> {
+            if (down)
+                return Response { 503, "down" };
+            return rangedFile("/tiny.webm", footage)(request);
+        });
+        const QJsonObject copy { { u"url"_s, host.url(u"/tiny.webm"_s).toString() },
+            { u"codec"_s, u"vp9"_s }, { u"width"_s, 320 }, { u"height"_s, 180 },
+            { u"bytes"_s, double(footage.size()) } };
+        const QJsonObject scene { { u"id"_s, u"brook"_s }, { u"title"_s, u"A brook"_s },
+            { u"place"_s, u"Somewhere"_s }, { u"kind"_s, u"stream"_s },
+            { u"creator"_s, u"Someone"_s }, { u"licence"_s, u"CC0"_s },
+            { u"licence_url"_s, u"https://creativecommons.org/publicdomain/zero/1.0/"_s },
+            { u"source_url"_s, u"https://commons.wikimedia.org/wiki/File:Brook.webm"_s },
+            { u"thumbnail"_s, host.url(u"/thumb.jpg"_s).toString() }, { u"duration"_s, 3.0 },
+            { u"fps"_s, 10.0 }, { u"renditions"_s, QJsonArray { copy } } };
+        QVERIFY(writeFile(path(u"scenery.json"_s),
+            QJsonDocument(QJsonObject { { u"format"_s, 1 }, { u"verified"_s, u"2026-12-09"_s },
+                              { u"scenes"_s, QJsonArray { scene } } })
+                .toJson()));
+        ambient::Endpoints endpoints;
+        endpoints.commons = QUrl(u"http://127.0.0.1:9/w/api.php"_s);
+        endpoints.nasa = QUrl(u"http://127.0.0.1:9/nasa"_s);
+        endpoints.downloadOrigins = { host.origin() };
+        writeEndpoints(endpoints);
+        QVERIFY(QDir().mkpath(path(u"tmp"_s)));
+        m_env.insert(u"PLASMA_AMBIENT_SCENERY"_s, path(u"scenery.json"_s));
+        m_env.insert(u"TMPDIR"_s, path(u"tmp"_s));
+        QVERIFY(startService());
+        const QHash<QString, qint64> before = filesInHome();
+
+        QJsonObject now = state();
+        QCOMPARE(now[u"scenery"_s].toString(), u"photos"_s);
+        QCOMPARE(now[u"footage"_s].toObject(),
+            (QJsonObject { { u"available"_s, false }, { u"scene"_s, u"brook"_s },
+                { u"offline"_s, QJsonArray() } }));
+        CliResult result = cli({ u"configure"_s, u"scenery=motion"_s });
+        QCOMPARE(result.code, 0);
+        QCOMPARE(result.result()[u"scenery"_s].toString(), u"motion"_s);
+        QCOMPARE(state()[u"footage"_s][u"available"_s].toBool(), true);
+        // The scene and downloads are the settings window's only.
+        result = cli({ u"configure"_s, u"scene=brook"_s });
+        QCOMPARE(result.code, 2);
+        QVERIFY(result.err.contains(u"unknown setting: scene"_s));
+
+        // A session plays it; it stays smooth for a while (it loops).
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QCOMPARE(session(), u"active"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(state()[u"current"_s][u"kind"_s].toString(), u"video"_s, 10000);
+        now = state();
+        QCOMPARE(now[u"current"_s][u"title"_s].toString(), u"A brook"_s);
+        QCOMPARE(
+            now[u"current"_s][u"attribution"_s].toString(), u"Someone · CC0 · Wikimedia Commons"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(host.count("/tiny.webm") >= 1, 10000);
+        QTest::qWait(25000); // past the start time and two windows of the smoothness check
+        now = state();
+        QCOMPARE(now[u"current"_s][u"kind"_s].toString(), u"video"_s);
+        QCOMPARE(now[u"footage"_s][u"available"_s].toBool(), true);
+        QCOMPARE(host.count("/tiny.webm"), 1); // the loop comes from memory
+        QCOMPARE(cli({ u"stop"_s }).code, 0);
+
+        // Not one video file, nor any piece of the footage in another file, anywhere: not from
+        // Ambient, not from Qt Multimedia or FFmpeg. (The GPU driver may keep its shader cache.)
+        QStringList written;
+        const QHash<QString, qint64> after = filesInHome();
+        for (auto it = after.cbegin(); it != after.cend(); ++it) {
+            if (before.value(it.key(), -1) == it.value())
+                continue;
+            written.append(it.key().mid(m_home->path().size()));
+            QVERIFY2(!isVideo(it.key()), qPrintable(it.key()));
+            QFile file(it.key());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray content = file.readAll();
+            for (qsizetype at = 1024; at + 256 < footage.size(); at += 4096)
+                QVERIFY2(!content.contains(footage.mid(at, 256)), qPrintable(it.key()));
+        }
+        qInfo().noquote() << "written while streaming:" << written.join(u", "_s);
+
+        // The host is gone: the photos, and footage is not available for now.
+        down = true;
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!state()[u"footage"_s][u"available"_s].toBool(), 10000);
+        QCOMPARE(session(), u"active"_s);
+        QVERIFY(state()[u"current"_s][u"kind"_s].toString() != u"video"_s);
+    }
+
     void getStateOverTheBusMatchesTheContractKeys()
     {
         QVERIFY(startService());
@@ -592,7 +728,9 @@ private Q_SLOTS:
             // Beyond the contract, which allows more keys: the burn-in protection.
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
             // and the picture quality, with the kept pictures it leaves.
-            u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s };
+            u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s,
+            // and the motion scenery: the setting and what footage there is.
+            u"scenery"_s, u"footage"_s };
         contract.sort();
         QCOMPARE(keys, contract);
         QStringList immichKeys = result[u"immich"_s].toObject().keys();

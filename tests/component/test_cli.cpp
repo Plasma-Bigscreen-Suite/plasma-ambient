@@ -152,6 +152,17 @@ private Q_SLOTS:
         QVERIFY(ambient.requests.isEmpty());
     }
 
+    void settingsWhileLockedSaysSo()
+    {
+        fake::FakeAmbient ambient;
+        ambient.locked = true;
+        QVERIFY(ambient.publish());
+        const Result result = run({ u"settings"_s });
+        QCOMPARE(result.code, kCliErrorReply);
+        QCOMPARE(result.err, u"plasma-ambient: the session is locked\n"_s);
+        QCOMPARE(ambient.openSettings, 0);
+    }
+
     void versionPrints()
     {
         Result result = run({ u"--version"_s });

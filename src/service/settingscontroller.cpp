@@ -5,8 +5,12 @@
 #include "immich.h"
 #include "immichclient.h"
 #include "motion.h"
+#include "motionscenery.h"
+#include "offlinestore.h"
+#include "scenethumbnails.h"
 #include "scenic.h"
 #include "settings.h"
+#include "streamrelay.h"
 #include "updates.h"
 
 #include <QDateTime>
@@ -66,6 +70,10 @@ constexpr std::array kRows {
         "How long a paused video keeps Ambient away" },
     RowSpec { "source", "Pictures from", "choice", 1,
         "Scenic pictures from Wikimedia Commons and NASA, or your own Immich photos" },
+    RowSpec { "scenery", "Scenery", "choice", 1,
+        "Photos, or moving footage of shores, streams and waterfalls, streamed while it shows" },
+    RowSpec { "scene", "Scene", "scenes", 1,
+        "Browse and preview the footage, choose a scene, or download one for offline use" },
     RowSpec { "collection", "Collection", "choice", 1, "Which scenic pictures to show" },
     RowSpec { "min_resolution", "Picture quality", "choice", 1,
         "Leaves out pictures smaller than this, which look soft on a large screen" },
@@ -162,6 +170,8 @@ QString labelOf(const QString &key)
 const QHash<QString, QString> &choiceLabels()
 {
     static const QHash<QString, QString> labels {
+        { u"scenery/photos"_s, u"Photos"_s },
+        { u"scenery/motion"_s, u"Moving footage"_s },
         { u"source/scenic"_s, u"Scenic collections"_s },
         { u"source/immich"_s, u"Immich"_s },
         { u"min_resolution/any"_s, u"Any"_s },
@@ -310,6 +320,11 @@ QString connectionMessage(ImmichResult result, const QString &permission)
     return u"The server gave an unexpected answer"_s;
 }
 
+SettingsController::~SettingsController()
+{
+    stopWatch();
+}
+
 SettingsController::SettingsController(Controller &controller, SettingsStore &store,
     ImmichClient &immich, Updates &updates, SettingsHooks hooks, QObject *parent)
     : QObject(parent), m_controller(controller), m_store(store), m_immich(immich),
@@ -342,6 +357,26 @@ SettingsController::SettingsController(Controller &controller, SettingsStore &st
     });
     connect(inputMethod, &QInputMethod::keyboardRectangleChanged, this,
         [this] { setKeyboardRect(QGuiApplication::inputMethod()->keyboardRectangle()); });
+    if (m_hooks.scenery) {
+        // A download's progress shows in the browser and on the scene's page.
+        OfflineStore &offline = m_hooks.scenery->offline();
+        connect(&offline, &OfflineStore::progressChanged, this, [this] {
+            Q_EMIT scenesChanged();
+            Q_EMIT itemsChanged();
+        });
+        connect(&offline, &OfflineStore::finished, this,
+            [this](const QString &scene, bool ok, const QString &problem) {
+                const Scene *known = m_hooks.scenery->catalogue().find(scene);
+                setMessage(ok ? u"Downloaded %1 for offline use"_s.arg(known->title) : problem);
+            });
+        connect(&m_hooks.scenery->relay(), &StreamRelay::failed, this, [this](const QUrl &local) {
+            if (local == m_watch)
+                watchFailed();
+        });
+    }
+    if (m_hooks.thumbnails)
+        connect(
+            m_hooks.thumbnails, &SceneThumbnails::ready, this, &SettingsController::scenesChanged);
 }
 
 // The settings changed (here or through `configure`): everything that shows them follows.
@@ -424,9 +459,15 @@ QString SettingsController::page() const
     case Page::Entry:
         return u"entry"_s;
     case Page::Confirm:
+        return u"confirm"_s;
+    case Page::Scenes:
+        return u"scenes"_s;
+    case Page::Scene:
+        return u"scene"_s;
+    case Page::Watch:
         break;
     }
-    return u"confirm"_s;
+    return u"watch"_s;
 }
 
 QString SettingsController::currentKey() const
@@ -473,6 +514,13 @@ QString SettingsController::valueText(const QString &key, const QJsonValue &valu
         return duration(value.toInt());
     if (kind == "date"_L1)
         return value.isNull() ? u"Any date"_s : value.toString();
+    if (kind == "scenes"_L1) {
+        if (!m_hooks.scenery || m_hooks.scenery->catalogue().scenes.isEmpty())
+            return u"Not available"_s;
+        const Catalogue &catalogue = m_hooks.scenery->catalogue();
+        const Scene *scene = catalogue.find(value.toString());
+        return scene ? scene->title : catalogue.scenes.first().title;
+    }
     const qsizetype count = value.toArray().size();
     if (kind == "list"_L1)
         return count == 0 ? u"None"_s : u"%1 names"_s.arg(count);
@@ -593,13 +641,16 @@ QVariantList SettingsController::items() const
     } else if (m_page == Page::Confirm) {
         items.append(entry(u"Cancel"_s));
         items.append(entry(m_confirmButton, false, true));
+    } else if (m_page == Page::Scene) {
+        items = sceneActions();
     }
     return items;
 }
 
 int SettingsController::itemCount() const
 {
-    return int(items().size());
+    return m_page == Page::Scenes ? int(m_hooks.scenery->catalogue().scenes.size())
+                                  : int(items().size());
 }
 
 QString SettingsController::pageTitle() const
@@ -608,6 +659,10 @@ QString SettingsController::pageTitle() const
         return m_confirmQuestion;
     if (m_page == Page::Sections || m_page == Page::Rows)
         return QString();
+    if (m_page == Page::Scenes)
+        return u"Motion scenery"_s;
+    if (m_page == Page::Scene || m_page == Page::Watch)
+        return focusedScene()->title;
     if (m_page == Page::Entry && currentKind() == "list"_L1)
         return u"Add to %1"_s.arg(labelOf(currentKey()).toLower());
     return labelOf(currentKey());
@@ -619,6 +674,8 @@ QString SettingsController::pageHint() const
         return u"Cancel is selected; choose the other button to go ahead."_s;
     if (m_page == Page::Sections || m_page == Page::Rows)
         return QString();
+    if (m_page == Page::Scenes || m_page == Page::Scene || m_page == Page::Watch)
+        return sceneText();
     const QString hint = QString::fromLatin1(findRow(currentKey())->hint);
     if (m_page == Page::List)
         return hint
@@ -710,6 +767,12 @@ QString SettingsController::hint() const
             : u"Type on a keyboard   OK: save   Down: Save   Back: cancel"_s;
     case Page::Confirm:
         return u"Up/Down: choose   OK: confirm   Back: cancel"_s;
+    case Page::Scenes:
+        return u"Up/Down: move   OK: open the scene   Back: done"_s;
+    case Page::Scene:
+        return u"Up/Down: move   OK: do it   Back: the list of scenes"_s;
+    case Page::Watch:
+        return u"OK: use this scene   Back: the list, without choosing"_s;
     case Page::Rows:
         break;
     }
@@ -736,6 +799,8 @@ QString SettingsController::hint() const
         return u"OK: choose from the server   Left or Back: sections"_s + suffix;
     if (kind == "text"_L1 || kind == "secret"_L1)
         return u"OK: type it   Left or Back: sections"_s;
+    if (kind == "scenes"_L1)
+        return u"OK: browse the scenes   Left or Back: sections"_s + suffix;
     return u"OK: do it   Left or Back: sections"_s;
 }
 
@@ -860,6 +925,9 @@ bool SettingsController::applyValue(const QString &key, const QJsonValue &value)
 
 void SettingsController::go(Page page, int item)
 {
+    // Leaving the preview ends its stream.
+    if (m_page == Page::Watch && page != Page::Watch)
+        stopWatch();
     // The on-screen keyboard goes with the text entry, and so does the text (a key typed into it
     // is not kept once the entry is left).
     if (m_keyboardShown)
@@ -917,6 +985,13 @@ bool SettingsController::key(int key, bool autoRepeat)
             return false;
     } else if (m_page == Page::Entry) {
         return entryKey(key);
+    } else if (m_page == Page::Watch) {
+        if (isOk(key))
+            chooseScene();
+        else if (isBack(key))
+            go(Page::Scenes, m_scene);
+        else
+            return false;
     } else {
         if (delta != 0 || (sideways && m_page == Page::Confirm))
             move(&m_item, delta != 0 ? delta : side, itemCount());
@@ -926,6 +1001,8 @@ bool SettingsController::key(int key, bool autoRepeat)
             go(m_confirmFrom, m_confirmItem);
         else if (isBack(key) && m_page == Page::Picker)
             savePicker();
+        else if (isBack(key) && m_page == Page::Scene)
+            go(Page::Scenes, m_scene);
         else if (isBack(key))
             go(Page::Rows);
         else
@@ -1113,6 +1190,8 @@ void SettingsController::activateRow()
         go(Page::Entry);
     } else if (kind == "picker"_L1) {
         openPicker();
+    } else if (kind == "scenes"_L1) {
+        openScenes();
     } else if (key == "test_connection"_L1) {
         testConnection();
     } else if (key == "preview"_L1) {
@@ -1163,6 +1242,11 @@ void SettingsController::chooseItem()
         chooseListItem();
     } else if (m_page == Page::Picker) {
         toggleMark();
+    } else if (m_page == Page::Scenes) {
+        m_scene = m_item;
+        go(Page::Scene);
+    } else if (m_page == Page::Scene) {
+        sceneAction();
     } else if (m_item == 0) {
         go(m_confirmFrom, m_confirmItem);
     } else {
@@ -1248,6 +1332,12 @@ void SettingsController::confirmed()
         go(Page::Rows);
         if (apply(Settings().toJson()))
             setMessage(u"Every setting is back to its default"_s);
+    } else if (m_confirmAction == "remove_offline"_L1) {
+        const Scene &scene = *focusedScene();
+        go(Page::Scene, 2);
+        setMessage(m_hooks.scenery->offline().remove(scene.id)
+                ? u"The download of %1 was removed"_s.arg(scene.title)
+                : u"The download could not be removed"_s);
     } else if (m_confirmAction == "forget_immich"_L1) {
         go(Page::Rows);
         if (!saveSecrets({ }))
@@ -1450,6 +1540,185 @@ void SettingsController::openPicker()
         m_immich.people(show);
     else
         m_immich.tags(show);
+}
+
+QUrl SettingsController::watchSource() const
+{
+    return m_watch;
+}
+
+const Scene *SettingsController::focusedScene() const
+{
+    return &m_hooks.scenery->catalogue().scenes.at(m_scene);
+}
+
+// The line under a scenery page's title.
+QString SettingsController::sceneText() const
+{
+    if (m_page == Page::Scenes) {
+        const OfflineStore &offline = m_hooks.scenery->offline();
+        QString text = u"Footage from Wikimedia Commons, streamed while it shows: nothing is kept "
+                       "unless you download it."_s;
+        if (!offline.scenes().isEmpty()) {
+            text += u" Downloaded: %1 (%2, apart from the space for pictures)."_s
+                        .arg(offline.scenes().size())
+                        .arg(byteSize(offline.totalBytes()));
+        }
+        return text;
+    }
+    const Scene &scene = *focusedScene();
+    return scene.place + u" · "_s + sceneDetails(scene) + u" · "_s + scene.attribution();
+}
+
+// "39 s, 1080p, 12 MB": the copy that plays here.
+QString SettingsController::sceneDetails(const Scene &scene) const
+{
+    const std::optional<Rendition> copy = m_hooks.scenery->rendition(scene);
+    const QString length = duration(int(std::lround(scene.duration)));
+    if (!copy)
+        return length + u", no copy plays here"_s;
+    return u"%1, %2p, %3"_s.arg(length).arg(copy->size.height()).arg(byteSize(copy->bytes));
+}
+
+QVariantList SettingsController::scenes() const
+{
+    QVariantList scenes;
+    if (!m_hooks.scenery)
+        return scenes;
+    const OfflineStore &offline = m_hooks.scenery->offline();
+    const Scene *inUse
+        = m_controller.settings().scenery() == "motion"_L1 ? m_hooks.scenery->scene() : nullptr;
+    for (const Scene &scene : m_hooks.scenery->catalogue().scenes) {
+        QString state;
+        if (offline.contains(scene.id))
+            state = u"Downloaded"_s;
+        else if (offline.downloading() == scene.id)
+            state = u"Downloading %1 %"_s.arg(offline.received() * 100 / offline.expected());
+        const bool thumbnail = m_hooks.thumbnails && m_hooks.thumbnails->has(scene.id);
+        const bool chosen = inUse == &scene;
+        QString line = scene.place + u" · "_s + sceneDetails(scene);
+        if (!state.isEmpty())
+            line += u" · "_s + state;
+        scenes.append(QVariantMap { { u"id"_s, scene.id },
+            { u"label"_s, chosen ? scene.title + u"  (in use)"_s : scene.title },
+            { u"line"_s, line }, { u"attribution"_s, scene.attribution() },
+            { u"thumbnail"_s, u"image://scenery/%1?%2"_s.arg(scene.id).arg(thumbnail ? 1 : 0) },
+            { u"chosen"_s, chosen } });
+    }
+    return scenes;
+}
+
+// Preview, use, and the offline copy: download it (with its size), cancel it, or remove it.
+QVariantList SettingsController::sceneActions() const
+{
+    const Scene &scene = *focusedScene();
+    const OfflineStore &offline = m_hooks.scenery->offline();
+    const bool chosen
+        = m_controller.settings().scenery() == "motion"_L1 && m_hooks.scenery->scene() == &scene;
+    QVariantList actions { entry(u"Preview"_s),
+        entry(chosen ? u"In use"_s : u"Use this scene"_s, chosen) };
+    if (offline.contains(scene.id)) {
+        actions.append(entry(
+            u"Remove download (%1)"_s.arg(byteSize(offline.entry(scene.id).bytes)), false, true));
+    } else if (offline.downloading() == scene.id) {
+        actions.append(entry(u"Cancel download (%1 of %2)"_s.arg(
+            byteSize(offline.received()), byteSize(offline.expected()))));
+    } else {
+        const std::optional<Rendition> copy = chooseRendition(
+            scene, m_hooks.scenery->screenPixels(), m_hooks.scenery->guard().maxHeight());
+        actions.append(entry(copy ? u"Download for offline use (%1)"_s.arg(byteSize(copy->bytes))
+                                  : u"Download for offline use (no copy plays here)"_s));
+    }
+    return actions;
+}
+
+void SettingsController::openScenes()
+{
+    if (!m_hooks.scenery || m_hooks.scenery->catalogue().scenes.isEmpty()) {
+        setMessage(u"Motion scenery is not available"_s);
+        return;
+    }
+    if (m_hooks.thumbnails)
+        m_hooks.thumbnails->fetch();
+    const Scene *inUse = m_hooks.scenery->scene();
+    go(Page::Scenes, int(inUse - m_hooks.scenery->catalogue().scenes.constData()));
+}
+
+void SettingsController::sceneAction()
+{
+    const Scene &scene = *focusedScene();
+    OfflineStore &offline = m_hooks.scenery->offline();
+    if (m_item == 0) {
+        startWatch();
+    } else if (m_item == 1) {
+        chooseScene();
+    } else if (offline.contains(scene.id)) {
+        ask(u"remove_offline"_s, u"Remove the download of %1?"_s.arg(scene.title),
+            u"Remove the download"_s);
+    } else if (offline.downloading() == scene.id) {
+        offline.cancel();
+        setMessage(u"The download was cancelled"_s);
+    } else {
+        const std::optional<Rendition> copy = chooseRendition(
+            scene, m_hooks.scenery->screenPixels(), m_hooks.scenery->guard().maxHeight());
+        QString problem = u"No copy of this scene plays here"_s;
+        if (copy && offline.download(scene.id, *copy, &problem))
+            setMessage(u"Downloading %1 (%2)"_s.arg(scene.title, byteSize(copy->bytes)));
+        else
+            setMessage(problem);
+    }
+}
+
+// The focused scene becomes the footage, and motion scenery is turned on.
+void SettingsController::chooseScene()
+{
+    const Scene &scene = *focusedScene();
+    if (m_page == Page::Watch)
+        go(Page::Scenes, m_scene);
+    if (apply({ { u"scenery"_s, u"motion"_s }, { u"scene"_s, scene.id } }))
+        setMessage(u"Moving footage: %1"_s.arg(scene.title));
+}
+
+// Plays the focused scene in the window: its offline copy, or a stream through memory.
+void SettingsController::startWatch()
+{
+    const Scene &scene = *focusedScene();
+    MotionScenery &scenery = *m_hooks.scenery;
+    const std::optional<Rendition> copy = scenery.rendition(scene);
+    if (!copy) {
+        setMessage(u"No copy of this scene plays here"_s);
+        return;
+    }
+    const bool local = scenery.offline().contains(scene.id)
+        && scenery.offline().entry(scene.id).url == copy->url;
+    const QUrl source = local ? QUrl::fromLocalFile(scenery.offline().filePath(scene.id))
+                              : scenery.relay().open(copy->url, copy->bytes);
+    if (source.isEmpty()) {
+        setMessage(u"The footage cannot be streamed"_s);
+        return;
+    }
+    go(Page::Watch);
+    m_watch = source;
+    m_watchStreamed = !local;
+    Q_EMIT focusChanged();
+    setMessage(local ? u"Playing the offline copy"_s
+                     : u"Streaming; nothing is kept unless you download it"_s);
+}
+
+void SettingsController::stopWatch()
+{
+    if (m_watchStreamed)
+        m_hooks.scenery->relay().close(m_watch);
+    m_watch.clear();
+    m_watchStreamed = false;
+}
+
+void SettingsController::watchFailed()
+{
+    if (m_page != Page::Watch)
+        return;
+    go(Page::Scenes, m_scene);
+    setMessage(u"The preview cannot play: the network, or this television's decoder"_s);
 }
 
 } // namespace ambient

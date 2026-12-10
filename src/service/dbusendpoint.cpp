@@ -94,6 +94,11 @@ QString LocalAdaptor::startedBy() const
 
 void LocalAdaptor::OpenSettings()
 {
+    if (m_controller.inputs().locked) {
+        m_endpoint->sendErrorReply(QStringLiteral("org.bigscreen.Ambient.Error.Locked"),
+            QStringLiteral("the session is locked"));
+        return;
+    }
     Q_EMIT m_endpoint->openSettingsRequested();
 }
 

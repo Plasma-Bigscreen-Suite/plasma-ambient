@@ -14,6 +14,7 @@ class FakeAmbient : public FakeBusObject {
 public:
     QList<QJsonObject> requests;
     int openSettings = 0;
+    bool locked = false; // OpenSettings fails with org.bigscreen.Ambient.Error.Locked
     QString state = QStringLiteral("idle"); // the State property; empty: refuses the call
     QString startedBy; // the Local StartedBy property; empty: refuses the call (an older release)
     int stateReads = 0;
@@ -45,6 +46,12 @@ public:
         }
         if (message.member() == QLatin1String("OpenSettings")
             && message.interface() == QLatin1String("org.bigscreen.Ambient.Local")) {
+            if (locked) {
+                connection.send(
+                    message.createErrorReply(QStringLiteral("org.bigscreen.Ambient.Error.Locked"),
+                        QStringLiteral("the session is locked")));
+                return true;
+            }
             ++openSettings;
             reply(message, connection, { });
             return true;

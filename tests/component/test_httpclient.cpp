@@ -4,6 +4,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
+#include <QSslConfiguration>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -227,6 +229,56 @@ private Q_SLOTS:
         QCOMPARE(reply.kind, HttpReply::Network);
         QVERIFY(reply.body.isEmpty());
         QVERIFY(server.requests.isEmpty());
+    }
+
+    // The Immich key travels in a header, and QNetworkAccessManager sends every header again
+    // to where a redirect points: a request that carries one follows redirects only within its
+    // origin, while one without still follows to any https server.
+    void headersStayOnTheirServer()
+    {
+        QTemporaryDir dir;
+        const auto tls = fake::selfSignedTls(dir.path());
+        if (!tls)
+            QSKIP("the openssl tool is not installed");
+        const QSslConfiguration before = QSslConfiguration::defaultConfiguration();
+        QSslConfiguration trusting = before;
+        trusting.addCaCertificate(tls->localCertificate());
+        QSslConfiguration::setDefaultConfiguration(trusting);
+        const auto restore
+            = qScopeGuard([&before] { QSslConfiguration::setDefaultConfiguration(before); });
+        fake::FakeHttp server(tls);
+        fake::FakeHttp elsewhere(tls);
+        elsewhere.route(u"/x"_s, { 200, "elsewhere" });
+        QUrl away = elsewhere.url(u"/x"_s);
+        away.setHost(u"localhost"_s);
+        server.route(u"/away"_s, { 302, { }, { { "Location", away.toString().toUtf8() } } });
+        server.route(u"/moved"_s, { 302, { }, { { "Location", "/here" } } });
+        server.route(u"/here"_s, { 200, "same server" });
+        HttpClient client;
+
+        HttpRequest keyed(server.url(u"/moved"_s));
+        keyed.headers.append(qMakePair(QByteArray("x-api-key"), QByteArray("the-key")));
+        const HttpReply same = fetch(client, keyed);
+        QCOMPARE(same.kind, HttpReply::Ok);
+        QCOMPARE(same.body, QByteArray("same server"));
+        QCOMPARE(server.requests.last().headers.value("x-api-key"), QByteArray("the-key"));
+
+        keyed.url = server.url(u"/away"_s);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"refused a redirect"_s));
+        QCOMPARE(fetch(client, keyed).kind, HttpReply::Network);
+        QVERIFY(elsewhere.requests.isEmpty());
+        // Another port of the same host is another server too.
+        server.route(u"/port"_s,
+            { 302, { }, { { "Location", elsewhere.url(u"/x"_s).toString().toUtf8() } } });
+        keyed.url = server.url(u"/port"_s);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"refused a redirect"_s));
+        QCOMPARE(fetch(client, keyed).kind, HttpReply::Network);
+        QVERIFY(elsewhere.requests.isEmpty());
+
+        const HttpReply plain = fetch(client, { server.url(u"/away"_s) });
+        QCOMPARE(plain.kind, HttpReply::Ok);
+        QCOMPARE(plain.body, QByteArray("elsewhere"));
+        QVERIFY(!elsewhere.requests.last().headers.contains("x-api-key"));
     }
 
     void destroyedContextGetsNoCallback()

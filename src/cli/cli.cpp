@@ -46,6 +46,10 @@ int openSettings(QDBusConnection bus, QTextStream &err)
     const QDBusMessage call = QDBusMessage::createMethodCall(
         kService, kPath, u"org.bigscreen.Ambient.Local"_s, u"OpenSettings"_s);
     const QDBusMessage reply = bus.call(call, QDBus::BlockWithGui, kTimeoutMs);
+    if (reply.errorName() == u"org.bigscreen.Ambient.Error.Locked"_s) {
+        err << "plasma-ambient: the session is locked\n";
+        return kCliErrorReply;
+    }
     if (reply.type() != QDBusMessage::ReplyMessage)
         return unreachable(err, reply);
     return kCliOk;

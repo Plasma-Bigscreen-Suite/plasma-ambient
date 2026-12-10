@@ -28,8 +28,11 @@ uninstalling: [docs/install.md](docs/install.md).
 ## Use
 
 Ambient starts by itself after five minutes without input, unless a video is playing, Glance shows
-something interactive or fullscreen, or Assist is busy. Music does not stop it. Locking the
-session stops it, and it does not start while the session is locked. Any key ends it.
+something interactive or fullscreen, or Assist is busy. When they end (a film ends or its player
+closes), the five minutes count again from that moment, or from the last key if that is later: it
+does not start the moment a long film ends. A paused video counts from the pause. Music does not
+stop it. Locking the session stops it, and it does not start while the session is locked. Any key
+ends it.
 
 To change what it shows, open **Ambient Settings** from the application list. It is made for the
 remote (arrows, OK and Back): a status card on top, the sections on the left, every setting with a
@@ -65,6 +68,24 @@ line and 3 when the service is not running.
 
 Pictures are downloaded ahead and kept in a cache (1 GB by default), so Ambient keeps playing when
 the network is down. With an empty cache and no network it shows a slow colour gradient.
+
+## Moving scenery
+
+Instead of photos, Ambient can show silent, looping footage of shores, streams and waterfalls
+(**Scenery: Moving footage** in the settings, or `plasma-ambient configure scenery=motion`). The
+scenes are freely licensed films from Wikimedia Commons, each credited on screen like a photo;
+the settings window lists them with thumbnails and previews them before you choose.
+
+- **Streamed, not downloaded**: the footage is fetched while it shows and kept in memory only;
+  nothing is written to disk, not even by the video player.
+- **Download for offline use**, per scene in the settings window, keeps a copy in
+  `~/.local/share/plasma-ambient/offline-scenery`, apart from the picture cache and its limit, until
+  you remove it.
+- **Smooth or photos**: when the network is down, or the television cannot play the footage
+  smoothly, the photos show and the footage is tried again later.
+
+Sources, licences, how smoothness is judged and where the files go:
+[docs/scenery.md](docs/scenery.md).
 
 ## More
 
