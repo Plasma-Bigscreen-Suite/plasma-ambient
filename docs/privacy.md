@@ -15,7 +15,9 @@ to the following, and only over HTTPS unless you give your Immich server an `htt
 Every request to Commons and NASA carries the header
 `User-Agent: plasma-ambient/<version> (+https://github.com/Plasma-Bigscreen-Suite/plasma-ambient)`
 and nothing that identifies you or the television. Scenic pictures are downloaded only from the
-hosts above, and a redirect from `https` to `http` is refused.
+hosts above, and a redirect from `https` to `http` is refused. A request that carries your
+Immich key follows a redirect only to the same address (scheme, host and port) or from `http` to
+`https` on the same host, so the key is never sent to another server.
 
 ## On the television
 
