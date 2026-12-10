@@ -36,8 +36,9 @@ ends it.
 
 To change what it shows, open **Ambient Settings** from the application list. It is made for the
 remote (arrows, OK and Back): a status card on top, the sections on the left, every setting with a
-one-line explanation, a preview, the Immich connection with a test, and clearing the cache. All
-settings: [docs/settings.md](docs/settings.md).
+one-line explanation, a preview, the Immich connection with a test, and clearing the cache. Text
+fields give a screen reader the setting's name; the Immich key stays masked. All settings:
+[docs/settings.md](docs/settings.md).
 
 From a terminal or a script:
 
@@ -97,14 +98,3 @@ Sources, licences, how smoothness is judged and where the files go:
 
 MIT, see [LICENSE](LICENSE). `protocols/ext-idle-notify-v1.xml` is the Wayland protocol's own
 text under its MIT licence.
-
-### Shared Qt settings controls
-
-Settings text entry uses Qt Quick Controls Basic TextField, matching the editor migration in
-Glance. Qt provides placeholder rendering and the accessible editable-text interface; the
-existing settings controller still owns remote keys, validation, Save/Cancel, focus return and
-on-screen-keyboard policy. The application keeps its TV focus outline, sizing and overscan.
-QuickControls2 is required explicitly at configure/link time. Password masking and write-only
-secret handling stay in place; accessible labels use the field title, never its secret value.
-This advances audit finding LRS-12 without introducing a shared service or changing settings.
-Physical remote, deployed input-method and screen-reader checks remain rollout validation.
