@@ -3,6 +3,7 @@
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
+#include <QDBusContext>
 #include <QObject>
 
 namespace ambient {
@@ -12,7 +13,8 @@ class Controller;
 inline constexpr auto kServiceName = "org.bigscreen.Ambient";
 inline constexpr auto kObjectPath = "/org/bigscreen/Ambient";
 
-class DBusEndpoint : public QObject {
+// A QDBusContext: Qt hands a call's context to the exported object, not to its adaptors.
+class DBusEndpoint : public QObject, public QDBusContext {
     Q_OBJECT
 public:
     DBusEndpoint(Controller &controller, QDBusConnection bus, QObject *parent = nullptr);
@@ -68,6 +70,7 @@ public:
     QString startedBy() const;
 
 public Q_SLOTS:
+    // Fails with org.bigscreen.Ambient.Error.Locked while the session is locked.
     void OpenSettings();
 
 private:
