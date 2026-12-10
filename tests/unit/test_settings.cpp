@@ -48,11 +48,47 @@ private Q_SLOTS:
         QCOMPARE(settings.clockPosition(), u"moving"_s);
         QCOMPARE(settings.textColor(), u"shifting"_s);
         QCOMPARE(settings.relocateMinutes(), 5);
+        QCOMPARE(settings.scenery(), u"photos"_s);
+        QVERIFY(settings.scene().isEmpty());
         QVERIFY(settings.musicPlayers().contains(u"sendspin"_s));
         QCOMPARE(settings.ignoredInhibitors(), QStringList { u"org.kde.plasmashell"_s });
         QCOMPARE(settings.idleSource(), u"honour_inhibitors"_s);
         for (const KeySpec &spec : settingKeys())
             QVERIFY2(settings.toJson().contains(QLatin1StringView(spec.name)), spec.name);
+    }
+
+    void sceneryIsSetRemotelyAndTheSceneOnlyLocally()
+    {
+        ConfigureResult result
+            = configure(Settings(), { { u"scenery"_s, u"motion"_s } }, collections);
+        QVERIFY(result.ok);
+        QCOMPARE(result.settings.scenery(), u"motion"_s);
+        QVERIFY(!configure(Settings(), { { u"scenery"_s, u"video"_s } }, collections).ok);
+        // The scene is chosen in the settings window, where it can be previewed first.
+        result = configure(Settings(), { { u"scene"_s, u"fife-creek"_s } }, collections);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.message, u"unknown argument: scene"_s);
+        result = configure(
+            Settings(), { { u"scene"_s, u"fife-creek"_s } }, collections, Origin::Local);
+        QVERIFY(result.ok);
+        QCOMPARE(result.settings.scene(), u"fife-creek"_s);
+        result = configure(
+            result.settings, { { u"scene"_s, QJsonValue() } }, collections, Origin::Local);
+        QVERIFY(result.ok);
+        QVERIFY(result.settings.scene().isEmpty());
+        for (const QJsonValue &bad : { QJsonValue(3), QJsonValue(u"no spaces"_s) }) {
+            result = configure(Settings(), { { u"scene"_s, bad } }, collections, Origin::Local);
+            QVERIFY(!result.ok);
+            QCOMPARE(result.message, u"scene must be an id, or null"_s);
+        }
+        // A settings file of an earlier release has neither: photos, as before.
+        const Settings old = settingsFromJson({ { u"style"_s, u"pan"_s } }, collections);
+        QCOMPARE(old.scenery(), u"photos"_s);
+        QVERIFY(old.scene().isEmpty());
+        const Settings stored = settingsFromJson(
+            { { u"scenery"_s, u"motion"_s }, { u"scene"_s, u"delaneys-falls"_s } }, collections);
+        QCOMPARE(stored.scenery(), u"motion"_s);
+        QCOMPARE(stored.scene(), u"delaneys-falls"_s);
     }
 
     void configurableLeavesOutFileOnlyKeys()
@@ -75,7 +111,7 @@ private Q_SLOTS:
             u"taken_after"_s, u"taken_before"_s, u"media"_s, u"motion"_s, u"cache_limit_mb"_s,
             u"paused_video_timeout"_s, u"expose_photo_details"_s, u"overscan"_s,
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
-            u"min_resolution"_s, u"picture_shape"_s };
+            u"min_resolution"_s, u"picture_shape"_s, u"scenery"_s };
         expected.sort();
         QStringList keys = Settings().configurable().keys();
         keys.sort();

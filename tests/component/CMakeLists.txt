@@ -10,7 +10,7 @@ ambient_test(test_ambientwindow component SOURCES test_ambientwindow.cpp LIBS am
 ambient_test(test_aerialcover component SOURCES test_aerialcover.cpp LIBS ambient_service)
 ambient_test(test_songline component BUS SOURCES test_songline.cpp LIBS ambient_service ambient_testsupport)
 ambient_test(test_httpclient component SOURCES test_httpclient.cpp LIBS ambient_service ambient_testsupport)
-foreach(test mediacache scenicclient)
+foreach(test mediacache scenicclient streamrelay offlinestore motionscenery scenethumbnails)
     ambient_test(test_${test} component SOURCES test_${test}.cpp LIBS ambient_service ambient_testsupport)
 endforeach()
 ambient_test(test_slideshow component SOURCES test_slideshow.cpp LIBS ambient_service ambient_testsupport)

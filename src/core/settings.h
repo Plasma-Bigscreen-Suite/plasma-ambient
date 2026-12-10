@@ -20,6 +20,7 @@ enum class KeyType {
     Ids, // a list of ids of the suite-wide shape (Immich uses UUIDs)
     Date, // an ISO date, or null for none
     Names, // a list of short strings; only read from the settings file
+    OptionalId, // an id of the suite-wide shape, or null for none
 };
 
 struct KeySpec {
@@ -74,6 +75,8 @@ public:
     QStringList musicPlayers() const;
     QStringList ignoredInhibitors() const;
     QString idleSource() const;
+    QString scenery() const; // photos or motion
+    QString scene() const; // the motion scenery scene chosen; empty: the catalogue's first
 
     // The keys `configure` accepts and returns.
     QJsonObject configurable() const;

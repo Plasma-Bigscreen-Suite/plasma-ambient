@@ -2,6 +2,7 @@
 #pragma once
 
 #include "endpoints.h"
+#include "scenery.h"
 
 #include <QDBusConnection>
 #include <QObject>
@@ -19,6 +20,10 @@ class HttpClient;
 class IdleSource;
 class ImmichClient;
 class MediaCache;
+class MotionScenery;
+class OfflineStore;
+class SceneThumbnails;
+class StreamRelay;
 class NameWatcher;
 class ScenicClient;
 class SettingsWindow;
@@ -57,6 +62,7 @@ public:
     ImmichClient &immich() const { return *m_immich; }
     SettingsWindow &settingsWindow() const { return *m_settingsWindow; }
     MediaCache &cache() const { return *m_cache; }
+    MotionScenery &scenery() const { return *m_scenery; }
     Updates &updates() const { return *m_updates; }
 
     // A new Immich server and key (or none): the client and the slideshow follow.
@@ -68,6 +74,7 @@ private:
     void watchScreen(QScreen *screen);
     QMetaObject::Connection m_screenGeometry;
 
+    Endpoints m_endpoints;
     std::unique_ptr<SettingsStore> m_store;
     std::unique_ptr<Controller> m_controller;
     std::unique_ptr<DBusEndpoint> m_endpoint;
@@ -79,6 +86,11 @@ private:
     std::unique_ptr<ScenicClient> m_scenic;
     std::unique_ptr<ImmichClient> m_immich;
     std::unique_ptr<Slideshow> m_slideshow;
+    Catalogue m_catalogue;
+    std::unique_ptr<StreamRelay> m_relay;
+    std::unique_ptr<OfflineStore> m_offline;
+    std::unique_ptr<MotionScenery> m_scenery;
+    std::unique_ptr<SceneThumbnails> m_thumbnails;
     std::unique_ptr<IdleSource> m_idle;
     std::unique_ptr<Activation> m_activation;
     std::unique_ptr<Updates> m_updates;

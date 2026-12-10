@@ -84,8 +84,14 @@ void HttpClient::send(
     timer->start(request.timeoutMs);
 
     connect(reply, &QNetworkReply::redirected, reply, [transfer, reply](const QUrl &target) {
-        if (target.scheme() == QLatin1String("https")
-            || sameOrigin(target, transfer->request.url)) {
+        // The request's headers (the Immich key) go along to the target, so a request that
+        // carries any stays in its origin, but for http to https on the host's standard port.
+        const QUrl &from = transfer->request.url;
+        const bool upgrade = from.scheme() == QLatin1String("http") && target.host() == from.host()
+            && target.port(443) == 443;
+        const bool toHttps = target.scheme() == QLatin1String("https")
+            && (transfer->request.headers.isEmpty() || upgrade);
+        if (toHttps || sameOrigin(target, from)) {
             Q_EMIT reply->redirectAllowed();
             return;
         }

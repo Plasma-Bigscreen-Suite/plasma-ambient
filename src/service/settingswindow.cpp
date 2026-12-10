@@ -1,6 +1,7 @@
 #include "settingswindow.h"
 
 #include "controller.h"
+#include "scenethumbnails.h"
 
 #include <QDir>
 #include <QEventLoop>
@@ -127,6 +128,9 @@ bool SettingsWindow::open()
         QIcon::setThemeName(QStringLiteral("breeze-dark"));
     QIcon::setFallbackThemeName(QStringLiteral("breeze"));
     m_view->engine()->addImageProvider(QStringLiteral("icon"), new IconImages);
+    if (m_hooks.thumbnails)
+        m_view->engine()->addImageProvider(
+            QStringLiteral("scenery"), m_hooks.thumbnails->provider());
     m_view->setTitle(QStringLiteral("Ambient settings"));
     m_view->setColor(QColor(0x14, 0x18, 0x1f));
     m_view->setResizeMode(QQuickView::SizeRootObjectToView);
