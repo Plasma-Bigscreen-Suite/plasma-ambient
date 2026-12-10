@@ -77,6 +77,28 @@ one side to the other and back: at most 1 % of the screen's width a second, at l
 way, and only when there is at least 2 % of the width to travel. With **Movement: Reduced** it
 does not pan.
 
+## Frames stay on the GPU
+
+The television decodes the footage in hardware (VA-API), and the decoded frames are drawn
+straight from the GPU. KDE neon sets `QT_DISABLE_HW_TEXTURES_CONVERSION=1` for the whole session,
+to hide glitches some players show
+([QTBUG-138679](https://qt-project.atlassian.net/browse/QTBUG-138679)); with it Qt copies every
+decoded frame to memory and uploads it again, which costs most of a processor core for 2160-line
+footage and keeps the fan running. Ambient's unit removes that variable for the service alone
+(`UnsetEnvironment=`). Measured on a Radeon 680M (Mesa 25.3, Qt 6.12, FFmpeg 6.1) with VP9
+footage of 2160, 1080, 768 and 480 lines: the same picture either way, the full frame rate, and
+about a quarter of a core instead of about four fifths at 2160 lines.
+
+If the footage shows stripes or wrong colours on another GPU, bring the copy back with
+`systemctl --user edit plasma-ambient.service`:
+
+```ini
+[Service]
+UnsetEnvironment=
+```
+
+then `systemctl --user restart plasma-ambient.service`, and please report the GPU and driver.
+
 ## Offline copies
 
 **Download for offline use** keeps a copy of a scene on the television; it plays from there,

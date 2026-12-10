@@ -109,6 +109,8 @@ private Q_SLOTS:
         const QString unit = QString::fromUtf8(readFile(s->units() + u"/plasma-ambient.service"_s));
         QVERIFY(unit.contains(u"ExecStart="_s + data + u"/current/bin/plasma-ambient-service\n"_s));
         QVERIFY(unit.contains(u"BusName=org.bigscreen.Ambient"_s));
+        // Decoded frames stay on the GPU, whatever the session's environment says.
+        QVERIFY(unit.contains(u"\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\n"_s));
         QVERIFY(!unit.contains(u'@'));
         QVERIFY(QString::fromUtf8(readFile(s->units() + u"/plasma-ambient-update.service"_s))
                 .contains(u"ExecStart="_s + data + u"/current/bin/plasma-ambient update"_s));
