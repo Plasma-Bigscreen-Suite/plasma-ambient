@@ -17,3 +17,6 @@ qt_add_qml_module(ambient_views
         Settings.qml
         VideoLayer.qml
 )
+
+# The standard settings editor uses Qt Quick Controls, without KDE Frameworks.
+target_link_libraries(ambient_views PRIVATE Qt6::QuickControls2)

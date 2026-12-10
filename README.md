@@ -36,8 +36,9 @@ ends it.
 
 To change what it shows, open **Ambient Settings** from the application list. It is made for the
 remote (arrows, OK and Back): a status card on top, the sections on the left, every setting with a
-one-line explanation, a preview, the Immich connection with a test, and clearing the cache. All
-settings: [docs/settings.md](docs/settings.md).
+one-line explanation, a preview, the Immich connection with a test, and clearing the cache. Text
+fields give a screen reader the setting's name; the Immich key stays masked. All settings:
+[docs/settings.md](docs/settings.md).
 
 From a terminal or a script:
 
