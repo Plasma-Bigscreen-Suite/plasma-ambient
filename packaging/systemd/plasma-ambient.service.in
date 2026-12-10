@@ -12,6 +12,10 @@ Type=dbus
 BusName=org.bigscreen.Ambient
 ExecStart=@DATA@/current/bin/plasma-ambient-service
 Environment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg
+# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each
+# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.
+# Without it the frames stay on the GPU. See docs/scenery.md, "Frames stay on the GPU".
+UnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=true
