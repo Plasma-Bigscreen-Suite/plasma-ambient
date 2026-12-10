@@ -1,6 +1,6 @@
-# Velune Ambient
+# Couchloom Ambient
 
-> **Independent project:** Velune Ambient is part of the [Velune](https://github.com/Plasma-Bigscreen-Suite), an unofficial, independent project for Linux television setups. It is not affiliated with or endorsed by KDE. Existing repository, release, package, command and service identifiers remain unchanged during the naming transition.
+> **Independent project:** Couchloom Ambient is part of the [Couchloom](https://github.com/Plasma-Bigscreen-Suite), an unofficial, independent project for Linux television setups. It is not affiliated with or endorsed by KDE. Existing repository, release, package, command and service identifiers remain unchanged during the naming transition.
 
 A screensaver and photo frame for KDE Plasma Bigscreen televisions. When nobody has touched the
 remote for a while, and no video is playing, it shows large pictures that never stand still
@@ -10,7 +10,7 @@ song that is playing move from corner to corner and change colour, so nothing bu
 screen ([burn-in protection](docs/settings.md#burn-in-protection)). Any key brings the television
 back.
 
-Part of the [Velune](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite).
+Part of the [Couchloom](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite).
 It implements section 3 of that repository's `docs/contracts.md` (`org.bigscreen.Ambient` on the
 session bus).
 
