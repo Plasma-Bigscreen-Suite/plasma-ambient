@@ -1,2 +1,2 @@
 gcovr==8.9
-clang-format==23.1.5
+clang-format==23.1.8
