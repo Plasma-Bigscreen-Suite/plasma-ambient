@@ -173,8 +173,17 @@ private Q_SLOTS:
         Fixture f;
         QVERIFY(f.ready());
         f.bridge.beginError = error;
-        QVERIFY(!takeOnce(f.client));
+        Asked asked;
+        ask(f.client, asked);
+        QTRY_COMPARE(asked.answers, 1);
+        QVERIFY(!asked.hold);
         QCOMPARE(f.bridge.calls, begins);
+        // As after a timeout: not looked up while the take is wanted.
+        QCOMPARE(f.unsettled.size(), 0);
+        asked.wanted = false;
+        f.client.lookUpAbandoned();
+        QCOMPARE(f.unsettled.size(), reconciles);
+        f.client.lookUpAbandoned();
         QCOMPARE(f.unsettled.size(), reconciles);
     }
 
@@ -185,7 +194,12 @@ private Q_SLOTS:
         QVERIFY(f.ready());
         for (const QString &reply : { u"not json"_s, u"{}"_s }) {
             f.bridge.beginReply = reply;
-            QVERIFY(!takeOnce(f.client));
+            Asked asked;
+            ask(f.client, asked);
+            QTRY_COMPARE(asked.answers, 1);
+            QVERIFY(!asked.hold);
+            asked.wanted = false;
+            f.client.lookUpAbandoned();
         }
         QCOMPARE(f.unsettled.size(), 2);
     }
@@ -199,17 +213,14 @@ private Q_SLOTS:
         f.bridge.holdBegin = true;
         Asked asked;
         ask(f.client, asked);
-        QVERIFY(!f.client.overdue());
         QTRY_COMPARE(asked.answers, 1);
         QVERIFY(!asked.hold);
-        QVERIFY(f.client.overdue());
         f.client.lookUpAbandoned(); // it is not
         QCOMPARE(f.unsettled.size(), 0);
         f.bridge.release();
         QTRY_COMPARE(asked.answers, 2);
         QVERIFY(asked.hold);
         QCOMPARE(asked.hold->id, u"i1"_s);
-        QVERIFY(!f.client.overdue());
         QCOMPARE(f.unsettled.size(), 0);
         QCOMPARE(f.bridge.calls, QStringList { kAll });
     }
@@ -252,7 +263,6 @@ private Q_SLOTS:
         f.bridge.release();
         QTest::qWait(200);
         QCOMPARE(asked.answers, 1);
-        QCOMPARE(f.client.overdue(), wanted);
         QCOMPARE(f.bridge.calls, QStringList { kAll });
         asked.wanted = false;
         f.client.lookUpAbandoned();
@@ -283,7 +293,8 @@ private Q_SLOTS:
         timer.restart();
         client.end(u"x"_s, [&] { ended = true; });
         QTRY_VERIFY_WITH_TIMEOUT(ended, 15000);
-        QVERIFY2(timer.elapsed() >= 4900 && timer.elapsed() < 10000,
+        // Qt's own timer for a call may be 5 % early.
+        QVERIFY2(timer.elapsed() >= 4700 && timer.elapsed() < 10000,
             qPrintable(QString::number(timer.elapsed())));
     }
 

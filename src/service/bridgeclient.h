@@ -55,9 +55,8 @@ public:
     // absent, failed or did not answer in time. An answer that comes after that calls `done`
     // again, with the hold: a Begin that was not answered is never repeated.
     void take(const QString &reason, Wanted wanted, Done done);
-    // Whether a take that is still wanted ran out of time: the bridge may hold something for it.
-    bool overdue() const;
-    // Takes that ran out of time and are not wanted any more are looked up with List.
+    // Takes that ran out of time, or failed without saying whether something was started, and are
+    // not wanted any more are looked up with List.
     void lookUpAbandoned();
     // End(id), once for each id as long as the same bridge runs, also when it failed. `done` is
     // called when the bridge answered, failed or did not answer in time.
@@ -74,13 +73,15 @@ Q_SIGNALS:
 private:
     // What Begin is asked: everything, no `resume` (bridge 0.14), no options (older).
     enum class Form { Full, ReleaseOnly, Plain };
-    // A take the bridge has not answered yet.
+    // A take whose hold is not known: the bridge has not answered yet, or not clearly.
     struct Take {
         QString reason;
         Wanted wanted;
         Done done;
-        bool overdue = false; // ran out of time: `done` was called with nothing
+        bool unclear = false; // ran out of time or failed: `done` was called with nothing
+        bool answered = false; // no other answer comes
         bool lookedUp = false; // List was asked for it
+        bool bridgeLeft = false; // the bridge that was asked is gone, and what it held with it
     };
 
     void setOwner(const QString &owner);
@@ -88,7 +89,8 @@ private:
         std::function<void(const QDBusMessage &reply)> done);
     void begin(quint64 id, Form form);
     void answered(quint64 id, Form form, const QDBusMessage &reply);
-    void ranOut(quint64 id);
+    // The caller goes on without a hold; the bridge may have started one.
+    void goOnWithout(quint64 id);
     // Asks for a reconcile() as soon as no answer is waited for.
     void settle();
 

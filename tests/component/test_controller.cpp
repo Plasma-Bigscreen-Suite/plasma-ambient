@@ -464,25 +464,29 @@ private Q_SLOTS:
     void fallbacksMatchTheContract_data()
     {
         QTest::addColumn<QString>("bridge");
-        QTest::addColumn<QStringList>("asked"); // until the session shows, and what follows
+        QTest::addColumn<QStringList>("asked"); // while the session shows
+        QTest::addColumn<QStringList>("after"); // when it ends
         QTest::addColumn<QString>("sound"); // empty: nothing is held
-        const QString failed = u"org.freedesktop.DBus.Error.Failed"_s;
+        const QStringList end { u"End i1"_s };
         QTest::newRow("0.14 knows no resume")
             << u"noResume"_s
             << QStringList { kTake, uR"(Begin ambient ambient_manual {"release_audio":true})"_s }
-            << u"free"_s;
+            << end << u"free"_s;
         QTest::newRow("0.13 knows no options")
-            << u"noOptions"_s << QStringList { kTake, u"Begin ambient ambient_manual"_s }
+            << u"noOptions"_s << QStringList { kTake, u"Begin ambient ambient_manual"_s } << end
             << u"unknown"_s;
-        QTest::newRow("failed") << failed << QStringList { kTake, u"List"_s } << QString();
+        // It does not say whether something was started: looked up, but not while Ambient shows.
+        QTest::newRow("failed") << u"org.freedesktop.DBus.Error.Failed"_s << QStringList { kTake }
+                                << QStringList { u"List"_s } << QString();
         QTest::newRow("busy") << u"org.bigscreen.Bridge.Error.Busy"_s << QStringList { kTake }
-                              << QString();
-        QTest::newRow("absent") << u"absent"_s << QStringList { } << QString();
+                              << QStringList { } << QString();
+        QTest::newRow("absent") << u"absent"_s << QStringList { } << QStringList { } << QString();
     }
     void fallbacksMatchTheContract()
     {
         QFETCH(QString, bridge);
         QFETCH(QStringList, asked);
+        QFETCH(QStringList, after);
         QFETCH(QString, sound);
         BridgeFixture f;
         QVERIFY(f.ready());
@@ -494,13 +498,12 @@ private Q_SLOTS:
             f.bridge.unpublish();
         QVERIFY(f.ok(u"start"_s));
         QTRY_VERIFY(f.mapped());
-        QTRY_COMPARE(f.bridge.calls, asked);
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, asked);
         QCOMPARE(f.sound(), sound.isEmpty() ? QJsonValue() : QJsonValue(sound));
         QVERIFY(f.ok(u"stop"_s));
         QTest::qWait(200);
-        if (!sound.isEmpty())
-            asked.append(u"End i1"_s);
-        QCOMPARE(f.bridge.calls, asked);
+        QCOMPARE(f.bridge.calls, asked + after);
     }
 
     // No answer in time: the session shows without a hold. List would name an interruption whose
@@ -513,7 +516,7 @@ private Q_SLOTS:
         f.bridge.holdBegin = true;
         QVERIFY(f.ok(u"start"_s));
         QTRY_VERIFY(f.mapped());
-        QCOMPARE(f.sound().toString(), u"unknown"_s);
+        QVERIFY(f.sound().isNull());
         QTest::qWait(300);
         QCOMPARE(f.bridge.calls, QStringList { kTake });
         f.bridge.release();
@@ -597,10 +600,10 @@ private Q_SLOTS:
         QVERIFY(f.ok(u"start"_s));
         QTRY_COMPARE(f.bridge.held(), 1);
         if (timeoutMs < 1000)
-            QTRY_COMPARE(f.sound().toString(), u"unknown"_s);
+            QTRY_VERIFY(f.mapped());
         f.bridge.unpublish();
         QTRY_VERIFY(f.mapped());
-        QTRY_VERIFY(f.sound().isNull());
+        QVERIFY(f.sound().isNull());
         QVERIFY(f.bridge.publish());
         QTest::qWait(200);
         QVERIFY(f.ok(u"stop"_s));

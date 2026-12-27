@@ -63,8 +63,6 @@ QJsonObject Controller::getState() const
     inputs.footage = m_footage;
     if (m_hold)
         inputs.sound = outputName(m_hold->output);
-    else if (m_bridge && m_bridge->overdue())
-        inputs.sound = outputName(Hold::Unknown);
     return stateJson(inputs);
 }
 

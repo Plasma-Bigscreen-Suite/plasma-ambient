@@ -23,7 +23,6 @@ namespace {
 const auto kOwner = QStringLiteral("ambient");
 const auto kUnknownMethod = QStringLiteral("org.freedesktop.DBus.Error.UnknownMethod");
 const auto kInvalidArgs = QStringLiteral("org.freedesktop.DBus.Error.InvalidArgs");
-const auto kNoReply = QStringLiteral("org.freedesktop.DBus.Error.NoReply");
 // Too many interruptions run: this one was not started, for certain.
 const auto kBusy = QStringLiteral("org.bigscreen.Bridge.Error.Busy");
 
@@ -89,7 +88,9 @@ void BridgeClient::setOwner(const QString &owner)
         m_unsettled = false;
         m_ended.clear();
         m_takes.removeIf(
-            [](std::pair<const quint64 &, Take &> take) { return take.second.overdue; });
+            [](std::pair<const quint64 &, Take &> take) { return take.second.unclear; });
+        for (Take &take : m_takes)
+            take.bridgeLeft = true;
         Q_EMIT ownerLost();
     }
 }
@@ -130,7 +131,10 @@ void BridgeClient::begin(quint64 id, Form form)
     const auto deadline = std::make_shared<QTimer>();
     deadline->setSingleShot(true);
     deadline->setTimerType(Qt::PreciseTimer);
-    connect(deadline.get(), &QTimer::timeout, this, [this, id] { ranOut(id); });
+    connect(deadline.get(), &QTimer::timeout, this, [this, id] {
+        qCInfo(lcInterruptions) << "the bridge did not answer in time";
+        goOnWithout(id);
+    });
     deadline->start(timeoutMs);
     call(timeoutMs + kLateReplyMs, "Begin", arguments,
         [this, id, form, deadline](const QDBusMessage &reply) {
@@ -139,11 +143,10 @@ void BridgeClient::begin(quint64 id, Form form)
         });
 }
 
-void BridgeClient::ranOut(quint64 id)
+void BridgeClient::goOnWithout(quint64 id)
 {
-    qCInfo(lcInterruptions) << "the bridge did not answer in time";
     Take &take = m_takes[id];
-    take.overdue = true;
+    take.unclear = true;
     const Done done = take.done;
     done(std::nullopt);
     lookUpAbandoned();
@@ -166,41 +169,40 @@ void BridgeClient::answered(quint64 id, Form form, const QDBusMessage &reply)
     }
     const QString error = reply.errorName();
     qCInfo(lcInterruptions).noquote() << "nothing paused:" << error;
-    if (take.overdue) {
-        // What the bridge may hold is still looked up when the take is not wanted any more.
-        if (!take.wanted())
-            m_takes.remove(id);
-        return;
-    }
-    if (form == Form::Full && take.wanted()) {
+    if (form == Form::Full && !take.unclear && take.wanted()) {
         if (error == kUnknownMethod)
             return begin(id, Form::Plain);
         if (error == kInvalidArgs)
             return begin(id, Form::ReleaseOnly);
     }
+    m_takes[id].answered = true;
+    if (take.unclear) {
+        lookUpAbandoned();
+        return;
+    }
+    // These say that nothing was started; after anything else something may have been.
+    static const QStringList refusals { kUnknownMethod, kInvalidArgs, kBusy };
+    if (!take.bridgeLeft && !refusals.contains(error)) {
+        goOnWithout(id);
+        return;
+    }
     m_takes.remove(id);
-    // These say that nothing was started; after any other error something may have been.
-    static const QStringList refusals { kUnknownMethod, kInvalidArgs, kNoReply, kBusy };
-    if (!m_owner.isEmpty() && !refusals.contains(error))
-        m_unsettled = true;
     take.done(std::nullopt);
     settle();
 }
 
-bool BridgeClient::overdue() const
-{
-    return std::any_of(m_takes.cbegin(), m_takes.cend(),
-        [](const Take &take) { return take.overdue && take.wanted(); });
-}
-
 void BridgeClient::lookUpAbandoned()
 {
-    for (Take &take : m_takes) {
-        if (!take.overdue || take.lookedUp || take.wanted())
-            continue;
+    m_takes.removeIf([this](std::pair<const quint64 &, Take &> entry) {
+        Take &take = entry.second;
+        if (!take.unclear || take.wanted())
+            return false;
+        // Without a bridge nothing is held.
+        if (!take.lookedUp && !m_owner.isEmpty())
+            m_unsettled = true;
         take.lookedUp = true;
-        m_unsettled = true;
-    }
+        return take.answered;
+    });
     settle();
 }
 
@@ -227,7 +229,7 @@ void BridgeClient::settle()
     // List may show what an answer still under way names. For a take that is wanted, that answer
     // is waited for even when it is late: it brings the hold.
     const bool waiting = std::any_of(m_takes.cbegin(), m_takes.cend(),
-        [](const Take &take) { return !take.overdue || take.wanted(); });
+        [](const Take &take) { return !take.unclear || take.wanted(); });
     if (!m_unsettled || waiting)
         return;
     m_unsettled = false;
