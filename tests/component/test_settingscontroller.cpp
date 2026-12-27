@@ -1992,6 +1992,7 @@ private Q_SLOTS:
         QVERIFY(view->isVisible());
         // An unrelated session leaves the window alone.
         f.controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = true; });
+        QVERIFY(view->isVisible());
         f.controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = false; });
         QVERIFY(view->isVisible());
 
@@ -2013,6 +2014,37 @@ private Q_SLOTS:
         f.controller.shutdown([&] { done = true; });
         QVERIFY(!view->isVisible());
         QTRY_VERIFY(done);
+    }
+
+    // Back while the preview still waits for the bridge: the person left, so Ambient does not
+    // appear afterwards, and what the bridge then grants is given back once.
+    void closingStopsAPreviewThatWaitsForTheBridge()
+    {
+        Fixture f;
+        fake::FakeBridge suite;
+        QVERIFY(suite.publish());
+        suite.holdBegin = true;
+        BridgeClient client(QDBusConnection::sessionBus());
+        f.controller.useBridge(client);
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QSignalSpy shown(&f.controller, &Controller::sessionChanged);
+        QVERIFY(window.open());
+        window.model()->locate(u"preview"_s);
+        window.model()->key(Qt::Key_Return);
+        QTRY_COMPARE(suite.held(), 1);
+        window.model()->key(Qt::Key_Back); // from the rows to the sections
+        QVERIFY(window.previewing());
+        window.model()->key(Qt::Key_Back);
+        QTRY_VERIFY(!window.window());
+        QVERIFY(!window.previewing());
+        QCOMPARE(f.controller.session(), Session::None);
+        suite.release();
+        QTRY_COMPARE(suite.named(u"End"_s).size(), 1);
+        QTest::qWait(300);
+        QCOMPARE(suite.named(u"End"_s).size(), 1);
+        QCOMPARE(f.controller.shown(), Session::None);
+        QCOMPARE(shown.size(), 0);
+        QVERIFY(!window.window());
     }
 
     // The scene row opens the browser; a scene's page offers Preview, Use and the offline copy.

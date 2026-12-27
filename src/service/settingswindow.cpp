@@ -213,10 +213,14 @@ void SettingsWindow::close()
 {
     if (!m_view)
         return;
+    const bool waiting = m_previewing && m_controller.shown() == Session::None;
     delete m_view;
     m_view = nullptr;
     m_previewing = false;
     m_model.reset();
+    // A preview the bridge has not answered yet: the person left, so it does not appear later.
+    if (waiting)
+        m_controller.endByInput();
     qCInfo(lcSettingsView) << "settings closed";
     Q_EMIT openChanged(false);
 }
