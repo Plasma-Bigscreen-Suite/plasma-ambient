@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcInterruptions, "ambient.interruptions")
 
@@ -86,6 +87,7 @@ void BridgeClient::setOwner(const QString &owner)
     qCInfo(lcInterruptions) << "the bridge" << (owner.isEmpty() ? "left the bus" : "is on the bus");
     if (was) {
         m_unsettled = false;
+        m_listFailed = false;
         m_ended.clear();
         m_takes.removeIf(
             [](std::pair<const quint64 &, Take &> take) { return take.second.unclear; });
@@ -149,7 +151,7 @@ void BridgeClient::goOnWithout(quint64 id)
     take.unclear = true;
     const Done done = take.done;
     done(std::nullopt);
-    lookUpAbandoned();
+    dropAbandoned();
 }
 
 void BridgeClient::answered(quint64 id, Form form, const QDBusMessage &reply)
@@ -177,7 +179,7 @@ void BridgeClient::answered(quint64 id, Form form, const QDBusMessage &reply)
     }
     m_takes[id].answered = true;
     if (take.unclear) {
-        lookUpAbandoned();
+        dropAbandoned();
         return;
     }
     // These say that nothing was started; after anything else something may have been.
@@ -192,6 +194,13 @@ void BridgeClient::answered(quint64 id, Form form, const QDBusMessage &reply)
 }
 
 void BridgeClient::lookUpAbandoned()
+{
+    if (std::exchange(m_listFailed, false))
+        m_unsettled = true;
+    dropAbandoned();
+}
+
+void BridgeClient::dropAbandoned()
 {
     m_takes.removeIf([this](std::pair<const quint64 &, Take &> entry) {
         Take &take = entry.second;
@@ -220,7 +229,6 @@ void BridgeClient::end(const QString &id, std::function<void()> done)
         else
             qCInfo(lcInterruptions) << "playback given back";
         done();
-        settle();
     });
 }
 
@@ -230,7 +238,7 @@ void BridgeClient::settle()
     // is waited for even when it is late: it brings the hold.
     const bool waiting = std::any_of(m_takes.cbegin(), m_takes.cend(),
         [](const Take &take) { return !take.unclear || take.wanted(); });
-    if (!m_unsettled || waiting)
+    if (!m_unsettled || waiting || m_active())
         return;
     m_unsettled = false;
     Q_EMIT reconcileNeeded();
@@ -240,14 +248,14 @@ void BridgeClient::reconcile(const QSet<QString> &held)
 {
     call(m_timeoutMs, "List", { }, [this, held, begun = m_begun](const QDBusMessage &reply) {
         if (isError(reply)) {
-            // Tried again after the next Begin or End.
             qCInfo(lcInterruptions).noquote()
                 << "what the bridge holds is not known:" << reply.errorName();
-            m_unsettled = !m_owner.isEmpty();
+            m_listFailed = !m_owner.isEmpty();
             return;
         }
-        // The list may show an interruption that began since, whose id `held` cannot have.
-        if (m_begun != begun) {
+        // The list may show an interruption that began since, whose id `held` cannot have. An idle
+        // session begins none, but a film must not go on under it either.
+        if (m_begun != begun || m_active()) {
             m_unsettled = true;
             settle();
             return;

@@ -146,6 +146,7 @@ bool Controller::applySettings(const Settings &settings)
 void Controller::useBridge(BridgeClient &bridge)
 {
     m_bridge = &bridge;
+    bridge.setActive([this] { return m_session != Session::None; });
     connect(&bridge, &BridgeClient::ownerLost, this, [this] {
         m_hold.reset();
         publish();
@@ -240,7 +241,7 @@ void Controller::setSession(Session session)
     // After the window has given the keyboard back.
     if (hold)
         endHold(*hold);
-    if (m_bridge)
+    if (m_bridge && session == Session::None)
         m_bridge->lookUpAbandoned();
 }
 

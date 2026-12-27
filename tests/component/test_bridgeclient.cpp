@@ -357,7 +357,8 @@ private Q_SLOTS:
         QCOMPARE(f.bridge.named(u"End"_s).size(), 1);
     }
 
-    // List failed: asked again after the next interruption that begins or ends.
+    // List failed: asked again when what asked for the next interruption has ended, not at the
+    // answer to a Begin or an End.
     void failedListIsAskedAgainLater()
     {
         Fixture f;
@@ -367,8 +368,17 @@ private Q_SLOTS:
         QTRY_COMPARE(f.bridge.calls.size(), 1);
         QTest::qWait(100);
         QCOMPARE(f.unsettled.size(), 0);
-        f.client.end(u"x"_s, [] { });
-        QTRY_COMPARE(f.unsettled.size(), 1);
+        QVERIFY(takeOnce(f.client));
+        f.bridge.beginError = u"org.bigscreen.Bridge.Error.Busy"_s;
+        QVERIFY(!takeOnce(f.client));
+        bool ended = false;
+        f.client.end(u"i1"_s, [&] { ended = true; });
+        QTRY_VERIFY(ended);
+        QCOMPARE(f.unsettled.size(), 0);
+        f.client.lookUpAbandoned();
+        QCOMPARE(f.unsettled.size(), 1);
+        f.client.lookUpAbandoned();
+        QCOMPARE(f.unsettled.size(), 1);
     }
 
     void refusedEndIsLoggedAndNotRepeated()

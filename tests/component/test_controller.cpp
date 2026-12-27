@@ -583,6 +583,68 @@ private Q_SLOTS:
             (QStringList { kTake, kTake, u"List"_s, u"End i1"_s, u"End i2"_s }), 5000);
     }
 
+    // List failed. Ending what it would have named lets the film go on, so it is tried again when
+    // the next session ends, not while one starts or shows.
+    void failedListIsTriedAgainWhenASessionEnds_data()
+    {
+        QTest::addColumn<QString>("next");
+        QTest::addColumn<QStringList>("asked");
+        QTest::addColumn<QStringList>("after");
+        const QStringList lookUp { u"List"_s, u"End lost"_s };
+        QTest::newRow("granted") << u"granted"_s << QStringList { kTake }
+                                 << QStringList { u"End i1"_s } + lookUp;
+        QTest::newRow("busy") << u"org.bigscreen.Bridge.Error.Busy"_s << QStringList { kTake }
+                              << lookUp;
+        QTest::newRow("idle") << u"idle"_s << QStringList { } << lookUp;
+    }
+    void failedListIsTriedAgainWhenASessionEnds()
+    {
+        QFETCH(QString, next);
+        QFETCH(QStringList, asked);
+        QFETCH(QStringList, after);
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.active = { { { u"id"_s, u"lost"_s }, { u"owner"_s, u"ambient"_s } } };
+        f.bridge.refuseList = true;
+        f.bridge.beginError = u"org.freedesktop.DBus.Error.Failed"_s;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QVERIFY(f.ok(u"stop"_s));
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"List"_s }));
+        QTest::qWait(200);
+        f.bridge.calls.clear();
+
+        f.bridge.refuseList = false;
+        f.bridge.beginError = next.startsWith(u"org."_s) ? next : QString();
+        if (next == u"idle"_s)
+            f.idle(true);
+        else
+            QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, asked);
+        f.controller.endByInput();
+        QTRY_COMPARE(f.bridge.calls, asked + after);
+    }
+
+    // An idle session starts before List has answered: what it names is ended after that session.
+    void listAnsweredWhileAnIdleSessionShowsEndsNothing()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.active = { { { u"id"_s, u"lost"_s }, { u"owner"_s, u"ambient"_s } } };
+        f.bridge.beginError = u"org.freedesktop.DBus.Error.Failed"_s;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QVERIFY(f.ok(u"stop"_s));
+        f.idle(true);
+        QVERIFY(f.mapped());
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, (QStringList { kTake, u"List"_s }));
+        f.idle(false);
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"List"_s, u"List"_s, u"End lost"_s }));
+    }
+
     // The bridge goes away while it is asked, before or after the time is up: the session shows
     // and nothing is held.
     void bridgeThatLeavesDuringTheTake_data()
@@ -738,7 +800,8 @@ private Q_SLOTS:
         QCOMPARE(f.bridge.calls, QStringList { kTake });
     }
 
-    // What an earlier Ambient left behind is ended at start-up; what this one holds is not.
+    // What an earlier Ambient left behind is ended at start-up, or after a session that was asked
+    // for before that; what this one holds is not.
     void startUpEndsWhatWasLeftBehind()
     {
         BridgeFixture f;
@@ -746,10 +809,11 @@ private Q_SLOTS:
         f.bridge.active = { { { u"id"_s, u"old"_s }, { u"owner"_s, u"ambient"_s } },
             { { u"id"_s, u"other"_s }, { u"owner"_s, u"glance"_s } } };
         QVERIFY(f.ok(u"start"_s));
-        QTRY_COMPARE(f.bridge.named(u"End"_s), QStringList { u"End old"_s });
         QTRY_COMPARE(f.sound().toString(), u"free"_s);
-        QTest::qWait(200);
-        QCOMPARE(f.bridge.named(u"End"_s), QStringList { u"End old"_s });
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+        QVERIFY(f.ok(u"stop"_s));
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s, u"List"_s, u"End old"_s }));
     }
 
     void shutdownEndsWhatIsHeld()

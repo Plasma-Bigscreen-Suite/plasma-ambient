@@ -55,8 +55,12 @@ public:
     // absent, failed or did not answer in time. An answer that comes after that calls `done`
     // again, with the hold: a Begin that was not answered is never repeated.
     void take(const QString &reason, Wanted wanted, Done done);
-    // Takes that ran out of time, or failed without saying whether something was started, and are
-    // not wanted any more are looked up with List.
+    // Says whether a session is there. List is not asked then, and what it answers is not acted
+    // on: ending what it names may let a film go on under the session.
+    void setActive(Wanted active) { m_active = std::move(active); }
+    // Call when a session has ended. Takes that ran out of time, or failed without saying whether
+    // something was started, and are not wanted any more are looked up with List; a List that
+    // failed is tried again.
     void lookUpAbandoned();
     // End(id), once for each id as long as the same bridge runs, also when it failed. `done` is
     // called when the bridge answered, failed or did not answer in time.
@@ -91,7 +95,8 @@ private:
     void answered(quint64 id, Form form, const QDBusMessage &reply);
     // The caller goes on without a hold; the bridge may have started one.
     void goOnWithout(quint64 id);
-    // Asks for a reconcile() as soon as no answer is waited for.
+    void dropAbandoned();
+    // Asks for a reconcile() as soon as no session is there and no answer is waited for.
     void settle();
 
     QDBusConnection m_bus;
@@ -102,8 +107,11 @@ private:
     QHash<quint64, Take> m_takes;
     quint64 m_lastTake = 0;
     quint64 m_begun = 0; // Begin calls made so far
+    Wanted m_active = [] { return false; };
     // The bridge may hold something for Ambient that nobody here knows.
     bool m_unsettled = false;
+    // List failed; the end of the next session tries it again.
+    bool m_listFailed = false;
     // The ids End was sent for, to the bridge that runs now.
     QSet<QString> m_ended;
 };
