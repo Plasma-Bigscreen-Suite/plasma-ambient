@@ -20,7 +20,7 @@ public:
     {
     }
 
-    // Begin is answered only by release() while true.
+    // Begin is answered, or refused, only by release() while true.
     bool holdBegin = false;
     // Begin fails with this D-Bus error name when set.
     QString beginError;
@@ -75,17 +75,28 @@ private:
     {
         send(message.createErrorReply(error, QStringLiteral("refused")));
     }
+    void answerBegin(const QDBusMessage &answer)
+    {
+        if (holdBegin)
+            m_held.append(answer);
+        else
+            send(answer);
+    }
+    void refuseBegin(const QDBusMessage &message, const QString &error)
+    {
+        answerBegin(message.createErrorReply(error, QStringLiteral("refused")));
+    }
 
     void begin(const QDBusMessage &message, const QVariantList &arguments)
     {
         const bool withOptions = arguments.size() == 3;
         const QString options = arguments.value(2).toString();
         if (!beginError.isEmpty())
-            return fail(message, beginError);
+            return refuseBegin(message, beginError);
         if (withOptions && noOptions)
-            return fail(message, QStringLiteral("org.freedesktop.DBus.Error.UnknownMethod"));
+            return refuseBegin(message, QStringLiteral("org.freedesktop.DBus.Error.UnknownMethod"));
         if (withOptions && noResume && options.contains(QLatin1String("resume")))
-            return fail(message, QStringLiteral("org.freedesktop.DBus.Error.InvalidArgs"));
+            return refuseBegin(message, QStringLiteral("org.freedesktop.DBus.Error.InvalidArgs"));
         const QString id = QStringLiteral("i%1").arg(++m_begun);
         active.append({ { QStringLiteral("id"), id },
             { QStringLiteral("owner"), arguments.value(0).toString() } });
@@ -103,11 +114,7 @@ private:
             if (!beginReply.isEmpty())
                 result = beginReply;
         }
-        const QDBusMessage answer = message.createReply(result);
-        if (holdBegin)
-            m_held.append(answer);
-        else
-            send(answer);
+        answerBegin(message.createReply(result));
     }
 
     void end(const QDBusMessage &message, const QString &id)

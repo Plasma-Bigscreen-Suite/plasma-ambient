@@ -63,6 +63,8 @@ QJsonObject Controller::getState() const
     inputs.footage = m_footage;
     if (m_hold)
         inputs.sound = outputName(m_hold->output);
+    else if (m_bridge && m_bridge->overdue())
+        inputs.sound = outputName(Hold::Unknown);
     return stateJson(inputs);
 }
 
@@ -224,9 +226,11 @@ void Controller::setSession(Session session)
     if (session == Session::Manual && m_bridge) {
         // Nothing is mapped until the bridge has answered: an application that pauses when it
         // loses the keyboard must still be playing when the bridge looks.
-        m_bridge->take(QStringLiteral("ambient_manual"),
+        m_bridge->take(
+            QStringLiteral("ambient_manual"), [this, take = m_take] { return take == m_take; },
             [this, take = m_take](const std::optional<Hold> &hold) { taken(take, hold); });
         publish();
+        Q_EMIT sessionDecided(session);
         return;
     }
     if (session == Session::None)
@@ -234,9 +238,12 @@ void Controller::setSession(Session session)
     const std::optional<Hold> hold = std::exchange(m_hold, std::nullopt);
     show();
     publish();
+    Q_EMIT sessionDecided(session);
     // After the window has given the keyboard back.
     if (hold)
         endHold(*hold);
+    if (m_bridge)
+        m_bridge->lookUpAbandoned();
 }
 
 void Controller::taken(quint64 take, const std::optional<Hold> &hold)

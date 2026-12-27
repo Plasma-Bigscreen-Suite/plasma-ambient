@@ -68,6 +68,9 @@ Q_SIGNALS:
     void statePropertyChanged(const QString &state);
     // What shows changed: map or unmap.
     void sessionChanged(ambient::Session session);
+    // What was decided changed, after what shows: a requested session that ends before the bridge
+    // has answered never shows.
+    void sessionDecided(ambient::Session session);
     void settingsChanged();
     void nextRequested();
 
@@ -76,7 +79,7 @@ private:
     QByteArray runConfigure(const Request &request);
     void evaluate();
     void setSession(Session session);
-    // The bridge answered the take with this number.
+    // The bridge answered the take with this number, or did not in time; then it may again, late.
     void taken(quint64 take, const std::optional<Hold> &hold);
     void endHold(const Hold &hold);
     void show();

@@ -511,9 +511,11 @@ private Q_SLOTS:
             = uR"(Begin ambient ambient_manual {"release_audio":true,"resume":true})"_s;
         FakeBridge bridge;
         bridge.released = { true };
+        // Left behind: its End says that the service is done with its question at start-up.
+        bridge.active = { { { u"id"_s, u"old"_s }, { u"owner"_s, u"ambient"_s } } };
         QVERIFY(bridge.publish());
         QVERIFY(startService());
-        QTRY_COMPARE_WITH_TIMEOUT(bridge.calls, QStringList { u"List"_s }, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.calls, (QStringList { u"List"_s, u"End old"_s }), 10000);
         bridge.calls.clear();
         idle(true);
         QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);

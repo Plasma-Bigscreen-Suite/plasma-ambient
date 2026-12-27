@@ -7,6 +7,7 @@
 
 #include <QDBusConnection>
 #include <QDBusServiceWatcher>
+#include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -24,8 +25,7 @@ inline constexpr auto kBridgePath = "/org/bigscreen/Bridge";
 inline constexpr int kPlainTimeoutMs = 1500;
 inline constexpr int kTakeTimeoutMs = 4500;
 inline constexpr int kEndTimeoutMs = 5000;
-// How long an answer that did not come in time is still waited for before List is asked what the
-// bridge began.
+// How long an answer that did not come in time is still listened for.
 inline constexpr int kLateReplyMs = 30000;
 
 // An interruption the bridge holds for Ambient.
@@ -46,11 +46,21 @@ public:
     explicit BridgeClient(const QDBusConnection &bus, int timeoutMs = kPlainTimeoutMs,
         int takeTimeoutMs = kTakeTimeoutMs, QObject *parent = nullptr);
 
+    using Wanted = std::function<bool()>;
+    using Done = std::function<void(std::optional<Hold>)>;
+
     // Begin with owner "ambient", asking that what plays pauses and lets go of the sound output;
-    // an older bridge is asked for what it knows. `done` gets nothing when the bridge is absent,
-    // failed or did not answer in time; a Begin that was not answered is never repeated.
-    void take(const QString &reason, std::function<void(std::optional<Hold>)> done);
-    // End(id), once. `done` is called when the bridge answered, failed or did not answer in time.
+    // an older bridge is asked for what it knows. `wanted` says whether what asked is still
+    // there; call lookUpAbandoned() when that ends. `done` gets nothing when the bridge is
+    // absent, failed or did not answer in time. An answer that comes after that calls `done`
+    // again, with the hold: a Begin that was not answered is never repeated.
+    void take(const QString &reason, Wanted wanted, Done done);
+    // Whether a take that is still wanted ran out of time: the bridge may hold something for it.
+    bool overdue() const;
+    // Takes that ran out of time and are not wanted any more are looked up with List.
+    void lookUpAbandoned();
+    // End(id), once for each id as long as the same bridge runs, also when it failed. `done` is
+    // called when the bridge answered, failed or did not answer in time.
     void end(const QString &id, std::function<void()> done);
     // Ends every interruption List shows with owner "ambient" that is not in `held`.
     void reconcile(const QSet<QString> &held);
@@ -62,17 +72,24 @@ Q_SIGNALS:
     void reconcileNeeded();
 
 private:
-    using Answer = std::function<void(const QDBusMessage &reply)>;
+    // What Begin is asked: everything, no `resume` (bridge 0.14), no options (older).
+    enum class Form { Full, ReleaseOnly, Plain };
+    // A take the bridge has not answered yet.
+    struct Take {
+        QString reason;
+        Wanted wanted;
+        Done done;
+        bool overdue = false; // ran out of time: `done` was called with nothing
+        bool lookedUp = false; // List was asked for it
+    };
 
     void setOwner(const QString &owner);
-    void call(int timeoutMs, const char *method, const QVariantList &arguments, Answer done);
-    // Begin. `done` gets the reply, or an error once `timeoutMs` passed; an answer that comes
-    // after that is looked up with List.
-    void begin(int timeoutMs, const QVariantList &arguments, Answer done);
-    // The hold a reply names, or nothing; what a failed Begin may have begun all the same is
-    // looked up.
-    std::optional<Hold> holdOf(const QDBusMessage &reply, bool options);
-    // Asks for a reconcile() as soon as no Begin is waited for.
+    void call(int timeoutMs, const char *method, const QVariantList &arguments,
+        std::function<void(const QDBusMessage &reply)> done);
+    void begin(quint64 id, Form form);
+    void answered(quint64 id, Form form, const QDBusMessage &reply);
+    void ranOut(quint64 id);
+    // Asks for a reconcile() as soon as no answer is waited for.
     void settle();
 
     QDBusConnection m_bus;
@@ -80,13 +97,13 @@ private:
     int m_takeTimeoutMs;
     QString m_owner; // the bridge's unique name; empty: not on the bus
     QDBusServiceWatcher m_watcher;
-    // Begin calls: made so far, and those whose caller still waits.
-    quint64 m_begun = 0;
-    int m_waiting = 0;
+    QHash<quint64, Take> m_takes;
+    quint64 m_lastTake = 0;
+    quint64 m_begun = 0; // Begin calls made so far
     // The bridge may hold something for Ambient that nobody here knows.
     bool m_unsettled = false;
-    // The ids whose End is on its way.
-    QSet<QString> m_ending;
+    // The ids End was sent for, to the bridge that runs now.
+    QSet<QString> m_ended;
 };
 
 } // namespace ambient

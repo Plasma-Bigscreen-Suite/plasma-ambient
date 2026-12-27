@@ -9,6 +9,7 @@
 #include <QLoggingCategory>
 #include <QTimer>
 
+#include <algorithm>
 #include <memory>
 
 Q_LOGGING_CATEGORY(lcInterruptions, "ambient.interruptions")
@@ -86,12 +87,15 @@ void BridgeClient::setOwner(const QString &owner)
     qCInfo(lcInterruptions) << "the bridge" << (owner.isEmpty() ? "left the bus" : "is on the bus");
     if (was) {
         m_unsettled = false;
+        m_ended.clear();
+        m_takes.removeIf(
+            [](std::pair<const quint64 &, Take &> take) { return take.second.overdue; });
         Q_EMIT ownerLost();
     }
 }
 
-void BridgeClient::call(
-    int timeoutMs, const char *method, const QVariantList &arguments, Answer done)
+void BridgeClient::call(int timeoutMs, const char *method, const QVariantList &arguments,
+    std::function<void(const QDBusMessage &reply)> done)
 {
     QDBusMessage message = QDBusMessage::createMethodCall(QString::fromLatin1(kBridgeService),
         QString::fromLatin1(kBridgePath), u"org.bigscreen.Bridge.Interruptions"_s,
@@ -107,85 +111,124 @@ void BridgeClient::call(
         });
 }
 
-void BridgeClient::begin(int timeoutMs, const QVariantList &arguments, Answer done)
+void BridgeClient::take(const QString &reason, Wanted wanted, Done done)
+{
+    const quint64 id = ++m_lastTake;
+    m_takes.insert(id, { reason, std::move(wanted), std::move(done) });
+    begin(id, Form::Full);
+}
+
+void BridgeClient::begin(quint64 id, Form form)
 {
     ++m_begun;
-    ++m_waiting;
-    const auto answer = [this, done = std::move(done)](const QDBusMessage &reply) {
-        --m_waiting;
-        done(reply);
-        settle();
-    };
+    QVariantList arguments { kOwner, m_takes.value(id).reason };
+    if (form == Form::Full)
+        arguments.append(uR"({"release_audio":true,"resume":true})"_s);
+    else if (form == Form::ReleaseOnly)
+        arguments.append(uR"({"release_audio":true})"_s);
+    const int timeoutMs = form == Form::Plain ? m_timeoutMs : m_takeTimeoutMs;
     const auto deadline = std::make_shared<QTimer>();
     deadline->setSingleShot(true);
     deadline->setTimerType(Qt::PreciseTimer);
-    connect(deadline.get(), &QTimer::timeout, this,
-        [answer] { answer(QDBusMessage::createError(kNoReply, u"not answered in time"_s)); });
+    connect(deadline.get(), &QTimer::timeout, this, [this, id] { ranOut(id); });
     deadline->start(timeoutMs);
     call(timeoutMs + kLateReplyMs, "Begin", arguments,
-        [this, answer, deadline](const QDBusMessage &reply) {
-            if (deadline->isActive()) {
-                deadline->stop();
-                answer(reply);
-                return;
-            }
-            qCInfo(lcInterruptions) << "the bridge answered too late";
-            m_unsettled = !m_owner.isEmpty();
-            settle();
+        [this, id, form, deadline](const QDBusMessage &reply) {
+            deadline->stop();
+            answered(id, form, reply);
         });
 }
 
-std::optional<Hold> BridgeClient::holdOf(const QDBusMessage &reply, bool options)
+void BridgeClient::ranOut(quint64 id)
 {
+    qCInfo(lcInterruptions) << "the bridge did not answer in time";
+    Take &take = m_takes[id];
+    take.overdue = true;
+    const Done done = take.done;
+    done(std::nullopt);
+    lookUpAbandoned();
+}
+
+void BridgeClient::answered(quint64 id, Form form, const QDBusMessage &reply)
+{
+    // One that is not there any more ran out of time before the bridge it asked left.
+    if (!m_takes.contains(id))
+        return;
+    const Take take = m_takes.value(id);
     const QString text = reply.arguments().value(0).toString();
-    const Hold hold = options ? holdFromJson(text) : Hold { text };
+    const Hold hold = form == Form::Plain ? Hold { text } : holdFromJson(text);
     if (!isError(reply) && !hold.id.isEmpty()) {
         qCInfo(lcInterruptions).noquote() << "playback paused; sound:" << outputName(hold.output);
-        return hold;
+        m_takes.remove(id);
+        take.done(hold);
+        settle();
+        return;
     }
     const QString error = reply.errorName();
     qCInfo(lcInterruptions).noquote() << "nothing paused:" << error;
-    // A call that ran out of time may still begin: that is looked up when its answer comes.
-    if (!m_owner.isEmpty() && error != kNoReply && error != kUnknownMethod && error != kBusy)
+    if (take.overdue) {
+        // What the bridge may hold is still looked up when the take is not wanted any more.
+        if (!take.wanted())
+            m_takes.remove(id);
+        return;
+    }
+    if (form == Form::Full && take.wanted()) {
+        if (error == kUnknownMethod)
+            return begin(id, Form::Plain);
+        if (error == kInvalidArgs)
+            return begin(id, Form::ReleaseOnly);
+    }
+    m_takes.remove(id);
+    // These say that nothing was started; after any other error something may have been.
+    static const QStringList refusals { kUnknownMethod, kInvalidArgs, kNoReply, kBusy };
+    if (!m_owner.isEmpty() && !refusals.contains(error))
         m_unsettled = true;
-    return std::nullopt;
+    take.done(std::nullopt);
+    settle();
 }
 
-void BridgeClient::take(const QString &reason, std::function<void(std::optional<Hold>)> done)
+bool BridgeClient::overdue() const
 {
-    const auto withOptions = [this, done](const QDBusMessage &reply) { done(holdOf(reply, true)); };
-    begin(m_takeTimeoutMs, { kOwner, reason, uR"({"release_audio":true,"resume":true})"_s },
-        [this, reason, done, withOptions](const QDBusMessage &reply) {
-            if (reply.errorName() == kUnknownMethod)
-                begin(m_timeoutMs, { kOwner, reason },
-                    [this, done](const QDBusMessage &plain) { done(holdOf(plain, false)); });
-            else if (reply.errorName() == kInvalidArgs)
-                begin(m_takeTimeoutMs, { kOwner, reason, uR"({"release_audio":true})"_s },
-                    withOptions);
-            else
-                withOptions(reply);
-        });
+    return std::any_of(m_takes.cbegin(), m_takes.cend(),
+        [](const Take &take) { return take.overdue && take.wanted(); });
+}
+
+void BridgeClient::lookUpAbandoned()
+{
+    for (Take &take : m_takes) {
+        if (!take.overdue || take.lookedUp || take.wanted())
+            continue;
+        take.lookedUp = true;
+        m_unsettled = true;
+    }
+    settle();
 }
 
 void BridgeClient::end(const QString &id, std::function<void()> done)
 {
-    m_ending.insert(id);
-    call(kEndTimeoutMs, "End", { id },
-        [this, id, done = std::move(done)](const QDBusMessage &reply) {
-            m_ending.remove(id);
-            if (isError(reply))
-                qCWarning(lcInterruptions).noquote()
-                    << "the bridge did not confirm the end:" << reply.errorName();
-            else
-                qCInfo(lcInterruptions) << "playback given back";
-            done();
-            settle();
-        });
+    if (m_ended.contains(id)) {
+        done();
+        return;
+    }
+    m_ended.insert(id);
+    call(kEndTimeoutMs, "End", { id }, [this, done = std::move(done)](const QDBusMessage &reply) {
+        if (isError(reply))
+            qCWarning(lcInterruptions).noquote()
+                << "the bridge did not confirm the end:" << reply.errorName();
+        else
+            qCInfo(lcInterruptions) << "playback given back";
+        done();
+        settle();
+    });
 }
 
 void BridgeClient::settle()
 {
-    if (!m_unsettled || m_waiting > 0)
+    // List may show what an answer still under way names. For a take that is wanted, that answer
+    // is waited for even when it is late: it brings the hold.
+    const bool waiting = std::any_of(m_takes.cbegin(), m_takes.cend(),
+        [](const Take &take) { return !take.overdue || take.wanted(); });
+    if (!m_unsettled || waiting)
         return;
     m_unsettled = false;
     Q_EMIT reconcileNeeded();
@@ -212,7 +255,7 @@ void BridgeClient::reconcile(const QSet<QString> &held)
             const QJsonObject entry = value.toObject();
             const QString id = entry.value("id"_L1).toString();
             if (entry.value("owner"_L1) == kOwner && !id.isEmpty() && !held.contains(id)
-                && !m_ending.contains(id))
+                && !m_ended.contains(id))
                 end(id, [] { });
         }
     });

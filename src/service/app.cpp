@@ -194,6 +194,8 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
     connect(m_controller.get(), &Controller::sessionChanged, this, [this](Session session) {
         m_scenery->setActive(session != Session::None);
         m_slideshow->setActive(session != Session::None && m_scenery->showsPhotos());
+    });
+    connect(m_controller.get(), &Controller::sessionDecided, this, [this](Session session) {
         // A session that ends with the service is not the moment to install a release.
         if (!m_controller->stopping())
             m_updates->sessionChanged(session);

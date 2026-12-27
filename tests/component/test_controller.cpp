@@ -68,15 +68,16 @@ struct BridgeFixture : Fixture {
     bool published = bridge.publish();
     BridgeClient client;
 
-    // The client has asked the bridge what it still holds, as it does at start-up.
+    // The client is done with its question at start-up: it ended what the answer named, so the
+    // answer has reached it.
     bool ready()
     {
-        const bool asked = published
-            && QTest::qWaitFor([this] { return bridge.calls == QStringList { u"List"_s }; }, 5000);
-        // The answer has to reach it too: a start before that makes it ask again.
-        QTest::qWait(100);
+        bridge.active = { { { u"id"_s, u"old"_s }, { u"owner"_s, u"ambient"_s } } };
+        const QStringList asked { u"List"_s, u"End old"_s };
+        const bool done
+            = published && QTest::qWaitFor([&] { return bridge.calls == asked; }, 10000);
         bridge.calls.clear();
-        return asked;
+        return done;
     }
     bool ok(const QString &name) { return command(controller, name).value(u"ok"_s).toBool(); }
     bool mapped() const { return window.window() != nullptr; }
@@ -502,22 +503,134 @@ private Q_SLOTS:
         QCOMPARE(f.bridge.calls, asked);
     }
 
-    // No answer in time: the session shows without a hold, and what the bridge began all the same
-    // is ended when it says so.
-    void unansweredTakeShowsAndIsLookedUpLater()
+    // No answer in time: the session shows without a hold. List would name an interruption whose
+    // end lets the film go on under Ambient, so the bridge is not asked while it shows; an answer
+    // that still comes is the hold.
+    void lateAnswerIsAdoptedWhileTheSessionShows()
     {
         BridgeFixture f(300);
         QVERIFY(f.ready());
         f.bridge.holdBegin = true;
         QVERIFY(f.ok(u"start"_s));
         QTRY_VERIFY(f.mapped());
-        QVERIFY(f.sound().isNull());
+        QCOMPARE(f.sound().toString(), u"unknown"_s);
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
         f.bridge.release();
-        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"List"_s, u"End i1"_s }));
+        QTRY_COMPARE(f.sound().toString(), u"free"_s);
         QVERIFY(f.mapped());
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+        QVERIFY(f.ok(u"stop"_s));
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+    }
+
+    // The session ends and the answer never came: List at once, not when the call gives up. An
+    // answer after all that brings no second End.
+    void unansweredTakeIsLookedUpWhenTheSessionEnds()
+    {
+        BridgeFixture f(300);
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+        QVERIFY(f.ok(u"stop"_s));
+        QVERIFY(!f.mapped());
+        QVERIFY(f.sound().isNull());
+        QTRY_COMPARE_WITH_TIMEOUT(
+            f.bridge.calls, (QStringList { kTake, u"List"_s, u"End i1"_s }), 5000);
+        QCOMPARE(f.bridge.held(), 1);
+        f.bridge.release();
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls.size(), 3);
+    }
+
+    // Stopped before the time is up: looked up when it is.
+    void stoppedTakeThatIsNeverAnsweredIsLookedUp()
+    {
+        BridgeFixture f(300);
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 1);
+        QVERIFY(f.ok(u"stop"_s));
+        QTRY_COMPARE_WITH_TIMEOUT(
+            f.bridge.calls, (QStringList { kTake, u"List"_s, u"End i1"_s }), 5000);
+        QVERIFY(!f.mapped());
+    }
+
+    // The next session asks before List was sent for the last one: List waits until that one is
+    // over too, or it would end what its late answer brings.
+    void listWaitsForTheTakeOfTheNextSession()
+    {
+        BridgeFixture f(300);
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QVERIFY(f.ok(u"stop"_s));
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, (QStringList { kTake, kTake }));
+        QVERIFY(f.ok(u"stop"_s));
+        QTRY_COMPARE_WITH_TIMEOUT(f.bridge.calls,
+            (QStringList { kTake, kTake, u"List"_s, u"End i1"_s, u"End i2"_s }), 5000);
+    }
+
+    // The bridge goes away while it is asked, before or after the time is up: the session shows
+    // and nothing is held.
+    void bridgeThatLeavesDuringTheTake_data()
+    {
+        QTest::addColumn<int>("timeoutMs");
+        QTest::newRow("waiting") << 60000;
+        QTest::newRow("overdue") << 300;
+    }
+    void bridgeThatLeavesDuringTheTake()
+    {
+        QFETCH(int, timeoutMs);
+        BridgeFixture f(timeoutMs);
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 1);
+        if (timeoutMs < 1000)
+            QTRY_COMPARE(f.sound().toString(), u"unknown"_s);
+        f.bridge.unpublish();
+        QTRY_VERIFY(f.mapped());
+        QTRY_VERIFY(f.sound().isNull());
+        QVERIFY(f.bridge.publish());
+        QTest::qWait(200);
         QVERIFY(f.ok(u"stop"_s));
         QTest::qWait(200);
-        QCOMPARE(f.bridge.calls.size(), 3);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+    }
+
+    // An older bridge refuses the first question after the stop: it is not asked the second one.
+    void stoppedTakeAsksNoOlderForm_data()
+    {
+        QTest::addColumn<bool>("noOptions");
+        QTest::newRow("0.14") << false;
+        QTest::newRow("0.13") << true;
+    }
+    void stoppedTakeAsksNoOlderForm()
+    {
+        QFETCH(bool, noOptions);
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.noOptions = noOptions;
+        f.bridge.noResume = !noOptions;
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 1);
+        QVERIFY(f.ok(u"stop"_s));
+        f.bridge.holdBegin = false;
+        f.bridge.release();
+        QTest::qWait(300);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+        QVERIFY(!f.mapped());
     }
 
     void stoppedDuringTheTakeNeverMaps_data()
@@ -653,6 +766,24 @@ private Q_SLOTS:
         QCOMPARE(f.controller.session(), Session::None);
         QTRY_COMPARE(done, 1);
         QCOMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+    }
+
+    // Nothing is held yet, so nothing is waited for: the bridge ends what it began when the
+    // service's name leaves the bus. An answer before that is still ended.
+    void shutdownDuringTheTake()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 1);
+        int done = 0;
+        f.controller.shutdown([&] { ++done; });
+        QCOMPARE(done, 1);
+        f.bridge.release();
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+        QVERIFY(!f.mapped());
+        QCOMPARE(done, 1);
     }
 
     void shutdownWithNothingHeldOrAskedTwiceIsAtOnce()
