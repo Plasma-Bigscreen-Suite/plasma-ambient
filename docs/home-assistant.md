@@ -31,6 +31,10 @@ data:
   interval: 60
 ```
 
+`start_ambient` pauses what plays, and it goes on when Ambient ends. An idle start pauses nothing.
+`get_state` says under `sound` whether the players let go of the
+television's sound output meanwhile (`free`, `busy`, `unknown`; `null` when nothing is held).
+
 `start_ambient` fails with `locked` while the session is locked. `configure_ambient` cannot set the
 Immich address or key.
 

@@ -1,5 +1,4 @@
-// Whether a name is owned on the bus, for the settings window's status (the bridge, which Ambient
-// otherwise never needs).
+// Whether a name is owned on the bus, for the settings window's status (the bridge).
 #pragma once
 
 #include <QDBusConnection>

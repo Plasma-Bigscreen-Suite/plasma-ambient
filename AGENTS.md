@@ -51,7 +51,8 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - `src/core`: logic without I/O (settings, protocol, policy, playlist, scenic and Immich request
   building and parsing, licences, motion). Unit tests.
 - `src/service`: the D-Bus service, the watchers (idle, lock, inhibitions, Glance, Assist, MPRIS),
-  the slideshow, the HTTP, scenic and Immich clients, the cache, the window and the settings
+  the client of the bridge's media interruptions (only for a requested session, never for an idle
+  start), the slideshow, the HTTP, scenic and Immich clients, the cache, the window and the settings
   window. Component tests with fakes on a private bus.
 - `src/cli`: the command line, link handler and updater.
 - `qml`: the views, compiled into the service.

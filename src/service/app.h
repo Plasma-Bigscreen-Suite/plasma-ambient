@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
 #include <memory>
 
 class QScreen;
@@ -16,6 +17,7 @@ namespace ambient {
 
 class Activation;
 class AmbientWindow;
+class BridgeClient;
 class HttpClient;
 class IdleSource;
 class ImmichClient;
@@ -52,6 +54,8 @@ public:
 
     // Brings the service up. Returns kExitOk, or the exit code when it cannot run.
     int start();
+    // Ends the session and gives the sound back; `done` when the service may exit.
+    void shutdown(std::function<void()> done);
 
     Controller &controller() const { return *m_controller; }
     DBusEndpoint &endpoint() const { return *m_endpoint; }
@@ -74,6 +78,7 @@ private:
     void watchScreen(QScreen *screen);
     QMetaObject::Connection m_screenGeometry;
 
+    QDBusConnection m_bus;
     Endpoints m_endpoints;
     std::unique_ptr<SettingsStore> m_store;
     std::unique_ptr<Controller> m_controller;
@@ -96,6 +101,8 @@ private:
     std::unique_ptr<Updates> m_updates;
     std::unique_ptr<SettingsWindow> m_settingsWindow;
     std::unique_ptr<NameWatcher> m_bridgeWatcher;
+    // Only once the bus name is ours: the bridge knows its callers by it.
+    std::unique_ptr<BridgeClient> m_interruptions;
 };
 
 // The endpoints, or the override file PLASMA_AMBIENT_ENDPOINTS names. A file that cannot be read

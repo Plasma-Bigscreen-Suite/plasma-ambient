@@ -67,6 +67,10 @@ QJsonObject stateJson(const StateInputs &inputs)
     state.insert(QStringLiteral("ready"), inputs.ready);
     state.insert(QStringLiteral("state"), inputs.state);
     state.insert(QStringLiteral("capabilities"), QJsonArray::fromStringList(inputs.capabilities));
+    // A requested session takes the television's sound (contracts, section 5).
+    state.insert(QStringLiteral("features"), QJsonArray { QStringLiteral("sound_takeover") });
+    state.insert(
+        QStringLiteral("sound"), inputs.sound.isEmpty() ? QJsonValue() : QJsonValue(inputs.sound));
     state.insert(QStringLiteral("enabled"), settings.enabled());
     state.insert(QStringLiteral("source"), settings.source());
     state.insert(QStringLiteral("collection"), settings.collection());

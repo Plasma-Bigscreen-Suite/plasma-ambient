@@ -1,5 +1,11 @@
+#include "ambientwindow.h"
+#include "bridgeclient.h"
 #include "controller.h"
+#include "fakebridge.h"
+#include "fakeclock.h"
 #include "settingsstore.h"
+#include "testrandom.h"
+#include "viewbridge.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -44,6 +50,41 @@ struct Fixture {
     QTemporaryDir temp;
     SettingsStore store { temp.filePath(u"config"_s) };
     Controller controller { store, u"1.2.3"_s };
+};
+
+const QString kTake = uR"(Begin ambient ambient_manual {"release_audio":true,"resume":true})"_s;
+
+// The controller with its window and a client of the fake bridge.
+struct BridgeFixture : Fixture {
+    explicit BridgeFixture(int takeTimeoutMs = 4500)
+        : client(QDBusConnection::sessionBus(), 1500, takeTimeoutMs)
+    {
+        controller.useBridge(client);
+    }
+    fake::FakeClock clock;
+    ViewBridge view { clock, ambient::test::fixed(0.5) };
+    AmbientWindow window { controller, view };
+    fake::FakeBridge bridge;
+    bool published = bridge.publish();
+    BridgeClient client;
+
+    // The client has asked the bridge what it still holds, as it does at start-up.
+    bool ready()
+    {
+        const bool asked = published
+            && QTest::qWaitFor([this] { return bridge.calls == QStringList { u"List"_s }; }, 5000);
+        // The answer has to reach it too: a start before that makes it ask again.
+        QTest::qWait(100);
+        bridge.calls.clear();
+        return asked;
+    }
+    bool ok(const QString &name) { return command(controller, name).value(u"ok"_s).toBool(); }
+    bool mapped() const { return window.window() != nullptr; }
+    QJsonValue sound() const { return controller.getState().value(u"sound"_s); }
+    void idle(bool value)
+    {
+        controller.updateInputs([value](PolicyInputs &inputs) { inputs.idle = value; });
+    }
 };
 
 } // namespace
@@ -296,7 +337,343 @@ private Q_SLOTS:
         f.controller.setCurrent(scenicItem());
         QCOMPARE(changed.size(), 2);
     }
+
+    // A person's start asks for the sound first; nothing is mapped before the bridge answered.
+    void manualStartTakesBeforeMapping()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        QCOMPARE(f.controller.getState().value(u"features"_s).toArray(),
+            QJsonArray { u"sound_takeover"_s });
+        f.bridge.holdBegin = true;
+        QSignalSpy sessions(&f.controller, &Controller::sessionChanged);
+        QVERIFY(f.ok(u"start"_s));
+        QCOMPARE(f.controller.state(), u"active"_s);
+        QTRY_COMPARE(f.bridge.held(), 1);
+        // Asked for again meanwhile: the same session. Nothing shows yet for `next` to change.
+        QVERIFY(f.ok(u"start"_s));
+        QVERIFY(f.ok(u"next"_s));
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+        QVERIFY(!f.mapped());
+        QCOMPARE(sessions.size(), 0);
+        QVERIFY(f.sound().isNull());
+        QCOMPARE(f.controller.shown(), Session::None);
+
+        QSignalSpy changed(&f.controller, &Controller::stateChanged);
+        f.bridge.release();
+        QTRY_VERIFY(f.mapped());
+        QCOMPARE(sessions.size(), 1);
+        QCOMPARE(f.controller.shown(), Session::Manual);
+        QCOMPARE(f.sound().toString(), u"free"_s);
+        QCOMPARE(changed.size(), 1);
+        // Asked for again while it shows: nothing new.
+        QVERIFY(f.ok(u"start"_s));
+        QTest::qWait(100);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+    }
+
+    void idleStartCallsNothing()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.idle(true);
+        QCOMPARE(f.controller.session(), Session::Idle);
+        QVERIFY(f.mapped());
+        QVERIFY(f.sound().isNull());
+        QTest::qWait(200);
+        f.idle(false);
+        QVERIFY(!f.mapped());
+        f.idle(true);
+        f.controller.endByInput();
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, QStringList { });
+    }
+
+    void stopEndsOnceAfterUnmap()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.released = { false };
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QCOMPARE(f.sound().toString(), u"busy"_s);
+        // The last to hear of the end: the window is gone, and an End sent before that would
+        // arrive while this waits.
+        QStringList atUnmap { u"not told"_s };
+        connect(&f.controller, &Controller::sessionChanged, &f.window, [&] {
+            QVERIFY(!f.mapped());
+            QTest::qWait(200);
+            atUnmap = f.bridge.named(u"End"_s);
+        });
+        QVERIFY(f.ok(u"stop"_s));
+        QCOMPARE(atUnmap, QStringList { });
+        QVERIFY(f.sound().isNull());
+        QTRY_COMPARE(f.bridge.named(u"End"_s), QStringList { u"End i1"_s });
+        QVERIFY(f.ok(u"stop"_s));
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+    }
+
+    // The rules of an idle start stay as they are: the bridge has no part in them.
+    void idleStillBlockedWhileVideoPlays()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        const auto set = [&f](const std::function<void(PolicyInputs &)> &change) {
+            f.controller.updateInputs(change);
+            return f.controller.session();
+        };
+        const auto video = [](Playback status, qint64 pausedFor) {
+            return QList<PlayerSnapshot> { { u"org.mpris.MediaPlayer2.vlc"_s, PlayerKind::Video,
+                status, pausedFor } };
+        };
+        QCOMPARE(set([&](PolicyInputs &inputs) {
+            inputs.idle = true;
+            inputs.players = video(Playback::Playing, 0);
+        }),
+            Session::None);
+        QCOMPARE(set([&](PolicyInputs &inputs) { inputs.players = video(Playback::Paused, 299); }),
+            Session::None);
+        QCOMPARE(set([&](PolicyInputs &inputs) {
+            inputs.players = video(Playback::Paused, 300);
+            inputs.inhibited = true;
+        }),
+            Session::None);
+        QCOMPARE(set([](PolicyInputs &inputs) {
+            inputs.inhibited = false;
+            inputs.glanceState = u"fullscreen"_s;
+        }),
+            Session::None);
+        QCOMPARE(set([](PolicyInputs &inputs) {
+            inputs.glanceState = u"idle"_s;
+            inputs.assistState = u"listening"_s;
+        }),
+            Session::None);
+        QVERIFY(!f.mapped());
+        QCOMPARE(set([](PolicyInputs &inputs) { inputs.assistState = u"idle"_s; }), Session::Idle);
+        QVERIFY(f.mapped());
+        // A video that starts ends it.
+        QCOMPARE(set([&](PolicyInputs &inputs) { inputs.players = video(Playback::Playing, 0); }),
+            Session::None);
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, QStringList { });
+    }
+
+    void fallbacksMatchTheContract_data()
+    {
+        QTest::addColumn<QString>("bridge");
+        QTest::addColumn<QStringList>("asked"); // until the session shows, and what follows
+        QTest::addColumn<QString>("sound"); // empty: nothing is held
+        const QString failed = u"org.freedesktop.DBus.Error.Failed"_s;
+        QTest::newRow("0.14 knows no resume")
+            << u"noResume"_s
+            << QStringList { kTake, uR"(Begin ambient ambient_manual {"release_audio":true})"_s }
+            << u"free"_s;
+        QTest::newRow("0.13 knows no options")
+            << u"noOptions"_s << QStringList { kTake, u"Begin ambient ambient_manual"_s }
+            << u"unknown"_s;
+        QTest::newRow("failed") << failed << QStringList { kTake, u"List"_s } << QString();
+        QTest::newRow("busy") << u"org.bigscreen.Bridge.Error.Busy"_s << QStringList { kTake }
+                              << QString();
+        QTest::newRow("absent") << u"absent"_s << QStringList { } << QString();
+    }
+    void fallbacksMatchTheContract()
+    {
+        QFETCH(QString, bridge);
+        QFETCH(QStringList, asked);
+        QFETCH(QString, sound);
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.noResume = bridge == u"noResume"_s;
+        f.bridge.noOptions = bridge == u"noOptions"_s;
+        if (bridge.startsWith(u"org."_s))
+            f.bridge.beginError = bridge;
+        if (bridge == u"absent"_s)
+            f.bridge.unpublish();
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QTRY_COMPARE(f.bridge.calls, asked);
+        QCOMPARE(f.sound(), sound.isEmpty() ? QJsonValue() : QJsonValue(sound));
+        QVERIFY(f.ok(u"stop"_s));
+        QTest::qWait(200);
+        if (!sound.isEmpty())
+            asked.append(u"End i1"_s);
+        QCOMPARE(f.bridge.calls, asked);
+    }
+
+    // No answer in time: the session shows without a hold, and what the bridge began all the same
+    // is ended when it says so.
+    void unansweredTakeShowsAndIsLookedUpLater()
+    {
+        BridgeFixture f(300);
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        QVERIFY(f.sound().isNull());
+        f.bridge.release();
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"List"_s, u"End i1"_s }));
+        QVERIFY(f.mapped());
+        QVERIFY(f.ok(u"stop"_s));
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls.size(), 3);
+    }
+
+    void stoppedDuringTheTakeNeverMaps_data()
+    {
+        QTest::addColumn<QString>("by");
+        for (const char *by : { "stop", "input", "lock" })
+            QTest::newRow(by) << QString::fromLatin1(by);
+    }
+    void stoppedDuringTheTakeNeverMaps()
+    {
+        QFETCH(QString, by);
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QSignalSpy sessions(&f.controller, &Controller::sessionChanged);
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 1);
+        if (by == u"stop"_s)
+            QVERIFY(f.ok(u"stop"_s));
+        else if (by == u"input"_s)
+            f.controller.endByInput();
+        else
+            f.controller.updateInputs([](PolicyInputs &inputs) { inputs.locked = true; });
+        // At once, not when the bridge answers.
+        QCOMPARE(f.controller.state(), u"idle"_s);
+        QCOMPARE(f.bridge.held(), 1);
+        f.bridge.release();
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls.size(), 2);
+        QCOMPARE(sessions.size(), 0);
+        QVERIFY(!f.mapped());
+        QVERIFY(f.sound().isNull());
+    }
+
+    void refusedStartHoldsNothing()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.controller.updateInputs([](PolicyInputs &inputs) { inputs.locked = true; });
+        QCOMPARE(errorOf(command(f.controller, u"start"_s)), u"locked"_s);
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, QStringList { });
+    }
+
+    // Each start has its own interruption: the one that was stopped is ended, the other held.
+    void startedAgainDuringTheTake()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QVERIFY(f.ok(u"stop"_s));
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 2);
+        f.bridge.release();
+        QTRY_VERIFY(f.mapped());
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, kTake, u"End i1"_s }));
+        QCOMPARE(f.sound().toString(), u"free"_s);
+        QVERIFY(f.ok(u"stop"_s));
+        QTRY_COMPARE(f.bridge.calls.size(), 4);
+        QCOMPARE(f.bridge.calls.last(), u"End i2"_s);
+    }
+
+    // Asked for while an idle session shows: it goes on showing, now with the sound taken.
+    void requestDuringAnIdleSessionTakesToo()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        f.idle(true);
+        QWindow *window = f.window.window();
+        QVERIFY(window);
+        f.bridge.holdBegin = true;
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.held(), 1);
+        QCOMPARE(f.window.window(), window);
+        QCOMPARE(f.controller.shown(), Session::Idle);
+        // The user is back: a requested session stays.
+        f.idle(false);
+        f.bridge.release();
+        QTRY_COMPARE(f.sound().toString(), u"free"_s);
+        QCOMPARE(f.window.window(), window);
+        QCOMPARE(f.controller.shown(), Session::Manual);
+        f.controller.endByInput();
+        QVERIFY(!f.mapped());
+        QTRY_COMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+    }
+
+    void bridgeThatLeavesForgetsTheHold()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.sound().toString(), u"free"_s);
+        f.bridge.unpublish();
+        QTRY_VERIFY(f.sound().isNull());
+        QVERIFY(f.mapped());
+        QVERIFY(f.bridge.publish());
+        QTest::qWait(200);
+        QVERIFY(f.ok(u"stop"_s));
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+    }
+
+    // What an earlier Ambient left behind is ended at start-up; what this one holds is not.
+    void startUpEndsWhatWasLeftBehind()
+    {
+        BridgeFixture f;
+        QVERIFY(f.published);
+        f.bridge.active = { { { u"id"_s, u"old"_s }, { u"owner"_s, u"ambient"_s } },
+            { { u"id"_s, u"other"_s }, { u"owner"_s, u"glance"_s } } };
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(f.bridge.named(u"End"_s), QStringList { u"End old"_s });
+        QTRY_COMPARE(f.sound().toString(), u"free"_s);
+        QTest::qWait(200);
+        QCOMPARE(f.bridge.named(u"End"_s), QStringList { u"End old"_s });
+    }
+
+    void shutdownEndsWhatIsHeld()
+    {
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        int done = 0;
+        f.controller.shutdown([&] { ++done; });
+        QVERIFY(!f.mapped());
+        // Not before the bridge has confirmed it.
+        QCOMPARE(done, 0);
+        // Nothing starts any more.
+        QCOMPARE(errorOf(command(f.controller, u"start"_s)), u"not_ready"_s);
+        f.idle(true);
+        QCOMPARE(f.controller.session(), Session::None);
+        QTRY_COMPARE(done, 1);
+        QCOMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+    }
+
+    void shutdownWithNothingHeldOrAskedTwiceIsAtOnce()
+    {
+        int done = 0;
+        Fixture without;
+        without.controller.shutdown([&] { ++done; });
+        QCOMPARE(done, 1);
+        BridgeFixture f;
+        QVERIFY(f.ready());
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_VERIFY(f.mapped());
+        f.bridge.silentEnd = true;
+        f.controller.shutdown([&] { ++done; });
+        QTest::qWait(200);
+        QCOMPARE(done, 1);
+        f.controller.shutdown([&] { ++done; });
+        QCOMPARE(done, 2);
+        QCOMPARE(f.bridge.calls, (QStringList { kTake, u"End i1"_s }));
+    }
 };
 
-QTEST_GUILESS_MAIN(TestController)
+QTEST_MAIN(TestController)
 #include "test_controller.moc"

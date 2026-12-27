@@ -1,10 +1,8 @@
 foreach(test dbusinhibitions dbusendpoint idleprobe servicecli lockwatcher inhibitionwatcher
-        peerwatcher mpriswatcher activation namewatcher updates)
+        peerwatcher mpriswatcher activation namewatcher updates controller bridgeclient)
     ambient_test(test_${test} component BUS SOURCES test_${test}.cpp LIBS ambient_service ambient_testsupport)
 endforeach()
-foreach(test settingsstore controller)
-    ambient_test(test_${test} component SOURCES test_${test}.cpp LIBS ambient_service)
-endforeach()
+ambient_test(test_settingsstore component SOURCES test_settingsstore.cpp LIBS ambient_service)
 add_dependencies(test_servicecli plasma-ambient-service)
 ambient_test(test_ambientwindow component SOURCES test_ambientwindow.cpp LIBS ambient_service)
 ambient_test(test_aerialcover component SOURCES test_aerialcover.cpp LIBS ambient_service)

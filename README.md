@@ -34,6 +34,10 @@ does not start the moment a long film ends. A paused video counts from the pause
 stop it. Locking the session stops it, and it does not start while the session is locked. Any key
 ends it.
 
+You can also start it yourself, over a film too. When the suite's bridge (`bigscreen-bridge`) runs,
+it pauses what plays before Ambient shows, and what it paused goes on when Ambient ends. Without
+the bridge Ambient just shows.
+
 To change what it shows, open **Ambient Settings** from the application list. It is made for the
 remote (arrows, OK and Back): a status card on top, the sections on the left, every setting with a
 one-line explanation, a preview, the Immich connection with a test, and clearing the cache. Text

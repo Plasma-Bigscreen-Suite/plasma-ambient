@@ -2,6 +2,7 @@
 // a private home and XDG directories, offscreen. Fake web servers and fake peers (players,
 // Glance, Assist, the screen saver) live in this process; idleness comes through the test hook
 // PLASMA_AMBIENT_IDLE_FIFO.
+#include "fakebridge.h"
 #include "fakecomponent.h"
 #include "fakeimmich.h"
 #include "fakemprisplayer.h"
@@ -125,7 +126,9 @@ private:
         if (!m_service)
             return true;
         ::kill(static_cast<pid_t>(m_service->processId()), SIGTERM);
-        const bool exited = m_service->waitForFinished(15000);
+        // The fakes of this process go on answering meanwhile.
+        const bool exited
+            = QTest::qWaitFor([this] { return m_service->state() == QProcess::NotRunning; }, 15000);
         const bool clean = exited && m_service->exitStatus() == QProcess::NormalExit
             && m_service->exitCode() == 0;
         m_service.reset();
@@ -500,6 +503,49 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
     }
 
+    // A person's start takes the sound for as long as it shows; an idle start asks nothing. A
+    // service that stops gives it back.
+    void requestedSessionTakesTheSound()
+    {
+        const QString take
+            = uR"(Begin ambient ambient_manual {"release_audio":true,"resume":true})"_s;
+        FakeBridge bridge;
+        bridge.released = { true };
+        QVERIFY(bridge.publish());
+        QVERIFY(startService());
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.calls, QStringList { u"List"_s }, 10000);
+        bridge.calls.clear();
+        idle(true);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        idle(false);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        QCOMPARE(bridge.calls, QStringList { });
+
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state()[u"sound"_s].toString(), u"free"_s, 10000);
+        QCOMPARE(cli({ u"stop"_s }).code, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.calls, (QStringList { take, u"End i1"_s }), 10000);
+        QVERIFY(state()[u"sound"_s].isNull());
+
+        // Stopped while the bridge has not answered: nothing shows, and it is ended once.
+        bridge.calls.clear();
+        bridge.holdBegin = true;
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.held(), 1, 10000);
+        QCOMPARE(cli({ u"stop"_s }).code, 0);
+        QCOMPARE(session(), u"idle"_s);
+        QCOMPARE(bridge.held(), 1);
+        bridge.holdBegin = false;
+        bridge.release();
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.calls, (QStringList { take, u"End i2"_s }), 10000);
+
+        bridge.calls.clear();
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state()[u"sound"_s].toString(), u"free"_s, 10000);
+        QVERIFY(stopService());
+        QCOMPARE(bridge.calls, (QStringList { take, u"End i3"_s }));
+    }
+
     void glanceFullscreenBlocks()
     {
         FakeComponent glance(u"org.bigscreen.Glance"_s);
@@ -730,7 +776,9 @@ private Q_SLOTS:
             // and the picture quality, with the kept pictures it leaves.
             u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s,
             // and the motion scenery: the setting and what footage there is.
-            u"scenery"_s, u"footage"_s };
+            u"scenery"_s, u"footage"_s,
+            // and taking the sound for a requested session.
+            u"features"_s, u"sound"_s };
         contract.sort();
         QCOMPARE(keys, contract);
         QStringList immichKeys = result[u"immich"_s].toObject().keys();
