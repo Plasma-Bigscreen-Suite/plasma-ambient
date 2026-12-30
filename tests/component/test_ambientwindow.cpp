@@ -54,9 +54,9 @@ MediaItem picture(QSize size)
     return item;
 }
 
-QString writeImage(const QTemporaryDir &dir)
+QString writeImage(const QTemporaryDir &dir, const QString &name = u"picture.png"_s)
 {
-    const QString path = dir.filePath(u"picture.png"_s);
+    const QString path = dir.filePath(name);
     QImage image(64, 36, QImage::Format_RGB32);
     image.fill(Qt::darkCyan);
     image.save(path);
@@ -295,12 +295,16 @@ private Q_SLOTS:
         warnings.clear();
         const auto previous = qInstallMessageHandler(collect);
         {
-            Fixture f;
+            // Both pictures are whole before the window is there, and stay until it is gone: the
+            // view loads them in the background, and would warn about one that is being written.
             QTemporaryDir images;
+            const QString first = writeImage(images, u"first.png"_s);
+            const QString second = writeImage(images, u"second.png"_s);
+            Fixture f;
             f.start();
             QTRY_VERIFY(f.window.exposed());
-            f.bridge.showPicture(writeImage(images), picture(QSize(64, 36)));
-            f.bridge.showPicture(writeImage(images), picture(QSize(64, 36)));
+            f.bridge.showPicture(first, picture(QSize(64, 36)));
+            f.bridge.showPicture(second, picture(QSize(64, 36)));
             QTest::qWait(100);
             f.bridge.setTracks({ song(PlayerKind::Music, Playback::Playing, f.clock.monotonic) });
             QTest::qWait(50);
