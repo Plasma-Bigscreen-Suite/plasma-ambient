@@ -1,7 +1,7 @@
 #!/bin/sh
 # ci/verify-package.sh VERSION: installs dist/ the way a television does, on a system with a
-# newer Qt than the release was built with (`ci/setup.sh test kwin` in Fedora; `ci/neon-live.sh
-# setup` for KDE neon's): get.sh from a file:// release, as an ordinary user with a stub systemctl
+# newer Qt than the release was built with (`ci/setup.sh test kwin` in Fedora; KDE neon's in the
+# neon-live workflow): get.sh from a file:// release, as an ordinary user with a stub systemctl
 # and a fresh home each time. The prebuilt programs must install and start; a
 # forced build from the source tarball must too; the installed service must see idleness under
 # a virtual KWin (it runs on a newer Qt than it was built with).

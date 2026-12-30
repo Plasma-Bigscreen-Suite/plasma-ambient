@@ -7,7 +7,7 @@
 #   compiler, CMake, the Wayland scanner and the system libraries that Qt links; its own Qt is
 #   too old and is not used.
 # `contract` also installs the suite's contract kit (ci/contract-kit.txt).
-# KDE neon's packages are installed by ci/neon-live.sh only, which no required job runs.
+# KDE neon's packages are installed by the neon-live workflow only, which is not required.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null

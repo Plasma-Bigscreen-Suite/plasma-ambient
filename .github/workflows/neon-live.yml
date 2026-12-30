@@ -1,8 +1,8 @@
 # The release files and every test level on KDE neon's live "user" archive: the Qt and KWin the
-# televisions really get. Not a required check, and nothing required depends on it: the archive has
-# been unreachable for days at a time. An outage fails this workflow with an annotation and a
-# summary that say so; a failure without one is a test that fails on neon. This is the only place
-# that contacts the archive.
+# televisions really get. It must never be a required check or run on pull requests or pushes, and
+# nothing required may depend on it: the archive has been unreachable for days at a time. An
+# outage fails this workflow with an annotation and a summary that say so; a failure without one
+# is a test that fails on neon. This is the only place that contacts the archive.
 name: KDE neon (live)
 
 on:

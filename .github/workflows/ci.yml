@@ -37,13 +37,16 @@ jobs:
         clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
         shellcheck: git ls-files '*.sh' | xargs shellcheck
         qmllint: sh ci/qmllint.sh
-      # Nothing a required job or a release can reach may depend on KDE neon's servers.
+      # Nothing a required job or a release can reach may depend on KDE neon's servers, or run
+      # the live neon workflow or its script, which do.
       forbid-hosts: |
-        archive.neon.kde.org
-        origin.archive.neon.kde.org
         neon.kde.org
         files.kde.org
-      forbid-hosts-allow: .github/workflows/neon-live.yml
+        .github/workflows/neon-live.yml
+        ci/neon-live.sh
+      forbid-hosts-allow: |
+        .github/workflows/neon-live.yml
+        ci/neon-live.sh
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
       integration: sh ci/run-level.sh integration
@@ -154,8 +157,10 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@latest
+    uses: shreyasajj/ci/.github/workflows/report.yml@feat/portable-ci-guards # moves to @latest once shreyasajj/ci releases it, before this merges
     with:
+      # A level that ran no test, or an expected test that skipped itself, fails.
+      strict-results: true
       needs: ${{ toJSON(needs) }}
       gates: combined=100
 
