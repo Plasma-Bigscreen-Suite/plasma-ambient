@@ -24,6 +24,9 @@ jobs:
   # share the job `ci / unit`: they build the same tree, and the unit tests take a second. The
   # expected lists name every test, so that one that is missing from the results fails the report
   # even when the same level ran in another job.
+  #
+  # Every test job compiles through ccache, whose cache only main's runs save (README of
+  # shreyasajj/ci, "Caches"). `package` and `build` have none.
   ci:
     permissions:
       contents: read
@@ -32,9 +35,12 @@ jobs:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
       setup-lint: sh ci/setup.sh lint
-      setup: sh ci/setup.sh test
-      setup-integration: sh ci/setup.sh test kwin
+      setup: sh ci/setup.sh test ccache
+      setup-integration: sh ci/setup.sh test kwin ccache
       combine-levels: unit component
+      compiler-cache: ccache
+      cache-key-files: CMakeLists.txt
+      cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
       lint: |
         clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
         shellcheck: git ls-files '*.sh' | xargs shellcheck
@@ -120,7 +126,10 @@ jobs:
       name: contract
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
-      setup: sh ci/setup.sh test contract
+      setup: sh ci/setup.sh test contract ccache
+      compiler-cache: ccache
+      cache-key-files: CMakeLists.txt
+      cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
       integration: sh ci/run-level.sh contract
       expected-integration: test_contract.py
 
@@ -137,8 +146,14 @@ jobs:
       container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
       env: |
         QT_SDK=/opt/qt/6.8.3/gcc_64
-      setup: sh ci/setup.sh test sdk
+      setup: sh ci/setup.sh test sdk ccache
       combine-levels: unit component
+      compiler-cache: ccache
+      cache-key-files: |
+        CMakeLists.txt
+        ci/sdk.txt
+        ci/setup.sh
+      cache-key-commands: dpkg-query -W g++ libc6-dev libwayland-dev
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
       expected-unit: *unit-tests

@@ -1,12 +1,13 @@
 #!/bin/sh
-# ci/setup.sh test|lint|kwin|contract|sdk ...: run as root inside CI's containers, installs the
-# packages of the given profiles from the distribution's own archive.
+# ci/setup.sh test|lint|kwin|contract|ccache|sdk ...: run as root inside CI's containers, installs
+# the packages of the given profiles from the distribution's own archive.
 #   Fedora (test, lint, kwin, contract): the desktop jobs, on Fedora's Qt and KWin.
 #   Ubuntu 24.04 (sdk, or test sdk): the release build and the tests on the Qt the release is
 #   built with, Qt 6.8.3 from the Qt SDK (aqtinstall, ci/sdk.txt) in /opt/qt. Ubuntu supplies the
 #   compiler, CMake, the Wayland scanner and the system libraries that Qt links; its own Qt is
 #   too old and is not used.
-# `contract` also installs the suite's contract kit (ci/contract-kit.txt).
+# `contract` also installs the suite's contract kit (ci/contract-kit.txt), `ccache` the compiler
+# cache of ci.yml's test jobs. No job that builds or installs a release asks for that one.
 # KDE neon's packages are installed by the neon-live workflow only, which is not required.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -14,10 +15,11 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . /etc/os-release
 profiles=" $* "
 has() { case "$profiles" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
-[ $# -gt 0 ] || { echo "usage: ci/setup.sh test|lint|kwin|contract|sdk ..." >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: ci/setup.sh test|lint|kwin|contract|ccache|sdk ..." >&2; exit 2; }
 for profile in "$@"; do
     case "$ID:$profile" in
-        fedora:test | fedora:lint | fedora:kwin | fedora:contract | ubuntu:test | ubuntu:sdk) ;;
+        fedora:test | fedora:lint | fedora:kwin | fedora:contract | fedora:ccache | \
+            ubuntu:test | ubuntu:sdk | ubuntu:ccache) ;;
         *) echo "no profile $profile on $ID" >&2; exit 2 ;;
     esac
 done
@@ -30,6 +32,7 @@ if [ "$ID" = fedora ]; then
     ! has test || packages="$packages mesa-dri-drivers dejavu-sans-fonts openssl curl"
     ! has contract || packages="$packages python3.12"
     ! has lint || packages="$packages ShellCheck"
+    ! has ccache || packages="$packages ccache"
     ! has kwin || packages="$packages kwin mesa-dri-drivers mesa-libEGL libcap util-linux shadow-utils"
     # shellcheck disable=SC2086
     dnf -y -q install --setopt=install_weak_deps=False $packages
@@ -46,6 +49,7 @@ else
         libfontconfig1-dev libgl1 libegl1 libopengl0 libgl1-mesa-dri libglib2.0-0t64
         libdbus-1-3 libgssapi-krb5-2 libpulse0 libx11-6 libxext6 libxrandr2 libdrm2 libva2
         libva-drm2 libva-x11-2 fonts-dejavu-core"
+    ! has ccache || packages="$packages ccache"
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
     # shellcheck disable=SC2086
