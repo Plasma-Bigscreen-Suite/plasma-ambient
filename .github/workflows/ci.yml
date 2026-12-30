@@ -26,7 +26,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@feat/portable-ci-guards # moves to @latest once shreyasajj/ci releases it, before this merges
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
     with:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
@@ -157,7 +157,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@feat/portable-ci-guards # moves to @latest once shreyasajj/ci releases it, before this merges
+    uses: shreyasajj/ci/.github/workflows/report.yml@latest
     with:
       # A level that ran no test, or an expected test that skipped itself, fails.
       strict-results: true
