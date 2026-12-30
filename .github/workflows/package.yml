@@ -1,0 +1,76 @@
+# Builds the release files of a version and installs them the way a television does. ci.yml calls it
+# for every commit (`package`, 0.0.0) and for a release (`build`), so both run the same steps.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version stamped into the programs and file names (MAJOR.MINOR.PATCH).
+        type: string
+        required: true
+      artifact:
+        description: Artifact the four release files are uploaded as.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  # In ubuntu:24.04, the televisions' base, with Qt 6.8.3 from the Qt SDK: the programs load on
+  # every supported television (ci/abi_floor.py).
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Qt SDK
+        run: sh ci/setup.sh sdk
+      - name: Package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sh ci/package.sh "$VERSION"
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The same files on a newer Qt (Fedora 45's), prebuilt and from the source tarball, with the
+  # prebuilt service under KWin.
+  install:
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+    permissions:
+      contents: read
+    steps:
+      - name: Tools the checkout needs
+        run: dnf -y -q install git python3 bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Newer Qt and KWin
+        run: sh ci/setup.sh test kwin
+      - name: Release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - name: Install like a television
+        env:
+          VERSION: ${{ inputs.version }}
+        run: sh ci/verify-package.sh "$VERSION"

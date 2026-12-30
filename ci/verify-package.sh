@@ -1,7 +1,8 @@
 #!/bin/sh
-# ci/verify-package.sh VERSION: installs dist/ the way a television does, after `ci/setup.sh test
-# kwin` has put the KDE neon Qt in place: get.sh from a file:// release, as an ordinary user with
-# a stub systemctl and a fresh home each time. The prebuilt programs must install and start; a
+# ci/verify-package.sh VERSION: installs dist/ the way a television does, on a system with a
+# newer Qt than the release was built with (`ci/setup.sh test kwin` in Fedora; `ci/neon-live.sh
+# setup` for KDE neon's): get.sh from a file:// release, as an ordinary user with a stub systemctl
+# and a fresh home each time. The prebuilt programs must install and start; a
 # forced build from the source tarball must too; the installed service must see idleness under
 # a virtual KWin (it runs on a newer Qt than it was built with).
 set -eu
@@ -10,6 +11,16 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 chmod 755 "$work"
+
+# Built on one Qt and run on a newer one is what a television does; the same Qt proves nothing.
+built=$(tar -xzOf "dist/plasma-ambient-$version-x86_64.tar.gz" \
+    "plasma-ambient-$version-x86_64/share/plasma-ambient/BUILD_INFO" | sed -n 's/^qt=//p')
+running=$(qtpaths6 --qt-version)
+echo "built with Qt $built, installing on Qt $running"
+if [ "$built" = "$running" ] || [ "$(printf '%s\n' "$built" "$running" | sort -V | tail -n 1)" != "$running" ]; then
+    echo "Qt $running is not newer than the release's" >&2
+    exit 1
+fi
 
 # The release as GitHub serves it: <releases>/download/v<version>/<file>.
 mkdir -p "$work/releases/download/v$version" "$work/stubs"
