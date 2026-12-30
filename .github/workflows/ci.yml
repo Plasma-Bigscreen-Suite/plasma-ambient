@@ -2,7 +2,7 @@
 # Keep the job id `report`: the required status check is `report / CI passed`.
 # The desktop jobs run in Fedora 45, on its Qt and KWin; what is released is built in ubuntu:24.04,
 # the televisions' base, with the Qt SDK. Both images are pinned by digest. Nothing here contacts
-# KDE neon's servers (ci/neon_free.py checks); neon-live.yml tests on neon's own packages.
+# KDE neon's servers (lint's forbid-hosts checks); neon-live.yml tests on neon's own packages.
 name: CI
 
 on:
@@ -26,7 +26,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@feat/portable-ci-guards # moves to @latest once shreyasajj/ci releases it, before this merges
     with:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
@@ -37,8 +37,13 @@ jobs:
         clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
         shellcheck: git ls-files '*.sh' | xargs shellcheck
         qmllint: sh ci/qmllint.sh
-        neon-free: python3 ci/neon_free.py
-        ci-scripts: python3 -m unittest discover -s tests/ci
+      # Nothing a required job or a release can reach may depend on KDE neon's servers.
+      forbid-hosts: |
+        archive.neon.kde.org
+        origin.archive.neon.kde.org
+        neon.kde.org
+        files.kde.org
+      forbid-hosts-allow: .github/workflows/neon-live.yml
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
       integration: sh ci/run-level.sh integration

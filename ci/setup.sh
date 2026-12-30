@@ -28,6 +28,7 @@ if [ "$ID" = fedora ]; then
         qt6-qtdeclarative-devel qt6-qtwayland-devel qt6-qtmultimedia dbus-daemon dbus-tools
         python3-pip git findutils tar gzip"
     ! has test || packages="$packages mesa-dri-drivers dejavu-sans-fonts openssl curl"
+    ! has contract || packages="$packages python3.12"
     ! has lint || packages="$packages ShellCheck"
     ! has kwin || packages="$packages kwin mesa-dri-drivers mesa-libEGL libcap util-linux shadow-utils"
     # shellcheck disable=SC2086

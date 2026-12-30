@@ -1,6 +1,6 @@
 #!/bin/sh
 # ci/neon-live.sh check|setup: KDE neon's live "user" archive, for .github/workflows/neon-live.yml
-# only (ci/neon_free.py fails when anything else uses this). Run as root inside ubuntu:24.04;
+# only. Run as root inside ubuntu:24.04;
 # the workflow gives the archive's address in NEON_ARCHIVE.
 #   check  fails with an annotation when the archive does not answer.
 #   setup  adds the archive and installs the Qt and KWin the televisions run, for every test

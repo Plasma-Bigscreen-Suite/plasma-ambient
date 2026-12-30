@@ -43,11 +43,11 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   Settings (`~/.config/plasma-ambient/settings.json`) and the on-disk layout stay backward
   compatible. Keep `install.sh`'s `--stage-only`, `--activate` and `--from`, the `current` link and
   `releases/<version>` forever: an older updater drives a newer installer.
-- Required CI and releases never contact KDE neon's servers (`ci/neon_free.py`, a lint check).
+- Required CI and releases never contact KDE neon's servers (lint's `forbid-hosts`).
   Lint, the test levels, the contract kit and the package's installation run in Fedora 45, on its
   Qt and KWin; the release build and the tests on Qt 6.8.3 run in ubuntu:24.04 with the Qt SDK.
   The package is built there, never in Fedora: the televisions are based on Ubuntu 24.04, and
-  `ci/abi_floor.py` fails on a program that needs anything newer.
+  `elf-floor` in `package.yml` fails on a program that needs anything newer.
 - Only `.github/workflows/neon-live.yml` (scheduled and by hand, not required) uses the live KDE
   neon archive: it installs the package and runs every test level on the Qt and KWin the
   televisions really get. When the archive is down it says so and fails; look at it after a change
@@ -69,8 +69,7 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - `tests/{unit,component,integration}`, `tests/support` (fakes, `StubHome`), `tests/fixtures`
   (recorded Commons and NASA answers, Immich answers written from its OpenAPI schema, installer
   stubs).
-- `ci`: setup, per-level runs, the contract kit, packaging and its verification, tool pins, and the
-  checks of the ABI floor and of the independence from KDE neon (unit tests in `tests/ci`).
+- `ci`: setup, per-level runs, the contract kit, packaging and its verification, tool pins.
 
 ## Commands
 
@@ -81,7 +80,6 @@ ctest --test-dir build -L unit|component|integration --output-on-failure
 sh ci/run-level.sh integration        # what CI runs, with coverage
 sh ci/run-level.sh contract           # the suite's contract kit against the service
 sh ci/qmllint.sh
-python3 ci/neon_free.py && python3 -m unittest discover -s tests/ci
 sh ci/package.sh 0.0.0                # release files (needs the Qt 6.8.3 SDK, ci/setup.sh sdk)
 ```
 

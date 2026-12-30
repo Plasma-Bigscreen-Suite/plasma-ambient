@@ -18,7 +18,7 @@ permissions: {}
 
 jobs:
   # In ubuntu:24.04, the televisions' base, with Qt 6.8.3 from the Qt SDK: the programs load on
-  # every supported television (ci/abi_floor.py).
+  # every supported television.
   files:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -40,6 +40,15 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           sh ci/package.sh "$VERSION"
+      # What the oldest television has: Ubuntu 24.04's glibc and libstdc++, and the release's Qt.
+      - name: Oldest television
+        uses: shreyasajj/ci/actions/elf-floor@feat/portable-ci-guards # moves to @latest once shreyasajj/ci releases it, before this merges
+        with:
+          paths: dist/plasma-ambient-${{ inputs.version }}-x86_64.tar.gz
+          glibc: "2.39"
+          glibcxx: "3.4.33"
+          qt: "6.8"
+          forbid-qt-private: "true"
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
