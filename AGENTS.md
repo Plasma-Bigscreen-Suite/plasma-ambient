@@ -17,7 +17,7 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   synced from a checkout), never on a development Mac. Never run the service, the command line or
   the installer against the live desktop session: tests use `dbus-run-session`,
   `QT_QPA_PLATFORM=offscreen` and private `HOME` and XDG folders.
-- C++20 and Qt >= 6.8 (the televisions run the KDE neon "user" archive). No KDE Frameworks, no
+- C++20 and Qt >= 6.8 (the televisions run KDE neon's Qt, 6.12 today). No KDE Frameworks, no
   private Qt API (`ci/package.sh` checks), no `QNativeInterface` lookups whose revision differs
   between Qt minors (the release is built with Qt 6.8.3 and runs on newer Qt).
 - Wayland is spoken only in `src/service/waylandidlenotifier.cpp`, through
@@ -43,8 +43,17 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   Settings (`~/.config/plasma-ambient/settings.json`) and the on-disk layout stay backward
   compatible. Keep `install.sh`'s `--stage-only`, `--activate` and `--from`, the `current` link and
   `releases/<version>` forever: an older updater drives a newer installer.
-- The CI container is pinned by digest and the KDE neon archive key by checksum
-  (`ci/setup.sh`, `ci/neon-archive-keyring.asc`). Both are refreshed by hand.
+- Required CI and releases never contact KDE neon's servers (lint's `forbid-hosts`).
+  Lint, the test levels, the contract kit and the package's installation run in Fedora 45, on its
+  Qt and KWin; the release build and the tests on Qt 6.8.3 run in ubuntu:24.04 with the Qt SDK.
+  The package is built there, never in Fedora: the televisions are based on Ubuntu 24.04, and
+  `elf-floor` in `package.yml` fails on a program that needs anything newer.
+- Only `.github/workflows/neon-live.yml` (scheduled and by hand, not required) uses the live KDE
+  neon archive: it installs the package and runs every test level on the Qt and KWin the
+  televisions really get. When the archive is down it says so and fails; look at it after a change
+  that could behave differently between Qt versions.
+- The CI containers are pinned by digest and the KDE neon archive key by checksum
+  (`ci/neon-live.sh`, `ci/neon-archive-keyring.asc`). They are refreshed by hand.
 
 ## Layout
 
