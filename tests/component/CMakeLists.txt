@@ -24,3 +24,9 @@ ambient_test(test_updater component BUS SOURCES test_updater.cpp LIBS ambient_cl
 if(AMBIENT_TEST_HOOKS)
     ambient_test(test_fifoidlesource component SOURCES test_fifoidlesource.cpp LIBS ambient_service)
 endif()
+# The longest tests, in seconds: CTest starts them first, so that in a parallel run none of them is
+# left running alone at the end.
+set_tests_properties(test_aerialcover PROPERTIES COST 50)
+set_tests_properties(test_settingscontroller PROPERTIES COST 34)
+set_tests_properties(test_slideshow test_streamrelay PROPERTIES COST 25)
+set_tests_properties(test_ambientwindow PROPERTIES COST 13)
