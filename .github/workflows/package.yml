@@ -42,7 +42,7 @@ jobs:
           sh ci/package.sh "$VERSION"
       # What the oldest television has: Ubuntu 24.04's glibc and libstdc++, and the release's Qt.
       - name: Oldest television
-        uses: shreyasajj/ci/actions/elf-floor@latest
+        uses: shreyasajj/ci/actions/elf-floor@c3feab462abd1a868e5fd72dbfcf0f472a03f130 # v1.6.0
         with:
           paths: dist/plasma-ambient-${{ inputs.version }}-x86_64.tar.gz
           glibc: "2.39"
