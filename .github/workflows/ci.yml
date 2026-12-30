@@ -20,9 +20,10 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Lint and the three test levels through the shared C++ workflow: checks `ci / lint`,
-  # `ci / unit` and so on. The expected lists name every test, so that one that is missing from
-  # the results fails the report even when the same level ran in another job.
+  # Lint and the three test levels through the shared C++ workflow. The unit and component levels
+  # share the job `ci / unit`: they build the same tree, and the unit tests take a second. The
+  # expected lists name every test, so that one that is missing from the results fails the report
+  # even when the same level ran in another job.
   ci:
     permissions:
       contents: read
@@ -33,6 +34,7 @@ jobs:
       setup-lint: sh ci/setup.sh lint
       setup: sh ci/setup.sh test
       setup-integration: sh ci/setup.sh test kwin
+      combine-levels: unit component
       lint: |
         clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
         shellcheck: git ls-files '*.sh' | xargs shellcheck
@@ -124,7 +126,8 @@ jobs:
 
   # The unit and component tests built against and run on Qt 6.8.3 from the Qt SDK, the Qt the
   # release is built with, so code that compiles or behaves differently there (such as a
-  # QString::arg overload one version picks and the other does not) fails CI too.
+  # QString::arg overload one version picks and the other does not) fails CI too. One job for both,
+  # as in `ci`.
   qt-release:
     permissions:
       contents: read
@@ -135,6 +138,7 @@ jobs:
       env: |
         QT_SDK=/opt/qt/6.8.3/gcc_64
       setup: sh ci/setup.sh test sdk
+      combine-levels: unit component
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
       expected-unit: *unit-tests
