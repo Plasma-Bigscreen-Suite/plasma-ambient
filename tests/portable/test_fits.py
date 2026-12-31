@@ -182,6 +182,25 @@ class Fits(unittest.TestCase):
         shutil.copytree(mine, self.at / "mine")
         self.assertEqual(self.awk("--", str(file), LD_LIBRARY_PATH="/mine:relative").returncode, 0)
 
+    def test_the_programs_own_folders_come_before_all(self) -> None:
+        needs = {"libfar.so.1": ["FAR_2"]}
+        self.library("libfar.so.1", "FAR_1")
+        self.library("libfar.so.1", "FAR_2", folder="/opt/far")
+        self.assertEqual(self.judge(elf(interpreter=GLIBC, requires=needs)), ["binary.version-missing"])
+        for about in ({"search": "/nowhere:/opt/far"}, {"rpath": "/opt/far"}):
+            self.assertEqual(self.judge(elf(interpreter=GLIBC, requires=needs, **about)), [])
+        # The newer way to name them is the one that counts, and the program's folder may be meant.
+        both = elf(interpreter=GLIBC, requires=needs, search="/nowhere", rpath="/opt/far")
+        self.assertEqual(self.judge(both), ["binary.version-missing"])
+        self.library("libfar.so.1", "FAR_2", folder=f"{self.release}/lib")
+        write(self.at / str(self.release)[1:] / "bin/program", b"")
+        for word in ("$ORIGIN", "${ORIGIN}"):
+            self.assertEqual(self.judge(elf(interpreter=GLIBC, requires=needs, search=f"{word}/../lib")), [])
+        # Not for the programs checked after it.
+        file = write(self.root / "one", elf(interpreter=GLIBC, requires=needs, search="/opt/far"))
+        other = write(self.root / "two", elf(interpreter=GLIBC, requires=needs))
+        self.assertEqual(self.awk("--", str(file), str(other)).stdout.count("two: libfar.so.1 has no FAR_2"), 1)
+
     def test_a_system_that_cannot_be_read_fits_nothing(self) -> None:
         write(self.at / "usr/bin/sh", b"#!/bin/something\n", 0o755)
         write(self.at / "usr/bin/python3", b"#!/bin/something\n", 0o755)

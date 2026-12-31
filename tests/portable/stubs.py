@@ -204,9 +204,11 @@ def elf(
     weak: tuple[str, ...] = (),
     defines: tuple[str, ...] = (),
     cut: int = 0,
+    search: str = "",
+    rpath: str = "",
 ) -> bytes:
     """A minimal ELF file whose addresses are its file offsets: the libraries and versions it
-    `requires`, the versions it `defines`. `cut` bytes are missing at the end."""
+    `requires`, the versions it `defines`, its own library folders (`search`, or `rpath` as older ones). `cut` bytes are missing at the end."""
     requires = requires or {}
     word = "Q" if bits == 64 else "I"
     names = bytearray(b"\0")
@@ -217,6 +219,7 @@ def elf(
         return at
 
     entries = [(1, name(library)) for library in requires]
+    entries += [(tag, name(folders)) for tag, folders in ((15, rpath), (29, search)) if folders]
     given = wanted = b""
     versions = ["base", *defines] if defines else []
     for index, text in enumerate(versions):

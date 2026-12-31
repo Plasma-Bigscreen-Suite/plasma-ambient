@@ -81,7 +81,7 @@ function header(file, k,    got) {
 # is no such file, -2: it is damaged or cut off. Only the parts that matter are read.
 function elf(file, k,    kind, wide, at, size, entry, count, got, i, j, tag, value, names, dynamic, \
         dynamic_size, program, program_size, given, given_count, wanted, wanted_count, low, high, \
-        list, total, here, flags, following, auxiliary, versions, library, step) {
+        list, total, own, here, flags, following, auxiliary, versions, library, step) {
     kind = header(file, k)
     if (kind != 1) return kind
     wide = X[k, "bits"] == 64
@@ -90,6 +90,7 @@ function elf(file, k,    kind, wide, at, size, entry, count, got, i, j, tag, val
     count = number(wide ? 56 : 44, 2)
     X[k, "interpreter"] = ""
     X[k, "needed"] = X[k, "requires"] = X[k, "defines"] = 0
+    X[k, "search"] = ""
     LOADS = dynamic_size = program_size = 0
     if (count == 0) return 1
     if (entry < (wide ? 56 : 32) || count > 4096) return -2
@@ -124,7 +125,7 @@ function elf(file, k,    kind, wide, at, size, entry, count, got, i, j, tag, val
     step = wide ? 16 : 8
     if (dynamic_size > 4096 * step) dynamic_size = 4096 * step
     got = load(file, dynamic, dynamic_size)
-    names = given = wanted = -1
+    names = given = wanted = own = -1
     total = given_count = wanted_count = 0
     for (i = 0; i + step <= got; i += step) {
         tag = number(i, step / 2)
@@ -134,6 +135,7 @@ function elf(file, k,    kind, wide, at, size, entry, count, got, i, j, tag, val
             list[total, "at"] = value
             list[total++, "kind"] = "needed"
         } else if (tag == 5) names = value
+        else if (tag == 29 || (tag == 15 && own < 0)) own = value  # DT_RUNPATH, else DT_RPATH
         else if (tag == 1879048188) given = value       # DT_VERDEF
         else if (tag == 1879048189) given_count = value
         else if (tag == 1879048190) wanted = value      # DT_VERNEED
@@ -143,6 +145,10 @@ function elf(file, k,    kind, wide, at, size, entry, count, got, i, j, tag, val
     if (names < 0) return 1
     names = offset_of(names)
     if (names < 0) return -2
+    if (own >= 0) {
+        list[total, "at"] = own
+        list[total++, "kind"] = "search"
+    }
 
     # The versions it defines, but for the first entry: the library's own name.
     if (given >= 0) {
@@ -200,6 +206,7 @@ function elf(file, k,    kind, wide, at, size, entry, count, got, i, j, tag, val
         value = text(list[i, "at"] - low, got)
         kind = list[i, "kind"]
         if (kind == "needed") X[k, "needed", X[k, "needed"]++] = value
+        else if (kind == "search") X[k, "search"] = value
         else if (kind == "defines") {
             X[k, "defined", value] = 1
             X[k, "defines", X[k, "defines"]++] = value
@@ -299,6 +306,32 @@ function library(name,    i, places, count, total, paths) {
     return FOUND[name]
 }
 
+# `whole` with every `old` in it, as it is written, replaced by `new`.
+function replaced(whole, old, new,    out, at) {
+    out = ""
+    while ((at = index(whole, old)) > 0) {
+        out = out substr(whole, 1, at - 1) new
+        whole = substr(whole, at + length(old))
+    }
+    return out whole
+}
+
+# The same for the program being checked, whose own folders come first: under which name X has the
+# library; "" when there is none.
+function provider(name,    i, count, places, path) {
+    count = split(X["file", "search"], places, ":")
+    for (i = 1; i <= count; i++) {
+        if (places[i] !~ /^\//) continue
+        path = ROOT places[i] "/" name
+        if (header(path, "library") == -1) continue
+        if (X["library", "machine"] != X["own", "machine"] || X["library", "bits"] != X["own", "bits"])
+            continue
+        if (!(path in FOUND)) FOUND[path] = elf(path, path) == 1 ? 1 : -1
+        return path
+    }
+    return library(name) ? name : ""
+}
+
 function wrong(code, what) {
     printf "%s\t%s\n", code, what
     WRONG++
@@ -310,7 +343,7 @@ function musl_own(name) {
     return name ~ /^(libc|libpthread|librt|libm|libdl|libutil|libxnet)$/
 }
 
-function check(file,    read, shown, loader, kind, i, j, name, version, lacking, private, musl) {
+function check(file,    read, shown, folder, from, loader, kind, i, j, name, version, lacking, private, musl) {
     shown = file
     sub(/.*\//, "", shown)
     shown = shown ": "
@@ -323,6 +356,10 @@ function check(file,    read, shown, loader, kind, i, j, name, version, lacking,
         || X["file", "order"] != X["own", "order"])
         return wrong("binary.machine-mismatch", shown "it is for " X["file", "machine"] \
             " and this system runs " X["own", "machine"])
+    # $ORIGIN is the folder the program is in.
+    folder = file
+    if (!sub(/\/[^\/]*$/, "", folder)) folder = "."
+    X["file", "search"] = replaced(replaced(X["file", "search"], "${ORIGIN}", folder), "$ORIGIN", folder)
     loader = X["file", "interpreter"]
     musl = loader ~ /ld-musl-/
     if (loader != "") {
@@ -337,18 +374,18 @@ function check(file,    read, shown, loader, kind, i, j, name, version, lacking,
     for (i = 0; i < X["file", "needed"]; i++) {
         name = X["file", "needed", i]
         if (musl && musl_own(name)) continue
-        read = library(name)
-        if (!read) {
+        from = provider(name)
+        if (from == "") {
             wrong("binary.library-missing", shown name " is not installed")
             continue
         }
         # A library without versions, or one that cannot be read, has nothing to compare.
-        if (read < 0 || !X[name, "defines"]) continue
+        if (FOUND[from] < 0 || !X[from, "defines"]) continue
         lacking = ""
         private = 0
         for (j = 0; j < X["file", "requires"]; j++) {
             version = X["file", "requires", j]
-            if (X["file", "requires of", j] != name || (name, "defined", version) in X) continue
+            if (X["file", "requires of", j] != name || (from, "defined", version) in X) continue
             lacking = lacking (lacking == "" ? "" : ", ") version
             if (version ~ /PRIVATE_API/) private = 1
         }

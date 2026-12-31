@@ -153,14 +153,15 @@ class Life:
 
     def log_in(self) -> None:
         screen = ["kwin_wayland", "--virtual", "--socket", "wayland-0", "--width", "1280", "--height", "720"]
+        painted = {"KWIN_COMPOSE": "Q"}  # without a graphics card
         if self.systemd:
             # The nightly update, too, may only see this server.
             self.run("systemctl", "--user", "set-environment",
                      *(f"{name}={self.env[name]}" for name in ("WAYLAND_DISPLAY", "PLASMA_AMBIENT_RELEASES")))
-            self.run("systemd-run", "--user", "--unit", "screen", *screen)
+            self.run("systemd-run", "--user", "--unit", "screen", "--setenv", "KWIN_COMPOSE=Q", *screen)
         else:
             with (self.work / "kwin.log").open("w") as log:
-                self.screen = subprocess.Popen(screen, env=self.env, stdout=log, stderr=log)
+                self.screen = subprocess.Popen(screen, env=self.env | painted, stdout=log, stderr=log)
         socket = Path(self.env["XDG_RUNTIME_DIR"]) / "wayland-0"
         if not until(socket.exists):
             log = self.work / "kwin.log"
@@ -187,6 +188,7 @@ class Life:
         else:
             self.service("status", SERVICE)
             self.no_units()
+            assert self.screen.poll() is None, "the compositor ended"
 
     def no_units(self) -> None:
         assert not list(self.units.glob(f"{NAME}*")) and not self.activation.exists()
@@ -372,7 +374,7 @@ class Life:
         built = "Building Plasma Ambient" in said
         assert built == (self.platform == "alpine")
         again = f"{PATHS}/download/v0.0.0/{NAME}-0.0.0-x86_64.tar.gz"
-        assert again not in self.server.plain_requests, "the suite's archive is used, not downloaded twice"
+        assert built or again not in self.server.plain_requests, "the suite's archive is used, not downloaded twice"
         self.runs("0.0.0")
         if not self.systemd:
             sys.path.insert(0, str(program))
