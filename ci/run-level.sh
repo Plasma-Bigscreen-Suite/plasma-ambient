@@ -30,16 +30,11 @@ if [ -n "${QT_SDK:-}" ]; then
         exit 1
     }
 fi
-# The unit and component levels build everything. The others need the programs only, so a job that
-# runs one of them alone does not compile fifty tests of other levels. Every source file is still
-# compiled, and so counted, in the levels that build everything.
-case "$level" in
-    integration) targets="plasma-ambient-service plasma-ambient test_endtoend" ;;
-    contract) targets="plasma-ambient-service" ;;
-    *) targets="all" ;;
-esac
-# shellcheck disable=SC2086
-cmake --build "$build" -j"$(nproc)" --target $targets
+# The contract kit needs the service only, and its job does not compile the tests. The files it
+# leaves out are still counted in the levels, which build everything.
+target=all
+[ "$level" != contract ] || target=plasma-ambient-service
+cmake --build "$build" -j"$(nproc)" --target "$target"
 find "$build" -name '*.gcda' -delete
 status=0
 if [ "$level" = contract ]; then

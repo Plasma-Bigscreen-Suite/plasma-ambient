@@ -31,10 +31,9 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Lint and the three test levels through the shared C++ workflow. The unit and component levels
-  # share the job `ci / unit`: they build the same tree, and the unit tests take a second. The
-  # expected lists name every test, so that one that is missing from the results fails the report
-  # even when the same level ran in another job.
+  # Lint and the three test levels through the shared C++ workflow. The levels share the job
+  # `ci / unit`, because they build the same tree. The expected lists name every test, so that one
+  # that is missing from the results fails the report even when the same level ran in another job.
   #
   # Every test job compiles through ccache, whose cache only main's runs save (README of
   # shreyasajj/ci, "Caches"). It is a help, never a need: the monthly run and `drill: cold-caches`
@@ -47,9 +46,8 @@ jobs:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
       setup-lint: sh ci/setup.sh lint
-      setup: sh ci/setup.sh test ccache
-      setup-integration: sh ci/setup.sh test kwin ccache
-      combine-levels: unit component
+      setup: sh ci/setup.sh test kwin ccache
+      combine-levels: unit component integration
       compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
       cache-key-files: CMakeLists.txt
       cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
