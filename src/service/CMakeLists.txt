@@ -25,6 +25,7 @@ add_library(ambient_service STATIC
     settingsstore.cpp
     settingswindow.cpp
     updates.cpp
+    updateunits.cpp
     slideshow.cpp
     streamrelay.cpp
     viewbridge.cpp

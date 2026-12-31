@@ -1,0 +1,5 @@
+# A published release whose updater installs the one under test in the Fedora leg (run.sh).
+version 0.8.0
+5d961d1c7a2b5ed011385f7dad23be1fa3bb4d3c4b3b770247d41613e03c385e  get.sh
+70b0f641a6cada92f64b8b2a9caecad7f1815c0ff4658e718bd921cd61a5100a  plasma-ambient-0.8.0-source.tar.gz
+6a806036e8482e32f0881fa82cc092fb714faa88f184a12988a6fa586a521888  plasma-ambient-0.8.0-x86_64.tar.gz

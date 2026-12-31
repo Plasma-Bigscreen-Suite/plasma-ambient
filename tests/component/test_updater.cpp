@@ -427,6 +427,61 @@ private Q_SLOTS:
         QCOMPARE(badTags(), QStringList { u"v0.3.0"_s });
     }
 
+    void theSuiteSaysWhetherTheReleaseRunsYet()
+    {
+        // Without systemd the installer left services.json, and restarted through the suite.
+        writeFile(data() + u"/services.json"_s, "{}");
+        m_config.suite = m_dir->path() + u"/bigscreen-suite"_s;
+        const auto suite = [this](const QByteArray &active) {
+            writeFile(m_config.suite,
+                "#!/bin/sh\necho \"suite $*\" >>\"$STUB_LOG\"\n"
+                "echo '{\"load\": \"loaded\", \"active\": \""
+                    + active + "\"}'\n",
+                true);
+        };
+        // Nobody is logged in: nothing can answer, and nothing is wrong.
+        latest(u"v0.3.0"_s);
+        answers(u"0.2.0"_s);
+        suite("waiting");
+        Result result = update();
+        QCOMPARE(result.code, 0);
+        QVERIFY(result.out.endsWith(
+            u"Plasma Ambient is updated to 0.3.0; it starts at the next login.\n"_s));
+        QCOMPARE(record().result, u"Updated to v0.3.0; it starts at the next login"_s);
+        QCOMPARE(log().last(), u"suite service status plasma-ambient.service --json"_s);
+        QCOMPARE(m_ambient->requests.size(), 0);
+        QCOMPARE(badTags(), QStringList());
+        // It runs, so it has to answer; when it does not, the release before comes back.
+        latest(u"v0.4.0"_s);
+        suite("active");
+        result = update();
+        QCOMPARE(result.code, 1);
+        QCOMPARE(current(), release(u"0.3.0"_s));
+        QCOMPARE(badTags(), QStringList { u"v0.4.0"_s });
+        latest(u"v0.5.0"_s);
+        answers(u"0.5.0"_s);
+        QCOMPARE(update().code, 0);
+        QCOMPARE(record().result, u"Updated to v0.5.0"_s);
+    }
+
+    void withoutServicesTheReleaseWaitsForItsNextStart()
+    {
+        // services.json, and no suite that knows the service: the person starts it.
+        writeFile(data() + u"/services.json"_s, "{}");
+        m_config.suite = m_dir->path() + u"/bigscreen-suite"_s;
+        latest(u"v0.3.0"_s);
+        answers(u"0.2.0"_s);
+        QCOMPARE(update().code, 0);
+        QCOMPARE(record().result, u"Updated to v0.3.0; it runs when Ambient is started again"_s);
+        QCOMPARE(current(), release(u"0.3.0"_s));
+        // One that hangs is not waited for.
+        writeFile(m_config.suite, "#!/bin/sh\nexec sleep 30\n", true);
+        m_config.suiteTimeoutMs = 200;
+        latest(u"v0.4.0"_s);
+        QCOMPARE(update().code, 0);
+        QCOMPARE(current(), release(u"0.4.0"_s));
+    }
+
     void absentServiceCountsAsIdle()
     {
         latest(u"v0.3.0"_s);
@@ -469,6 +524,7 @@ private Q_SLOTS:
         QCOMPARE(config.runningVersion, QStringLiteral(AMBIENT_VERSION));
         QCOMPARE(config.requestTimeoutMs, 20000);
         QCOMPARE(config.healthTimeoutMs, 30000);
+        QCOMPARE(config.suite, QDir::homePath() + u"/.local/bin/bigscreen-suite"_s);
         qputenv("PLASMA_AMBIENT_RELEASES", "https://example.org/releases");
         config = UpdaterConfig::fromEnvironment();
         QCOMPARE(config.releases, QUrl(u"https://example.org/releases"_s));

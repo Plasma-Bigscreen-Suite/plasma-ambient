@@ -18,6 +18,13 @@ ambient_test(test_settingscontroller component BUS SOURCES test_settingscontroll
 ambient_test(test_cli component BUS SOURCES test_cli.cpp LIBS ambient_cli)
 add_dependencies(test_cli plasma-ambient)
 ambient_test(test_installer component SOURCES test_installer.cpp)
+# The installer scripts where something is missing (systemd, GNU's tools, a fitting program), the
+# static check of prebuilt programs, and a comparison with a recording of what they did on systemd.
+foreach(test fits portable_install systemd_unchanged)
+    add_test(NAME test_${test}
+        COMMAND python3 ${AMBIENT_TESTS_DIR}/portable/test_${test}.py -v)
+    set_tests_properties(test_${test} PROPERTIES LABELS component TIMEOUT 300)
+endforeach()
 ambient_test(test_updater component BUS SOURCES test_updater.cpp LIBS ambient_cli ambient_testsupport)
 if(AMBIENT_TEST_HOOKS)
     ambient_test(test_fifoidlesource component SOURCES test_fifoidlesource.cpp LIBS ambient_service)

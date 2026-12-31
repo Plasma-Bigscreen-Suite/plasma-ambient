@@ -35,7 +35,9 @@ private:
         writeFile(src + u"/VERSION"_s, version.toUtf8() + "\n");
         writeFile(src + u"/CMakeLists.txt"_s, "project(plasma-ambient)\n");
         QDir().mkpath(src + u"/packaging"_s);
-        QFile::copy(sourceDir() + u"/packaging/install.sh"_s, src + u"/packaging/install.sh"_s);
+        for (const QString &file :
+            { u"install.sh"_s, u"fits.awk"_s, u"services.json.in"_s, u"capabilities.toml"_s })
+            QFile::copy(sourceDir() + u"/packaging/"_s + file, src + u"/packaging/"_s + file);
         runTool(QStandardPaths::findExecutable(u"tar"_s),
             { u"-czf"_s, tarball(version), u"plasma-ambient-"_s + version }, s->root() + u"/src"_s);
         return script;
@@ -299,6 +301,7 @@ private Q_SLOTS:
     {
         QCOMPARE(install(release(u"0.1.0"_s)).exitCode, 0);
         const QString script = release(kVersion, u"6.12.0"_s);
+        writeFile(s->pathDir() + u"/apt"_s, "#!/bin/sh\n", true);
         // No cmake, then no compiler.
         for (const QString &tool : { u"cmake"_s, u"c++"_s }) {
             QVERIFY(QFile::remove(s->pathDir() + u'/' + tool));

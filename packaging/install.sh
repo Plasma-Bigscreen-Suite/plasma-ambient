@@ -10,6 +10,11 @@
 # Exit status: 0 done, 1 failed (nothing installed was changed), 2 usage, 76 the prebuilt binaries
 # do not fit and no source was given (get.sh then downloads the source and asks again).
 # PLASMA_AMBIENT_FORCE_SOURCE=1 builds from source even when the prebuilt binaries fit.
+#
+# Whether prebuilt binaries fit is read from the files (fits.awk) before any of them is run. What
+# runs the services is found out by choose_services below; the suite says it with
+# BIGSCREEN_SERVICE_BACKEND (its docs/contracts.md, section 19). No distribution is asked for by
+# name: package managers only word the instructions this prints.
 set -eu
 
 usage() {
@@ -48,6 +53,16 @@ ver_ge() {
     return 0
 }
 
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Runs fits.awk, which compares programs with this system by reading them. Arguments: its last ones.
+fits() {
+    for tool in tar od awk sh; do
+        path=$(command -v "$tool") && set -- "$path" "$@"
+    done
+    LC_ALL=C awk -f "$here/fits.awk" "$@"
+}
+
 # The Qt the programs will run with.
 runtime_qt() {
     if command -v qtpaths6 >/dev/null 2>&1; then
@@ -56,6 +71,8 @@ runtime_qt() {
     if command -v qmake6 >/dev/null 2>&1; then
         qmake6 -query QT_VERSION 2>/dev/null && return 0
     fi
+    # Qt's tools have other names or are not installed: the newest version its library defines.
+    minor=$(fits --highest libQt6Core.so.6 Qt_6. 2>/dev/null) && echo "6.$minor"
     return 0
 }
 
@@ -77,7 +94,7 @@ units=$config/systemd/user
 bin=$HOME/.local/bin
 dbus_dir=${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services
 apps_dir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
-packages="cmake g++ qt6-base-dev qt6-declarative-dev qt6-wayland-dev libwayland-dev"
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 from=
 source_tarball=
@@ -114,7 +131,79 @@ done
 
 [ "$(id -u)" != 0 ] || fail "run this as the television's user, not as root"
 
+# What runs the services: sets `services` to
+#   systemd  its user manager: unit files and systemctl, as it always was
+#   suite    `bigscreen-suite service`, which does what systemctl would on any other system
+#   none     nothing here; the person is told so
+# and `called` to 1 when the suite runs this script: it starts and stops the services itself then.
+# services.json in the data folder is the record that it is not systemd: the programs read it too.
+suite_command=
+called=0
+find_suite() {
+    suite_command=$(command -v bigscreen-suite 2>/dev/null) || suite_command=$bin/bigscreen-suite
+    [ -x "$suite_command" ]
+}
+# How the suite answers for unit $1: 0 it is up, 3 it is not, 4 it does not know it, else it cannot
+# say (a suite from before `service`), or nothing the suite could start runs it here.
+suite_status() {
+    answer=$("$suite_command" service status "$1" --json 2>/dev/null) && code=0 || code=$?
+    case "$answer" in
+        *'"backend": "none"'* | *'"backend": "systemd-user"'*) return 9 ;;
+    esac
+    return "$code"
+}
+suite_knows() {
+    suite_status "$1" && code=0 || code=$?
+    [ "$code" = 0 ] || [ "$code" = 3 ]
+}
+choose_services() {
+    if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ]; then
+        called=1
+        case "$BIGSCREEN_SERVICE_BACKEND" in
+            systemd-user) services=systemd ;;
+            none) services=none ;;
+            *) services=suite ;;
+        esac
+        [ "$services" != suite ] || find_suite || true
+        return
+    fi
+    # What an installation has, stays: a shell in a container, over ssh or under su may not see it.
+    if [ -f "$units/plasma-ambient.service" ]; then
+        services=systemd
+        have systemctl ||
+            fail "systemd runs the services of this installation, and there is no systemctl here.
+Nothing was changed. If this system has no systemd any more, remove these files and try again:
+  $units/plasma-ambient.service $units/plasma-ambient-update.service $units/plasma-ambient-update.timer"
+    elif [ -f "$data/services.json" ] && find_suite && suite_knows plasma-ambient.service; then
+        services=suite
+    elif systemctl --user show-environment >/dev/null 2>&1; then
+        services=systemd
+    elif find_suite; then
+        suite_status plasma-ambient.service && code=0 || code=$?
+        case "$code" in
+            0 | 3 | 4) services=suite ;;
+            *) services=none ;;
+        esac
+    else
+        services=none
+    fi
+}
+# What systemctl --user does elsewhere: suite_service VERB UNIT.
+suite_service() {
+    [ -x "$suite_command" ] || { say "bigscreen-suite was not found, so $2 could not be asked to $1." >&2; return 1; }
+    "$suite_command" service "$1" "$2"
+}
+
 if [ "$uninstall" = 1 ]; then
+    described=0
+    [ ! -f "$data/services.json" ] || described=1
+    if [ "$described" = 1 ] && [ -z "${BIGSCREEN_SERVICE_BACKEND:-}" ] && find_suite; then
+        for unit in plasma-ambient-update.timer plasma-ambient.service; do
+            if suite_knows "$unit" && ! suite_service disable "$unit"; then
+                fail "could not stop $unit; installed files were kept. Fix the service error and retry --uninstall"
+            fi
+        done
+    fi
     for unit in plasma-ambient-update.timer plasma-ambient.service; do
         if [ -f "$units/$unit" ] && ! systemctl --user disable --now "$unit"; then
             fail "could not stop $unit; installed files were kept. Fix the user service error and retry --uninstall"
@@ -124,35 +213,53 @@ if [ "$uninstall" = 1 ]; then
         "$units/plasma-ambient-update.timer" "$dbus_dir/org.bigscreen.Ambient.service" \
         "$apps_dir/plasma-ambient.desktop" "$apps_dir/plasma-ambient-url.desktop" "$bin/plasma-ambient"
     rm -rf "$data"
-    systemctl --user daemon-reload 2>/dev/null || true
+    [ "$described" = 1 ] || systemctl --user daemon-reload 2>/dev/null || true
     say "Plasma Ambient is removed. Its settings stay in $config/plasma-ambient and its pictures in"
     say "${XDG_CACHE_HOME:-$HOME/.cache}/plasma-ambient; remove those folders too to forget everything."
     exit 0
 fi
 
-# Writes the units, the D-Bus activation file and the desktop entries of release $1.
+# Writes the units and the D-Bus activation file of release $1, or without systemd its description
+# of the services, and the desktop entries.
 render() {
     share=$1/share/plasma-ambient
-    mkdir -p "$units" "$dbus_dir" "$apps_dir" "$bin"
-    for unit in plasma-ambient.service plasma-ambient-update.service; do
-        sed -e "s|@DATA@|$data|g" "$share/systemd/$unit.in" >"$units/$unit"
-    done
-    cp "$share/systemd/plasma-ambient-update.timer" "$units/plasma-ambient-update.timer"
-    sed -e "s|@DATA@|$data|g" "$share/dbus/org.bigscreen.Ambient.service.in" \
-        >"$dbus_dir/org.bigscreen.Ambient.service"
+    mkdir -p "$apps_dir" "$bin"
+    if [ "$services" = systemd ]; then
+        mkdir -p "$units" "$dbus_dir"
+        for unit in plasma-ambient.service plasma-ambient-update.service; do
+            sed -e "s|@DATA@|$data|g" "$share/systemd/$unit.in" >"$units/$unit"
+        done
+        cp "$share/systemd/plasma-ambient-update.timer" "$units/plasma-ambient-update.timer"
+        sed -e "s|@DATA@|$data|g" "$share/dbus/org.bigscreen.Ambient.service.in" \
+            >"$dbus_dir/org.bigscreen.Ambient.service"
+        rm -f "$data/services.json"
+    else
+        # The folder as JSON text, then as sed's replacement.
+        folder=$(printf '%s' "$data" | sed -e 's/[\\"]/\\&/g' | sed -e 's/[\\&|]/\\&/g')
+        sed -e "s|@DATA@|$folder|g" "$share/services.json.in" >"$data/services.json.new"
+        replace "$data/services.json.new" "$data/services.json"
+        # Units left by systemd are not used, and D-Bus could start the service through them only.
+        rm -f "$units/plasma-ambient.service" "$units/plasma-ambient-update.service" \
+            "$units/plasma-ambient-update.timer" "$dbus_dir/org.bigscreen.Ambient.service"
+    fi
     for entry in plasma-ambient.desktop plasma-ambient-url.desktop; do
         sed -e "s|@BIN@|$bin|g" "$share/applications/$entry.in" >"$apps_dir/$entry"
     done
 }
 
+# Renames $1 over $2, also when $2 is a link to a folder: GNU's, busybox's and BSD's mv.
+replace() {
+    mv -T "$1" "$2" 2>/dev/null || mv -h "$1" "$2" 2>/dev/null || fail "could not write $2"
+}
+
 # Points `current` at release $1 in one rename, and everything that names it.
 switch_to() {
     ln -sfn "$1" "$data/current.new"
-    mv -T "$data/current.new" "$data/current"
+    replace "$data/current.new" "$data/current"
     render "$1"
     ln -sfn "$data/current/bin/plasma-ambient" "$bin/plasma-ambient.new"
-    mv -T "$bin/plasma-ambient.new" "$bin/plasma-ambient"
-    systemctl --user daemon-reload
+    replace "$bin/plasma-ambient.new" "$bin/plasma-ambient"
+    [ "$services" != systemd ] || systemctl --user daemon-reload
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$apps_dir" || true
     fi
@@ -173,9 +280,14 @@ if [ -n "$activate" ]; then
     valid_version "$activate" || fail "not a version: $activate"
     target=$data/releases/$activate
     [ -x "$target/bin/plasma-ambient-service" ] || fail "release $activate is not staged"
+    choose_services
     previous=$(readlink "$data/current" 2>/dev/null || true)
     switch_to "$target"
-    systemctl --user restart plasma-ambient.service
+    case "$services" in
+        systemd) systemctl --user restart plasma-ambient.service ;;
+        suite) suite_service restart plasma-ambient.service ;;
+        none) say "Nothing here restarts Plasma Ambient: log out and in, or start it again yourself." ;;
+    esac
     prune "$previous"
     say "Plasma Ambient $activate is active."
     exit 0
@@ -183,7 +295,6 @@ fi
 
 # What to install: an unpacked release (--from, or the release this script came with), or the
 # source tree this script is part of.
-here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 source_dir=
 if [ -n "$from" ]; then
     release=$(CDPATH='' cd -- "$from" && pwd)
@@ -207,6 +318,8 @@ else
 fi
 valid_version "$version" || fail "cannot tell which version this is"
 
+[ "$stage_only" = 1 ] || choose_services
+
 mkdir -p "$data/releases"
 stage=$data/releases/$version.new
 work=$(mktemp -d "${TMPDIR:-/tmp}/plasma-ambient-install.XXXXXX")
@@ -220,6 +333,16 @@ self_check() {
     LD_BIND_NOW=1 QT_QPA_PLATFORM=offscreen "$stage/bin/plasma-ambient-service" --self-check >/dev/null 2>&1
 }
 
+# Why the files of the prebuilt binaries do not fit this system; empty when nothing speaks against
+# them. They are read, not run: another processor's or C library's program must not be started, and
+# not under a compatibility layer either.
+misfit() {
+    { have awk && have od; } || { echo "they cannot be checked without awk and od"; return; }
+    reasons=$(fits -- "$release"/bin/* 2>&1) && return
+    echo "they do not fit this system: $(printf '%s\n' "$reasons" | awk -F '\t' '
+        { printf "%s%s", (NR > 1 ? "; " : ""), (NF > 1 ? $2 : $0) }')"
+}
+
 # Why the prebuilt binaries cannot be used; empty when they can.
 prebuilt_problem() {
     [ -n "$release" ] || { echo "there are no prebuilt binaries here"; return; }
@@ -227,12 +350,56 @@ prebuilt_problem() {
     [ "$(uname -m)" = "$arch" ] || { echo "they are for $arch, this is $(uname -m)"; return; }
     have=$(runtime_qt)
     { [ -n "$have" ] && ver_ge "$have" "$qt"; } || { echo "they need Qt $qt or newer, this has ${have:-no Qt}"; return; }
+    misfit
+}
+
+# How to install what building needs, in the words of the package manager that is here. The names
+# are in capabilities.toml, by family; without a package manager it knows, what is needed is named
+# with each project's address.
+package_lines() {
+    root="as root: "
+    if have sudo; then root="sudo "; elif have doas; then root="doas "; fi
+    family=
+    prefix=
+    after=
+    if have nixos-rebuild; then
+        family=nix
+        command="add to environment.systemPackages in your NixOS configuration, then run nixos-rebuild switch:"
+    elif [ -e "${AMBIENT_ROOT:-}/run/ostree-booted" ]; then
+        family=rpm-fedora
+        if have rpm-ostree; then
+            command="${root}rpm-ostree install"
+            after="then restart the computer"
+        else
+            command="add these packages to your image definition, rebuild the image and switch to it:"
+        fi
+    elif have transactional-update; then
+        family=rpm-suse
+        command="${root}transactional-update pkg install"
+        after="then restart the computer"
+    elif have zypper; then family=rpm-suse command="${root}zypper install"
+    elif have dnf; then family=rpm-fedora command="${root}dnf install"
+    elif have apk; then family=apk command="${root}apk add"
+    elif have apt || have apt-get; then family=deb command="${root}apt install"
+    elif have pacman; then family=pacman command="${root}pacman -S --needed"
+    elif have xbps-install; then family=xbps command="${root}xbps-install -S"
+    elif have emerge; then family=portage command="${root}emerge --ask"
+    elif have nix; then family=nix prefix="nixpkgs#" command="nix profile install"
+    fi
+    if [ -z "$family" ]; then
+        say "  install these with your system's package manager, or build them from source:"
+        sed -n -e 's/^title = "\(.*\)"$/    \1:/p' -e 's/^source = "\(.*\)"$/      \1/p' "$here/capabilities.toml"
+        return
+    fi
+    names=$(sed -n "s/^$family = \"\(.*\)\"\$/$prefix\1/p" "$here/capabilities.toml" | tr '\n' ' ')
+    say "  $command ${names% }"
+    [ -z "$after" ] || say "  $after"
 }
 
 cannot_build() {
     say "Plasma Ambient $version cannot be installed: $1." >&2
     say "To build it from source, install the tools once:" >&2
-    say "  sudo apt install $packages" >&2
+    package_lines >&2
     say "Nothing that was installed before has been changed." >&2
     exit 1
 }
@@ -253,9 +420,15 @@ build_from_source() {
     if ! command -v cmake >/dev/null 2>&1 || ! { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1; }; then
         cannot_build "cmake and a C++ compiler are needed to build it"
     fi
+    generator=
+    if ! have make; then
+        have ninja || cannot_build "make or ninja is needed to build it"
+        generator="-G Ninja"
+    fi
     say "Building Plasma Ambient $version from source (this takes a few minutes)"
     rm -rf "$stage"
-    cmake -S "$src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DAMBIENT_TESTS=OFF \
+    # shellcheck disable=SC2086
+    cmake $generator -S "$src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DAMBIENT_TESTS=OFF \
         -DAMBIENT_VERSION="$version" -DCMAKE_INSTALL_PREFIX="$stage" >"$work/build.log" 2>&1 ||
         cannot_build "the build could not be configured (are the Qt 6.8 development files there?)"
     cmake --build "$work/build" -j"$(nproc 2>/dev/null || echo 2)" >>"$work/build.log" 2>&1 ||
@@ -297,13 +470,31 @@ fi
 
 # 3. Switch, start, and keep the previous release for a rollback.
 switch_to "$target"
-systemctl --user enable plasma-ambient.service
-systemctl --user restart plasma-ambient.service
-if [ "$auto_update" = 1 ]; then
-    systemctl --user enable --now plasma-ambient-update.timer
-else
-    systemctl --user disable --now plasma-ambient-update.timer 2>/dev/null || true
+started=1
+if [ "$services" = systemd ]; then
+    systemctl --user enable plasma-ambient.service
+    systemctl --user restart plasma-ambient.service
+    if [ "$auto_update" = 1 ]; then
+        systemctl --user enable --now plasma-ambient-update.timer
+    else
+        systemctl --user disable --now plasma-ambient-update.timer 2>/dev/null || true
+    fi
+elif [ "$services" = suite ] && [ "$called" = 0 ]; then
+    timer=enable
+    [ "$auto_update" = 1 ] || timer=disable
+    suite_service enable plasma-ambient.service && suite_service restart plasma-ambient.service &&
+        suite_service "$timer" plasma-ambient-update.timer || started=0
 fi
 # Reinstalling the running version adds no release, so the rollback one stays.
 [ "$current" = "$target" ] || prune "$current"
+[ "$started" = 1 ] || fail "Plasma Ambient $version is installed, but its services could not be started. See: $suite_command doctor"
 say "Plasma Ambient $version is installed."
+if [ "$services" = none ] && [ "$called" = 0 ]; then
+    say "It was installed WITHOUT its services: nothing here starts it at login or updates it at night,"
+    say "because no systemd user manager answers and the suite's command (bigscreen-suite) cannot do it."
+    say "  To have both, install the suite, which can run services without systemd, then run this again:"
+    say "    curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh"
+    say "  When this system does use systemd, run this again from a terminal in your desktop session."
+    say "  Until then, in your session: QT_QPA_PLATFORM=wayland $data/current/bin/plasma-ambient-service"
+    say "  and to update: $bin/plasma-ambient update"
+fi

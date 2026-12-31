@@ -9,21 +9,26 @@ scripts refuse to run as root.
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/latest/download/get.sh | sh
 ```
 
-`get.sh` finds the latest release, downloads its `SHA256SUMS` and checks every file against it
-before unpacking anything. The whole script is one function called on its last line, so a
+`get.sh` needs `curl`, `tar` and `sha256sum` (GNU's or busybox's) or `shasum`. It finds the latest
+release, downloads its `SHA256SUMS` and checks every file against it before unpacking anything. The whole script is one function called on its last line, so a
 download that stops halfway runs nothing.
 
 On an x86_64 television it uses the prebuilt programs when they fit: the release was built with
-Qt 6.8.3, the television's Qt must be that or newer, and the programs must start
-(`plasma-ambient-service --self-check`). Otherwise, and on other machines, it builds the release's
-source. That needs the build tools once:
+Qt 6.8.3, and the television's Qt must be that or newer. Before any of them is run, the files are
+read and compared with the system: processor, C library, loader, every library they need and every
+version they need from it (`packaging/fits.awk`; it needs `awk` and `od`, no Python). Only then are
+they started once (`plasma-ambient-service --self-check`). When they do not fit, and on other
+machines, the release's source is built instead. That needs CMake, make or Ninja, a C++ compiler and
+the development files of Qt 6 (Base, Declarative, Wayland) and Wayland. On KDE neon:
 
 ```sh
-sudo apt install cmake g++ qt6-base-dev qt6-declarative-dev qt6-wayland-dev libwayland-dev
+sudo apt install cmake g++ make qt6-base-dev qt6-declarative-dev qt6-wayland-dev libwayland-dev
 ```
 
 If they are missing, or the build fails, the installer says so and changes nothing that was
-installed before.
+installed before. It prints this command in the words of the package manager it finds (apt, DNF,
+Zypper, apk, pacman, XBPS, Portage, Nix), or the projects' addresses when it finds none. It never
+runs it.
 
 Options, passed to `get.sh` after `sh -s --`:
 
@@ -38,6 +43,35 @@ Options, passed to `get.sh` after `sh -s --`:
 ```sh
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/latest/download/get.sh | sh -s -- --no-auto-update
 ```
+
+### Without systemd
+
+Ambient's services are run by systemd's user manager where one answers. Where none does, the suite's
+command runs them if it is installed (`bigscreen-suite service`). Install the suite first, or let it
+install Ambient:
+
+```sh
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh
+```
+
+Without either, Ambient is installed without its services, and the installer says so and how to start
+and update it by hand. An installation keeps what it has: one that systemd runs is never taken from it
+because a shell (in a container, over ssh) does not reach the user manager.
+
+How the installer decides, in this order:
+
+1. `BIGSCREEN_SERVICE_BACKEND`, which the suite sets when it runs the installer: `systemd-user`,
+   `none`, or anything else for "the suite does it".
+2. `~/.config/systemd/user/plasma-ambient.service` exists: systemd.
+3. `services.json` exists and the suite knows the service: the suite.
+4. `systemctl --user show-environment` succeeds: systemd.
+5. `bigscreen-suite service status` gives an answer: the suite.
+6. Otherwise nothing runs the services.
+
+Off systemd no unit and no D-Bus activation file is written. `~/.local/share/plasma-ambient/services.json`
+describes the services instead (the suite's `docs/contracts.md`, section 19); it is also how the
+programs know that systemd does not run them. The suite may name a prebuilt archive it has checked in
+`BIGSCREEN_ARTIFACT`; `get.sh` checks it against `SHA256SUMS` again and uses it instead of a download.
 
 ## What goes where
 
@@ -85,7 +119,12 @@ turns the nightly update on and off, and has "Update now".
 
 `plasma-ambient update` does the same at once. `--no-auto-update` leaves the timer off, and with it
 every automatic update (the session start, the wake and the end of a session too); turn it on later
-in the settings window or with `systemctl --user enable --now plasma-ambient-update.timer`.
+in the settings window or with `systemctl --user enable --now plasma-ambient-update.timer` (without
+systemd: `bigscreen-suite service auto-update plasma-ambient-update.timer on`).
+
+Without systemd the update is the same, and the suite runs it at the same times. A release that is
+installed while nobody is logged in starts at the next login; until then it cannot be checked, so it
+is kept.
 
 ## Uninstall
 

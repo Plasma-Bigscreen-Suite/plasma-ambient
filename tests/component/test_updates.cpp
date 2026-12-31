@@ -1,4 +1,5 @@
-// The service's side of updates against a fake systemd and logind on a private bus.
+// The service's side of updates against a fake systemd and logind on a private bus, and against a
+// stub of the suite's command where systemd does not run the timer.
 #include "fakesystemd.h"
 #include "stubhome.h"
 #include "updates.h"
@@ -71,6 +72,7 @@ private Q_SLOTS:
         QTest::qWait(50);
         QCOMPARE(changed.size(), 2);
         QCOMPARE(updates->installed(), u"0.2.0"_s);
+        QCOMPARE(updates->manager(), u"systemd"_s);
     }
 
     void timerIsTurnedOffAndOn()
@@ -186,6 +188,73 @@ private Q_SLOTS:
         updates->sessionChanged(Session::None);
         QTest::qWait(100);
         QCOMPARE(started.size(), 2);
+    }
+
+    void withoutSystemdTheSuiteIsAsked()
+    {
+        const QByteArray home = qgetenv("HOME");
+        const auto restore = qScopeGuard([home] { qputenv("HOME", home); });
+        qputenv("HOME", m_dir->path().toUtf8());
+        const QString command = m_dir->path() + u"/.local/bin/bigscreen-suite"_s;
+        const QString log = m_dir->path() + u"/suite.log"_s;
+        // The timer is on while the file `on` is there.
+        const QByteArray stub = R"sh(#!/bin/sh
+echo "$*" >>"$HOME/suite.log"
+case "$2 $4" in
+    "status --json")
+        enabled=false
+        [ ! -e "$HOME/on" ] || enabled=true
+        echo "{\"load\": \"loaded\", \"active\": \"active\", \"enabled\": $enabled}"
+        ;;
+    "auto-update on") : >"$HOME/on" ;;
+    "auto-update off") rm -f "$HOME/on" ;;
+esac
+)sh";
+        writeFile(command, stub, true);
+        writeFile(m_dir->path() + u"/on"_s, { });
+        writeFile(m_dir->path() + u"/services.json"_s, "{}");
+        m_systemd->calls.clear();
+        auto updates = make();
+        QCOMPARE(updates->manager(), u"bigscreen-suite"_s);
+        const auto asked
+            = [&] { return QString::fromUtf8(readFile(log)).split(u'\n', Qt::SkipEmptyParts); };
+        QCOMPARE(asked(), QStringList { u"service status plasma-ambient-update.timer --json"_s });
+
+        std::optional<bool> answer;
+        const auto done = [&](bool ok) { answer = ok; };
+        updates->setEnabled(false, done);
+        QTRY_COMPARE(updates->state(), Updates::State::Off);
+        QCOMPARE(answer, true);
+        QCOMPARE(asked().at(1), u"service auto-update plasma-ambient-update.timer off"_s);
+        updates->setEnabled(true, done);
+        QTRY_COMPARE(updates->state(), Updates::State::On);
+        QCOMPARE(asked().at(3), u"service auto-update plasma-ambient-update.timer on"_s);
+        answer.reset();
+        updates->updateNow(done);
+        QTRY_COMPARE(answer, true);
+        QCOMPARE(asked().last(), u"service start plasma-ambient-update.service"_s);
+        // A wake switches a release that waits, as with systemd.
+        QSignalSpy started(updates.get(), &Updates::started);
+        stage(u"v0.3.0"_s);
+        m_logind->prepareForSleep(false);
+        QTRY_COMPARE(started.size(), 1);
+
+        // It refuses, is killed, or is not there.
+        for (const QByteArray &body : { "exit 1"_ba, "kill -9 $$"_ba }) {
+            writeFile(command, "#!/bin/sh\n" + body + "\n", true);
+            answer.reset();
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"bigscreen-suite refused"_s));
+            updates->updateNow(done);
+            QTRY_COMPARE(answer, false);
+        }
+        QVERIFY(QFile::remove(command));
+        answer.reset();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"bigscreen-suite refused"_s));
+        updates->updateNow(done);
+        QTRY_COMPARE(answer, false);
+        updates->refresh();
+        QTRY_COMPARE(updates->state(), Updates::State::Missing);
+        QCOMPARE(m_systemd->calls, QStringList());
     }
 
     void withoutASystemBus()

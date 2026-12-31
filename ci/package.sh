@@ -1,9 +1,11 @@
 #!/bin/sh
 # ci/package.sh VERSION: the release files in dist/: the source tarball (with a VERSION file), the
 # x86_64 tarball built against the oldest supported Qt (6.8.3 from the Qt SDK in /opt/qt, see
-# `ci/setup.sh sdk`), get.sh and SHA256SUMS. Runs in ubuntu:24.04, the televisions' base. Fails
+# `ci/setup.sh sdk`), artifacts.json (what the programs need, read from them), get.sh and
+# SHA256SUMS. Runs in ubuntu:24.04, the televisions' base. Fails
 # when a program uses private Qt API, carries a test hook or an RPATH, or does not start on Qt
-# 6.8.3. In CI, package.yml then checks the symbol versions the programs need.
+# 6.8.3, and when the suite (ci/suite.txt) would not accept artifacts.json or services.json. In CI,
+# package.yml then checks the symbol versions the programs need.
 set -eu
 version=$1
 case "$version" in
@@ -57,7 +59,16 @@ for program in "$tree"/bin/*; do
 done
 tar -C "$work" -czf "$dist/$name-x86_64.tar.gz" "$name-x86_64"
 
-# 3. The installer that fetches them, and the checksums.
+# 3. What the programs need, for the suite's choice before a download. The compiler was given no
+# processor, so its own default is what they are for.
+march=$(c++ -Q --help=target | sed -n 's/^ *-march= *\([^ ]*\).*/\1/p')
+[ "$march" = x86-64 ] || { echo "the compiler builds for $march, not for every x86_64" >&2; exit 1; }
+sh ci/suite.sh "$work/suite"
+python3 ci/artifacts.py --suite "$work"/suite/bigscreen-suite-*.pyz --version "$version" \
+    --cpu-level x86-64-v1 "$dist"
+SUITE_PROBE="$work/suite/bigscreen_probe.py" python3 tests/portable/test_fits.py
+
+# 4. The installer that fetches them, and the checksums.
 cp packaging/get.sh "$dist/get.sh"
-(cd "$dist" && sha256sum "$name-source.tar.gz" "$name-x86_64.tar.gz" get.sh >SHA256SUMS)
+(cd "$dist" && sha256sum "$name-source.tar.gz" "$name-x86_64.tar.gz" artifacts.json get.sh >SHA256SUMS)
 ls -l "$dist"

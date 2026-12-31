@@ -1,6 +1,6 @@
-// The nightly update (plasma-ambient-update.timer) as the service sees it. Talks to the user's
-// systemd over D-Bus (org.freedesktop.systemd1 on the session bus); nothing is spawned, every call
-// is asynchronous.
+// The nightly update (plasma-ambient-update.timer) as the service sees it, through UpdateUnits:
+// the user's systemd over D-Bus (org.freedesktop.systemd1 on the session bus), where nothing is
+// spawned, or the suite's command on a system without it.
 //
 // While a release waits to be switched to (update-state.json, written by `plasma-ambient update`),
 // the update unit is started again when the computer wakes from suspend (logind's
@@ -11,12 +11,14 @@
 
 #include "policy.h"
 #include "updaterecord.h"
+#include "updateunits.h"
 
 #include <QDBusConnection>
 #include <QElapsedTimer>
 #include <QObject>
 
 #include <functional>
+#include <memory>
 
 namespace ambient {
 
@@ -26,7 +28,7 @@ inline constexpr auto kUpdateServiceUnit = "plasma-ambient-update.service";
 class Updates : public QObject {
     Q_OBJECT
 public:
-    enum class State { Unknown, On, Off, Missing };
+    using State = UpdateUnits::State;
 
     // `bus`: the session bus (systemd); `system`: the system bus (logind), may be disconnected.
     // `dataDir`: where the updater keeps its records; `installed`: the running version.
@@ -37,11 +39,13 @@ public:
     static QString defaultDataDir();
 
     State state() const;
+    // What is asked to change the timer, for messages: "systemd", or the suite's command.
+    QString manager() const;
     // Reads the timer's state again.
     void refresh();
-    // Enables and starts, or stops and disables, the timer. `done` gets whether systemd agreed.
+    // Enables and starts, or stops and disables, the timer. `done` gets whether that was done.
     void setEnabled(bool enabled, std::function<void(bool ok)> done);
-    // Starts the update unit once. `done` gets whether systemd agreed.
+    // Starts the update unit once. `done` gets whether that was done.
     void updateNow(std::function<void(bool ok)> done);
 
     QString installed() const;
@@ -64,13 +68,11 @@ private Q_SLOTS:
     void prepareForSleep(bool sleeping);
 
 private:
-    void call(const QString &method, const QVariantList &arguments, std::function<void(bool)> done);
-    void readState(std::function<void(State)> done);
     void setState(State state);
     // Starts the update unit if a release waits and the timer is on (asked again, not remembered).
     void startIfWaiting(const QString &why);
 
-    QDBusConnection m_bus;
+    std::unique_ptr<UpdateUnits> m_units;
     QString m_dataDir;
     QString m_installed;
     State m_state = State::Unknown;

@@ -90,17 +90,20 @@ jobs:
         unit_scenery
         unit_scenic
         unit_settings
+        unit_suiteservice
         unit_updaterecord
         unit_viewmodel
       expected-component: &component-tests |
         test_activation
         test_aerialcover
         test_ambientwindow
+        test_bridgeclient
         test_cli
         test_controller
         test_dbusendpoint
         test_dbusinhibitions
         test_fifoidlesource
+        test_fits
         test_httpclient
         test_idleprobe
         test_immichclient
@@ -113,6 +116,7 @@ jobs:
         test_namewatcher
         test_offlinestore
         test_peerwatcher
+        test_portable_install
         test_scenethumbnails
         test_scenicclient
         test_servicecli
@@ -121,6 +125,7 @@ jobs:
         test_slideshow
         test_songline
         test_streamrelay
+        test_systemd_unchanged
         test_updater
         test_updates
         test_videounavailable
@@ -184,8 +189,81 @@ jobs:
       version: 0.0.0
       artifact: package-files
 
+  # The release files of `package` through a whole life on other systems, with real programs under a
+  # real compositor: installation, the same again, status, an update, one that fails and is undone,
+  # uninstallation (tests/platforms). Each runs in an image of its own, pinned by digest there.
+  # A television as it is: systemd. It also begins with the last published release.
+  fedora:
+    needs: package
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      name: fedora
+      download-artifacts: package-files
+      integration: sh tests/platforms/run.sh fedora "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
+      timeout-minutes: 45
+      expected-integration: |
+        fedora_log_in
+        fedora_static_check
+        fedora_existing_television
+        fedora_install
+        fedora_install_again
+        fedora_status
+        fedora_upgrade
+        fedora_failed_upgrade
+        fedora_uninstall
+
+  # musl and busybox, no systemd: the prebuilt programs must be passed over and the source built.
+  alpine:
+    needs: package
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      name: alpine
+      download-artifacts: package-files
+      integration: sh tests/platforms/run.sh alpine "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
+      timeout-minutes: 60
+      expected-integration: |
+        alpine_log_in
+        alpine_static_check
+        alpine_scripts_tests
+        alpine_install_alone
+        alpine_uninstall_alone
+        alpine_install
+        alpine_install_again
+        alpine_status
+        alpine_upgrade
+        alpine_failed_upgrade
+        alpine_uninstall
+
+  # A system nobody described: its os-release is nonsense, it has no package manager and no systemd.
+  unknown-distribution:
+    needs: package
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      name: unknown
+      download-artifacts: package-files
+      integration: sh tests/platforms/run.sh unknown "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
+      timeout-minutes: 45
+      expected-integration: |
+        unknown_log_in
+        unknown_static_check
+        unknown_nothing_to_build_with
+        unknown_install_alone
+        unknown_uninstall_alone
+        unknown_install
+        unknown_install_again
+        unknown_status
+        unknown_upgrade
+        unknown_failed_upgrade
+        unknown_uninstall
+
   report:
-    needs: [ci, contract, qt-release, package]
+    needs: [ci, contract, qt-release, package, fedora, alpine, unknown-distribution]
     if: always()
     permissions:
       contents: read
@@ -206,7 +284,7 @@ jobs:
     with:
       initial-version: "0.1.0"
 
-  # Same as package, with the real version; the four files become the release's assets. `publish`
+  # Same as package, with the real version; the files become the release's assets. `publish`
   # waits for the whole call, so nothing is released that did not install.
   build:
     needs: version

@@ -1,0 +1,293 @@
+{
+ "activate": {
+  "calls": [
+   "systemctl --user daemon-reload",
+   "update-desktop-database @ROOT@/home/.local/share/applications",
+   "xdg-mime default plasma-ambient-url.desktop x-scheme-handler/plasma-ambient",
+   "systemctl --user restart plasma-ambient.service"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.3.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.2.0": "folder",
+   ".local/share/plasma-ambient/releases/1.3.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.3.0 is active."
+  ]
+ },
+ "go back": {
+  "calls": [
+   "systemctl --user daemon-reload",
+   "update-desktop-database @ROOT@/home/.local/share/applications",
+   "xdg-mime default plasma-ambient-url.desktop x-scheme-handler/plasma-ambient",
+   "systemctl --user restart plasma-ambient.service"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.2.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.2.0": "folder",
+   ".local/share/plasma-ambient/releases/1.3.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.2.0 is active."
+  ]
+ },
+ "install": {
+  "calls": [
+   "systemctl --user daemon-reload",
+   "update-desktop-database @ROOT@/home/.local/share/applications",
+   "xdg-mime default plasma-ambient-url.desktop x-scheme-handler/plasma-ambient",
+   "systemctl --user enable plasma-ambient.service",
+   "systemctl --user restart plasma-ambient.service",
+   "systemctl --user enable --now plasma-ambient-update.timer"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.0.0 is installed."
+  ]
+ },
+ "install again": {
+  "calls": [
+   "systemctl --user daemon-reload",
+   "update-desktop-database @ROOT@/home/.local/share/applications",
+   "xdg-mime default plasma-ambient-url.desktop x-scheme-handler/plasma-ambient",
+   "systemctl --user enable plasma-ambient.service",
+   "systemctl --user restart plasma-ambient.service",
+   "systemctl --user enable --now plasma-ambient-update.timer"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.0.0 is installed."
+  ]
+ },
+ "stage": {
+  "calls": [],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.2.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.1.0": "folder",
+   ".local/share/plasma-ambient/releases/1.2.0": "folder",
+   ".local/share/plasma-ambient/releases/1.3.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.3.0 is staged."
+  ]
+ },
+ "uninstall": {
+  "calls": [
+   "systemctl --user disable --now plasma-ambient-update.timer",
+   "systemctl --user disable --now plasma-ambient.service",
+   "systemctl --user daemon-reload"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder"
+  },
+  "printed": [
+   "Plasma Ambient is removed. Its settings stay in @ROOT@/home/.config/plasma-ambient and its pictures in",
+   "@ROOT@/home/.cache/plasma-ambient; remove those folders too to forget everything."
+  ]
+ },
+ "upgrade": {
+  "calls": [
+   "systemctl --user daemon-reload",
+   "update-desktop-database @ROOT@/home/.local/share/applications",
+   "xdg-mime default plasma-ambient-url.desktop x-scheme-handler/plasma-ambient",
+   "systemctl --user enable plasma-ambient.service",
+   "systemctl --user restart plasma-ambient.service",
+   "systemctl --user enable --now plasma-ambient-update.timer"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.1.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder",
+   ".local/share/plasma-ambient/releases/1.1.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.1.0 is installed."
+  ]
+ },
+ "upgrade without automatic updates": {
+  "calls": [
+   "systemctl --user daemon-reload",
+   "update-desktop-database @ROOT@/home/.local/share/applications",
+   "xdg-mime default plasma-ambient-url.desktop x-scheme-handler/plasma-ambient",
+   "systemctl --user enable plasma-ambient.service",
+   "systemctl --user restart plasma-ambient.service",
+   "systemctl --user disable --now plasma-ambient-update.timer"
+  ],
+  "exit": 0,
+  "files": {
+   ".config": "folder",
+   ".config/plasma-ambient": "folder",
+   ".config/plasma-ambient/secrets.json": "{\"immich_api_key\": \"mine\"}\n",
+   ".config/plasma-ambient/settings.json": "{\"interval\": 60}\n",
+   ".config/systemd": "folder",
+   ".config/systemd/user": "folder",
+   ".config/systemd/user/plasma-ambient-update.service": "[Unit]\nDescription=Plasma Ambient: install a newer release, if there is one\n# The timer catches up right after the computer starts or wakes, when the network may not be up\n# yet: a failed try is made again, up to four times in the hour.\nStartLimitIntervalSec=1h\nStartLimitBurst=4\n\n[Service]\nType=oneshot\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient update\nRestart=on-failure\nRestartSec=5min\n",
+   ".config/systemd/user/plasma-ambient-update.timer": "[Unit]\nDescription=Plasma Ambient: look for a newer release every night and when the session starts\n\n[Timer]\nOnCalendar=*-*-* 04:50:00\nRandomizedDelaySec=30min\n# A computer that was off or asleep at that hour looks when it is next on.\nPersistent=true\n# Every start of the session (boot or login) too, so a release that had to wait is switched to.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n",
+   ".config/systemd/user/plasma-ambient.service": "[Unit]\nDescription=Plasma Ambient: pictures, clock and the playing song while the television is idle\n# As bigscreen-remote.service: never after a target that wants this unit (systemd would break the\n# loop by not starting it). plasma-core.target is KWin and the shell.\nAfter=graphical-session-pre.target plasma-core.target\nPartOf=graphical-session.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=dbus\nBusName=org.bigscreen.Ambient\nExecStart=@ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient-service\nEnvironment=QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=ffmpeg\n# KDE neon sets this for every session (QTBUG-138679, glitches in some players). With it, each\n# frame the GPU decodes is copied to memory and uploaded again: most of a core for 4K footage.\n# Without it the frames stay on the GPU. See docs/scenery.md, \"Frames stay on the GPU\".\nUnsetEnvironment=QT_DISABLE_HW_TEXTURES_CONVERSION\nRestart=on-failure\nRestartSec=2\nNoNewPrivileges=true\n\n[Install]\n# plasma-workspace.target stops and starts at every login; graphical-session.target may not.\nWantedBy=graphical-session.target plasma-workspace.target\n",
+   ".local": "folder",
+   ".local/bin": "folder",
+   ".local/bin/plasma-ambient": "-> @ROOT@/home/.local/share/plasma-ambient/current/bin/plasma-ambient",
+   ".local/share": "folder",
+   ".local/share/applications": "folder",
+   ".local/share/applications/plasma-ambient-url.desktop": "[Desktop Entry]\nType=Application\nName=Plasma Ambient link handler\nExec=@ROOT@/home/.local/bin/plasma-ambient %u\nNoDisplay=true\nMimeType=x-scheme-handler/plasma-ambient;\n",
+   ".local/share/applications/plasma-ambient.desktop": "[Desktop Entry]\nType=Application\nName=Ambient Settings\nComment=Pictures, clock and the playing song while the television is idle\nIcon=preferences-desktop-screensaver\nExec=@ROOT@/home/.local/bin/plasma-ambient settings\nCategories=Settings;\n",
+   ".local/share/dbus-1": "folder",
+   ".local/share/dbus-1/services": "folder",
+   ".local/share/dbus-1/services/org.bigscreen.Ambient.service": "[D-BUS Service]\nName=org.bigscreen.Ambient\nExec=/bin/false\nSystemdService=plasma-ambient.service\n",
+   ".local/share/plasma-ambient": "folder",
+   ".local/share/plasma-ambient/current": "-> @ROOT@/home/.local/share/plasma-ambient/releases/1.2.0",
+   ".local/share/plasma-ambient/releases": "folder",
+   ".local/share/plasma-ambient/releases/1.1.0": "folder",
+   ".local/share/plasma-ambient/releases/1.2.0": "folder"
+  },
+  "printed": [
+   "Plasma Ambient 1.2.0 is installed."
+  ]
+ }
+}

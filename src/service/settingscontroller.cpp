@@ -591,7 +591,7 @@ QVariantList SettingsController::rows() const
         if (key == "auto_update"_L1 && m_updates.state() == Updates::State::Missing)
             hint = u"The update timer is not installed here"_s;
         else if (key == "auto_update"_L1 && m_updates.state() == Updates::State::Unknown)
-            hint = u"systemd has not said yet whether the update timer is on"_s;
+            hint = u"%1 has not said yet whether the update timer is on"_s.arg(m_updates.manager());
         if (key == "min_resolution"_L1 || key == "picture_shape"_L1)
             hint = pictureHint(key);
         if (key == "update_now"_L1 && !m_updates.waiting().isEmpty())
@@ -1479,7 +1479,7 @@ void SettingsController::setAutoUpdate(bool on)
     const QPointer<SettingsController> self(this);
     m_updates.setEnabled(on, [self, on](bool ok) {
         if (self) {
-            self->setMessage(!ok ? u"systemd refused the change"_s
+            self->setMessage(!ok ? u"%1 refused the change"_s.arg(self->m_updates.manager())
                     : on         ? u"The nightly update is on"_s
                                  : u"The nightly update is off"_s);
         }
@@ -1500,7 +1500,8 @@ void SettingsController::updateNow()
     const QPointer<SettingsController> self(this);
     m_updates.updateNow([self, started](bool ok) {
         if (self)
-            self->setMessage(ok ? started : u"systemd refused the update"_s);
+            self->setMessage(
+                ok ? started : u"%1 refused the update"_s.arg(self->m_updates.manager()));
     });
 }
 

@@ -1,0 +1,15 @@
+{"schema": 1, "services": [
+  {"name": "plasma-ambient",
+   "description": "Plasma Ambient: pictures, clock and the playing song while the television is idle",
+   "program": ["/usr/bin/env", "-u", "QT_DISABLE_HW_TEXTURES_CONVERSION",
+               "@DATA@/current/bin/plasma-ambient-service"],
+   "environment": {"QT_QPA_PLATFORM": "wayland", "QT_MEDIA_BACKEND": "ffmpeg"},
+   "after": ["session"],
+   "bus_name": "org.bigscreen.Ambient",
+   "restart": {"when": "on-failure", "delay": 2, "limit": 5, "within": 60}},
+  {"name": "plasma-ambient-update",
+   "description": "Plasma Ambient: install a newer release, if there is one",
+   "program": ["@DATA@/current/bin/plasma-ambient", "update"],
+   "restart": {"when": "on-failure", "delay": 300, "limit": 4, "within": 3600},
+   "schedule": {"at": "04:50", "spread": 1800, "after_session": 120}}
+]}
