@@ -417,6 +417,8 @@ class Life:
     def failed_upgrade(self) -> None:
         """9.0.1 passes its self-check and does not stay up: 9.0.0 is back, and 9.0.1 not tried again."""
         files = self.system_files()
+        if self.systemd:
+            time.sleep(60)  # the unit may start five times a minute, and the steps before count
         self.server.latest = "9.0.1"
         said = self.update(1)
         assert "going back to 9.0.0" in said, said
