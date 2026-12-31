@@ -52,6 +52,12 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   neon archive: it installs the package and runs every test level on the Qt and KWin the
   televisions really get. When the archive is down it says so and fails; look at it after a change
   that could behave differently between Qt versions.
+- Tests of a level run side by side (`ctest --parallel` in `ci/run-level.sh`): a test uses its own
+  bus, an ephemeral port and a temporary folder, and never writes a file that something may be
+  reading. One that needs the machine to itself is `RUN_SERIAL`.
+- The test jobs compile through ccache, saved by `main`'s runs only. The jobs that build and
+  install a release never use a cache or another job's files (lint's workflow policy). The monthly
+  run does without the cache; by hand: `gh workflow run ci.yml -f drill=cold-caches`.
 - The CI containers are pinned by digest and the KDE neon archive key by checksum
   (`ci/neon-live.sh`, `ci/neon-archive-keyring.asc`). They are refreshed by hand.
 

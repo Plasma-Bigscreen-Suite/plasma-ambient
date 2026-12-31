@@ -30,7 +30,11 @@ if [ -n "${QT_SDK:-}" ]; then
         exit 1
     }
 fi
-cmake --build "$build" -j"$(nproc)"
+# The contract kit needs the service only, and its job does not compile the tests. The files it
+# leaves out are still counted in the levels, which build everything.
+target=all
+[ "$level" != contract ] || target=plasma-ambient-service
+cmake --build "$build" -j"$(nproc)" --target "$target"
 find "$build" -name '*.gcda' -delete
 status=0
 if [ "$level" = contract ]; then
@@ -40,7 +44,8 @@ if [ "$level" = contract ]; then
         --env "PLASMA_AMBIENT_ENDPOINTS=$(realpath tests/fixtures/endpoints-offline.json)" \
         --junitxml "$CI_RESULTS_DIR/contract.xml" || status=$?
 else
-    ctest --test-dir "$build" -L "$level" --output-on-failure \
+    # Each test has its own bus, ports and folders; what needs the machine to itself is RUN_SERIAL.
+    ctest --test-dir "$build" -L "$level" --parallel "$(nproc)" --output-on-failure \
           --output-junit "$(realpath "$CI_RESULTS_DIR")/$level.xml" || status=$?
 fi
 "${GCOVR:-gcovr}" --config ci/gcovr.cfg --cobertura "$CI_COVERAGE_DIR/coverage.xml" --print-summary "$build"

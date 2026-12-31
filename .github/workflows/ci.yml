@@ -9,7 +9,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Only a merge queue sends this; `report / CI passed` must then exist for its commits too.
+  merge_group:
+  # Once a month without the compiler cache: a run must pass without what earlier runs left.
+  schedule:
+    - cron: "17 5 3 * *"
   workflow_dispatch:
+    inputs:
+      drill:
+        description: What this run must do without (cold-caches is what the monthly run does).
+        type: choice
+        options: [none, cold-caches]
+        default: none
 
 # Pushes to the default branch share one group and never cancel each other, so releases are made
 # in order; pull requests get a group per ref and cancel older runs.
@@ -20,9 +31,13 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Lint and the three test levels through the shared C++ workflow: checks `ci / lint`,
-  # `ci / unit` and so on. The expected lists name every test, so that one that is missing from
-  # the results fails the report even when the same level ran in another job.
+  # Lint and the three test levels through the shared C++ workflow. The levels share the job
+  # `ci / unit`, because they build the same tree. The expected lists name every test, so that one
+  # that is missing from the results fails the report even when the same level ran in another job.
+  #
+  # Every test job compiles through ccache, whose cache only main's runs save (README of
+  # shreyasajj/ci, "Caches"). It is a help, never a need: the monthly run and `drill: cold-caches`
+  # go without it. `package` and `build` have none, which lint's workflow policy checks.
   ci:
     permissions:
       contents: read
@@ -31,8 +46,12 @@ jobs:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
       setup-lint: sh ci/setup.sh lint
-      setup: sh ci/setup.sh test
-      setup-integration: sh ci/setup.sh test kwin
+      setup: sh ci/setup.sh test kwin ccache
+      combine-levels: unit component integration
+      compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
+      cache-key-files: CMakeLists.txt
+      cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
+      workflow-policy: true
       lint: |
         clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
         shellcheck: git ls-files '*.sh' | xargs shellcheck
@@ -118,13 +137,17 @@ jobs:
       name: contract
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
-      setup: sh ci/setup.sh test contract
+      setup: sh ci/setup.sh test contract ccache
+      compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
+      cache-key-files: CMakeLists.txt
+      cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
       integration: sh ci/run-level.sh contract
       expected-integration: test_contract.py
 
   # The unit and component tests built against and run on Qt 6.8.3 from the Qt SDK, the Qt the
   # release is built with, so code that compiles or behaves differently there (such as a
-  # QString::arg overload one version picks and the other does not) fails CI too.
+  # QString::arg overload one version picks and the other does not) fails CI too. One job for both,
+  # as in `ci`.
   qt-release:
     permissions:
       contents: read
@@ -132,9 +155,19 @@ jobs:
     with:
       name: qt-release
       container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      # Ubuntu's ccache does not know this flag and would not cache our own code; ignored, it still
+      # reaches the compiler, and a change of it makes a new cache (cache-key-files).
       env: |
         QT_SDK=/opt/qt/6.8.3/gcc_64
-      setup: sh ci/setup.sh test sdk
+        CCACHE_IGNOREOPTIONS=-fprofile-update=atomic
+      setup: sh ci/setup.sh test sdk ccache
+      combine-levels: unit component
+      compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
+      cache-key-files: |
+        CMakeLists.txt
+        ci/sdk.txt
+        ci/setup.sh
+      cache-key-commands: dpkg-query -W g++ libc6-dev libwayland-dev
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
       expected-unit: *unit-tests
