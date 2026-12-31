@@ -197,20 +197,7 @@ private Q_SLOTS:
         qputenv("HOME", m_dir->path().toUtf8());
         const QString command = m_dir->path() + u"/.local/bin/bigscreen-suite"_s;
         const QString log = m_dir->path() + u"/suite.log"_s;
-        // The timer is on while the file `on` is there.
-        const QByteArray stub = R"sh(#!/bin/sh
-echo "$*" >>"$HOME/suite.log"
-case "$2 $4" in
-    "status --json")
-        enabled=false
-        [ ! -e "$HOME/on" ] || enabled=true
-        echo "{\"load\": \"loaded\", \"active\": \"active\", \"enabled\": $enabled}"
-        ;;
-    "auto-update on") : >"$HOME/on" ;;
-    "auto-update off") rm -f "$HOME/on" ;;
-esac
-)sh";
-        writeFile(command, stub, true);
+        writeFile(command, readFile(sourceDir() + u"/tests/fixtures/suite-service.sh"_s), true);
         writeFile(m_dir->path() + u"/on"_s, { });
         writeFile(m_dir->path() + u"/services.json"_s, "{}");
         m_systemd->calls.clear();

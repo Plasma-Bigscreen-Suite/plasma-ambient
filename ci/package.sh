@@ -61,7 +61,7 @@ tar -C "$work" -czf "$dist/$name-x86_64.tar.gz" "$name-x86_64"
 
 # 3. What the programs need, for the suite's choice before a download. The compiler was given no
 # processor, so its own default is what they are for.
-march=$(c++ -Q --help=target | sed -n 's/^ *-march= *\([^ ]*\).*/\1/p')
+march=$(c++ -Q --help=target | sed -n 's/^[[:space:]]*-march=[[:space:]]*\([^[:space:]]*\).*/\1/p')
 [ "$march" = x86-64 ] || { echo "the compiler builds for $march, not for every x86_64" >&2; exit 1; }
 sh ci/suite.sh "$work/suite"
 python3 ci/artifacts.py --suite "$work"/suite/bigscreen-suite-*.pyz --version "$version" \
