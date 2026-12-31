@@ -1,8 +1,9 @@
 #!/bin/sh
 # ci/package.sh VERSION: the release files in dist/: the source tarball (with a VERSION file), the
 # x86_64 tarball built against the oldest supported Qt (6.8.3 from the Qt SDK in /opt/qt, see
-# `ci/setup.sh sdk`), get.sh and SHA256SUMS. Fails when a program uses private Qt API, carries a
-# test hook or an RPATH.
+# `ci/setup.sh sdk`), get.sh and SHA256SUMS. Runs in ubuntu:24.04, the televisions' base. Fails
+# when a program uses private Qt API, carries a test hook or an RPATH, or does not start on Qt
+# 6.8.3. In CI, package.yml then checks the symbol versions the programs need.
 set -eu
 version=$1
 case "$version" in
@@ -39,6 +40,7 @@ grep -qx "qt=6.8.3" "$tree/share/plasma-ambient/BUILD_INFO" || {
     cat "$tree/share/plasma-ambient/BUILD_INFO" >&2
     exit 1
 }
+LD_LIBRARY_PATH="$qt/lib" LD_BIND_NOW=1 QT_QPA_PLATFORM=offscreen "$tree/bin/plasma-ambient-service" --self-check
 for program in "$tree"/bin/*; do
     if objdump -T "$program" | grep -q Qt_6_PRIVATE_API; then
         echo "$program uses private Qt API" >&2

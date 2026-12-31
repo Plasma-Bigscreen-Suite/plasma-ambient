@@ -1,0 +1,64 @@
+# The release files and every test level on KDE neon's live "user" archive: the Qt and KWin the
+# televisions really get. It must never be a required check or run on pull requests or pushes, and
+# nothing required may depend on it: the archive has been unreachable for days at a time. An
+# outage fails this workflow with an annotation and a summary that say so; a failure without one
+# is a test that fails on neon. This is the only place that contacts the archive.
+name: KDE neon (live)
+
+on:
+  schedule:
+    - cron: "41 3 * * 1,4"
+  workflow_dispatch:
+
+concurrency:
+  group: neon-live-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  neon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    env:
+      NEON_ARCHIVE: http://archive.neon.kde.org/user
+    steps:
+      - name: Tools the checkout needs
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Is the archive there?
+        run: sh ci/neon-live.sh check
+      # Built as for a release, before neon's packages are added.
+      - name: Package
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sh ci/setup.sh sdk
+          sh ci/package.sh 0.0.0
+      - name: neon's Qt and KWin
+        id: neon
+        run: sh ci/neon-live.sh setup
+      - name: Install like a television
+        run: sh ci/verify-package.sh 0.0.0
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.neon.outcome == 'success' }}
+        run: sh ci/run-level.sh unit
+      - name: Component tests
+        if: ${{ !cancelled() && steps.neon.outcome == 'success' }}
+        run: sh ci/run-level.sh component
+      - name: Integration tests
+        if: ${{ !cancelled() && steps.neon.outcome == 'success' }}
+        run: sh ci/run-level.sh integration
+      - name: Contract kit
+        if: ${{ !cancelled() && steps.neon.outcome == 'success' }}
+        run: sh ci/run-level.sh contract
+      - name: Say that neon was there and the tests failed
+        if: ${{ failure() && steps.neon.outcome == 'success' }}
+        run: |
+          echo "::error title=Failed on KDE neon::The archive was reachable; Ambient fails on its packages."
+          echo "**Failed on KDE neon**: the archive was reachable; Ambient fails on its packages." >>"$GITHUB_STEP_SUMMARY"

@@ -1,14 +1,26 @@
 # CI on every push and pull request; every push to main that passes CI is released as vX.Y.Z.
 # Keep the job id `report`: the required status check is `report / CI passed`.
-# Every job that builds runs in ubuntu:24.04 (pinned by digest, resolved 2026-12-05) with the
-# KDE neon "user" archive added by ci/setup.sh: the Qt the televisions run.
+# The desktop jobs run in Fedora 45, on its Qt and KWin; what is released is built in ubuntu:24.04,
+# the televisions' base, with the Qt SDK. Both images are pinned by digest. Nothing here contacts
+# KDE neon's servers (lint's forbid-hosts checks); neon-live.yml tests on neon's own packages.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  # Only a merge queue sends this; `report / CI passed` must then exist for its commits too.
+  merge_group:
+  # Once a month without the compiler cache: a run must pass without what earlier runs left.
+  schedule:
+    - cron: "17 5 3 * *"
   workflow_dispatch:
+    inputs:
+      drill:
+        description: What this run must do without (cold-caches is what the monthly run does).
+        type: choice
+        options: [none, cold-caches]
+        default: none
 
 # Pushes to the default branch share one group and never cancel each other, so releases are made
 # in order; pull requests get a group per ref and cancel older runs.
@@ -19,25 +31,102 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Lint and the three test levels through the shared C++ workflow, in ubuntu:24.04 with the KDE
-  # neon packages from ci/setup.sh: checks `ci / lint`, `ci / unit` and so on.
-  # The cpp.yml reference moves to @latest once shreyasajj/ci releases it, before this merges.
+  # Lint and the three test levels through the shared C++ workflow. The levels share the job
+  # `ci / unit`, because they build the same tree. The expected lists name every test, so that one
+  # that is missing from the results fails the report even when the same level ran in another job.
+  #
+  # Every test job compiles through ccache, whose cache only main's runs save (README of
+  # shreyasajj/ci, "Caches"). It is a help, never a need: the monthly run and `drill: cold-caches`
+  # go without it. `package` and `build` have none, which lint's workflow policy checks.
   ci:
     permissions:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
     with:
-      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      bootstrap: dnf -y -q install git python3 bash
       setup-lint: sh ci/setup.sh lint
-      setup: sh ci/setup.sh test
-      setup-integration: sh ci/setup.sh test kwin
+      setup: sh ci/setup.sh test kwin ccache
+      combine-levels: unit component integration
+      compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
+      cache-key-files: CMakeLists.txt
+      cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
+      workflow-policy: true
       lint: |
         clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
         shellcheck: git ls-files '*.sh' | xargs shellcheck
         qmllint: sh ci/qmllint.sh
+      # Nothing a required job or a release can reach may depend on KDE neon's servers, or run
+      # the live neon workflow or its script, which do.
+      forbid-hosts: |
+        neon.kde.org
+        files.kde.org
+        .github/workflows/neon-live.yml
+        ci/neon-live.sh
+      forbid-hosts-allow: |
+        .github/workflows/neon-live.yml
+        ci/neon-live.sh
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
       integration: sh ci/run-level.sh integration
+      expected-unit: &unit-tests |
+        unit_burnin
+        unit_cacheindex
+        unit_cliargs
+        unit_commands
+        unit_drift
+        unit_endpoints
+        unit_immich
+        unit_licence
+        unit_media
+        unit_motion
+        unit_motionguard
+        unit_nowplaying
+        unit_offline
+        unit_playlist
+        unit_policy
+        unit_protocol
+        unit_resolution
+        unit_scenery
+        unit_scenic
+        unit_settings
+        unit_updaterecord
+        unit_viewmodel
+      expected-component: &component-tests |
+        test_activation
+        test_aerialcover
+        test_ambientwindow
+        test_cli
+        test_controller
+        test_dbusendpoint
+        test_dbusinhibitions
+        test_fifoidlesource
+        test_httpclient
+        test_idleprobe
+        test_immichclient
+        test_inhibitionwatcher
+        test_installer
+        test_lockwatcher
+        test_mediacache
+        test_motionscenery
+        test_mpriswatcher
+        test_namewatcher
+        test_offlinestore
+        test_peerwatcher
+        test_scenethumbnails
+        test_scenicclient
+        test_servicecli
+        test_settingscontroller
+        test_settingsstore
+        test_slideshow
+        test_songline
+        test_streamrelay
+        test_updater
+        test_updates
+        test_videounavailable
+      expected-integration: |
+        integration_idle
+        test_endtoend
 
   # The suite's contract kit against the service, at the integration level with its own id.
   contract:
@@ -46,13 +135,19 @@ jobs:
     uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
     with:
       name: contract
-      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
-      setup: sh ci/setup.sh test contract
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      bootstrap: dnf -y -q install git python3 bash
+      setup: sh ci/setup.sh test contract ccache
+      compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
+      cache-key-files: CMakeLists.txt
+      cache-key-commands: rpm -q gcc-c++ glibc-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
       integration: sh ci/run-level.sh contract
+      expected-integration: test_contract.py
 
   # The unit and component tests built against and run on Qt 6.8.3 from the Qt SDK, the Qt the
   # release is built with, so code that compiles or behaves differently there (such as a
-  # QString::arg overload one version picks and the other does not) fails CI too.
+  # QString::arg overload one version picks and the other does not) fails CI too. One job for both,
+  # as in `ci`.
   qt-release:
     permissions:
       contents: read
@@ -60,39 +155,34 @@ jobs:
     with:
       name: qt-release
       container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      # Ubuntu's ccache does not know this flag and would not cache our own code; ignored, it still
+      # reaches the compiler, and a change of it makes a new cache (cache-key-files).
       env: |
         QT_SDK=/opt/qt/6.8.3/gcc_64
-      setup: sh ci/setup.sh test sdk
+        CCACHE_IGNOREOPTIONS=-fprofile-update=atomic
+      setup: sh ci/setup.sh test sdk ccache
+      combine-levels: unit component
+      compiler-cache: ${{ github.event_name != 'schedule' && inputs.drill != 'cold-caches' && 'ccache' || '' }}
+      cache-key-files: |
+        CMakeLists.txt
+        ci/sdk.txt
+        ci/setup.sh
+      cache-key-commands: dpkg-query -W g++ libc6-dev libwayland-dev
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
+      expected-unit: *unit-tests
+      expected-component: *component-tests
       timeout-minutes: 45
 
-  # The release files of the current commit, built and installed the way a television installs
-  # them: prebuilt (Qt 6.8.3 programs on the neon Qt) and from the source tarball. Version 0.0.0,
-  # because get.sh accepts release tags only.
+  # The release files of the current commit, built and installed exactly as `build` does it for a
+  # release. Version 0.0.0, because get.sh accepts release tags only.
   package:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     permissions:
       contents: read
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Qt SDK
-        run: sh ci/setup.sh sdk
-      - name: Package
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          sh ci/package.sh 0.0.0
-      - name: Install like a television
-        run: |
-          sh ci/setup.sh test kwin
-          sh ci/verify-package.sh 0.0.0
+    uses: ./.github/workflows/package.yml
+    with:
+      version: 0.0.0
+      artifact: package-files
 
   report:
     needs: [ci, contract, qt-release, package]
@@ -102,6 +192,8 @@ jobs:
       actions: read
     uses: shreyasajj/ci/.github/workflows/report.yml@latest
     with:
+      # A level that ran no test, or an expected test that skipped itself, fails.
+      strict-results: true
       needs: ${{ toJSON(needs) }}
       gates: combined=100
 
@@ -114,42 +206,17 @@ jobs:
     with:
       initial-version: "0.1.0"
 
-  # Same as package, with the real version; the four files become the release's assets.
+  # Same as package, with the real version; the four files become the release's assets. `publish`
+  # waits for the whole call, so nothing is released that did not install.
   build:
     needs: version
     if: needs.version.outputs.release == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     permissions:
       contents: read
-    steps:
-      - name: Tools the checkout needs
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Qt SDK
-        run: sh ci/setup.sh sdk
-      - name: Package
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          sh ci/package.sh "$VERSION"
-      - name: Install like a television
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          sh ci/setup.sh test kwin
-          sh ci/verify-package.sh "$VERSION"
-      - name: Upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-assets
-          path: dist/*
-          if-no-files-found: error
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      artifact: release-assets
 
   publish:
     needs: [version, build]
