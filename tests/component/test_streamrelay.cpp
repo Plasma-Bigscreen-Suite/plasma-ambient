@@ -24,7 +24,11 @@ struct Got {
     int status = 0;
     QByteArray body;
     QByteArray contentRange;
-    QNetworkReply::NetworkError error = QNetworkReply::NoError;
+    qint64 announced = 0; // Content-Length
+
+    // Ended before all that was announced came. The reply's error does not tell: on a busy machine
+    // Qt's client sometimes finishes such a reply without one.
+    bool cut() const { return body.size() < announced; }
 };
 
 // What the player does: a GET, with a range or without.
@@ -39,7 +43,7 @@ Got get(const QUrl &url, const QByteArray &range = { }, const QByteArray &verb =
     if (!reply->isFinished() && !finished.wait(20000))
         return { -1 };
     Got got { reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), reply->readAll(),
-        reply->rawHeader("Content-Range"), reply->error() };
+        reply->rawHeader("Content-Range"), reply->rawHeader("Content-Length").toLongLong() };
     delete reply;
     return got;
 }
@@ -213,7 +217,8 @@ private Q_SLOTS:
         const QUrl local = relay.open(host.url(u"/scene.webm"_s), 2000);
         const Got got = get(local);
         QCOMPARE(failed.size(), 1);
-        QVERIFY(got.error != QNetworkReply::NoError);
+        QCOMPARE(got.status, 200);
+        QVERIFY(got.cut());
     }
 
     void anUnreachableHostFailsTheStream()
@@ -288,7 +293,7 @@ private Q_SLOTS:
         // The host's file ends before what was claimed: the reader is ended early.
         const Got rest = get(local, "bytes=4990-");
         QVERIFY(rest.body == data.mid(4990));
-        QVERIFY(rest.error != QNetworkReply::NoError);
+        QVERIFY(rest.cut());
     }
 
     void aHostIgnoringTheRangeEndsTheReader()
@@ -300,7 +305,7 @@ private Q_SLOTS:
         const QUrl local = relay.open(host.url(u"/scene.webm"_s), kMaxRelayBuffer + 1);
         const Got part = get(local, "bytes=10-19");
         QVERIFY(part.body.isEmpty());
-        QVERIFY(part.error != QNetworkReply::NoError);
+        QVERIFY(part.cut());
     }
 
     void closingStopsEverything()
