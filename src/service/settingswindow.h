@@ -1,7 +1,8 @@
 // The settings window: one at a time, opened through org.bigscreen.Ambient.Local OpenSettings
 // (the CLI's `settings`, the "Ambient Settings" launcher entry), never while the session is
 // locked, closed by Back at its top level or by the lock. "Preview now" hides it while Ambient
-// shows and brings it back when Ambient ends.
+// shows and brings it back when Ambient ends; closing the window stops a preview that has not
+// appeared yet.
 #pragma once
 
 #include "settingscontroller.h"

@@ -55,11 +55,17 @@ SettingsWindow::SettingsWindow(Controller &controller, SettingsStore &store, Imm
     : QObject(parent), m_controller(controller), m_store(store), m_immich(immich),
       m_updates(updates), m_hooks(std::move(hooks))
 {
-    // The preview ended (a key, `stop`, Home Assistant): the window comes back.
+    // The window steps aside once the preview shows, which may take the bridge's answer.
     connect(&m_controller, &Controller::sessionChanged, this, [this](Session session) {
+        if (m_previewing && session != Session::None)
+            m_view->hide();
+    });
+    // The preview ended (a key, `stop`, Home Assistant), shown or not: the window comes back.
+    connect(&m_controller, &Controller::sessionDecided, this, [this](Session session) {
         if (m_previewing && session == Session::None) {
             m_previewing = false;
-            show();
+            if (!m_controller.stopping())
+                show();
         }
     });
 }
@@ -114,7 +120,8 @@ bool SettingsWindow::open()
         Qt::QueuedConnection);
     connect(m_model.get(), &SettingsController::previewStarted, this, [this] {
         m_previewing = true;
-        m_view->hide();
+        if (m_controller.shown() != Session::None)
+            m_view->hide();
     });
     m_view = new QQuickView;
     // Plasma's icons also when the service runs without Plasma's platform theme, which names no
@@ -206,10 +213,14 @@ void SettingsWindow::close()
 {
     if (!m_view)
         return;
+    const bool waiting = m_previewing && m_controller.shown() == Session::None;
     delete m_view;
     m_view = nullptr;
     m_previewing = false;
     m_model.reset();
+    // A preview the bridge has not answered yet: the person left, so it does not appear later.
+    if (waiting)
+        m_controller.endByInput();
     qCInfo(lcSettingsView) << "settings closed";
     Q_EMIT openChanged(false);
 }

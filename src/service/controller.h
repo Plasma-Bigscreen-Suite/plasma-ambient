@@ -2,6 +2,7 @@
 // from what the observers report, whether a session runs.
 #pragma once
 
+#include "bridgeclient.h"
 #include "media.h"
 #include "policy.h"
 #include "protocol.h"
@@ -31,9 +32,20 @@ public:
     QString version() const;
     QString state() const; // "idle" or "active"
     QJsonObject getState() const;
+    // The session that was decided, and the one that shows: a requested session shows only once
+    // the bridge has answered.
     Session session() const { return m_session; }
+    Session shown() const { return m_shown; }
     const Settings &settings() const { return m_settings; }
     const PolicyInputs &inputs() const { return m_inputs; }
+
+    // Requested sessions take the television's sound through this from now on (contracts,
+    // section 5). It must outlive every event this object handles.
+    void useBridge(BridgeClient &bridge);
+    // Ends the session, starts none any more, and calls `done` when the bridge has confirmed the
+    // end of what it held or did not in time. A second call does not wait.
+    void shutdown(std::function<void()> done);
+    bool stopping() const { return m_stopping; }
 
     // The observers report through this; the session is decided again afterwards.
     void updateInputs(const std::function<void(PolicyInputs &)> &change);
@@ -54,7 +66,11 @@ public:
 Q_SIGNALS:
     void stateChanged();
     void statePropertyChanged(const QString &state);
+    // What shows changed: map or unmap.
     void sessionChanged(ambient::Session session);
+    // What was decided changed, after what shows: a requested session that ends before the bridge
+    // has answered never shows.
+    void sessionDecided(ambient::Session session);
     void settingsChanged();
     void nextRequested();
 
@@ -63,6 +79,10 @@ private:
     QByteArray runConfigure(const Request &request);
     void evaluate();
     void setSession(Session session);
+    // The bridge answered the take with this number, or did not in time; then it may again, late.
+    void taken(quint64 take, const std::optional<Hold> &hold);
+    void endHold(const Hold &hold);
+    void show();
     void publish();
 
     SettingsStore &m_store;
@@ -72,6 +92,7 @@ private:
     Settings m_settings;
     PolicyInputs m_inputs;
     Session m_session = Session::None;
+    Session m_shown = Session::None;
     Blocker m_blocker = Blocker::None;
     std::optional<MediaItem> m_current;
     bool m_immichConfigured = false;
@@ -79,6 +100,13 @@ private:
     PictureCounts m_pictures;
     FootageStatus m_footage;
     ReplyCache m_replies;
+    BridgeClient *m_bridge = nullptr;
+    // The interruption the bridge holds while a requested session shows.
+    std::optional<Hold> m_hold;
+    quint64 m_take = 0; // the number of the last take; an answer to an earlier one is not wanted
+    int m_ending = 0; // End calls not answered yet
+    bool m_stopping = false;
+    std::function<void()> m_stopped; // waits for them
     QJsonObject m_published;
     QString m_publishedState;
 };

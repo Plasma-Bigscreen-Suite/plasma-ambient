@@ -50,6 +50,7 @@ struct StateInputs {
     std::optional<MediaItem> current;
     PictureCounts pictures;
     FootageStatus footage;
+    QString sound; // "free", "busy" or "unknown" while the sound is taken; empty: it is not
 };
 
 // The full get_state result of contracts section 3. Names, URLs and keys never appear in it.

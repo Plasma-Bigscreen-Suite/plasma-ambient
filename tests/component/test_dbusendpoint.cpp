@@ -2,14 +2,18 @@
 #include "app.h"
 #include "controller.h"
 #include "dbusendpoint.h"
+#include "fakebridge.h"
 #include "fakeimmich.h"
 #include "fakescreensaver.h"
+#include "fakesystemd.h"
 #include "immichclient.h"
 #include "mediacache.h"
 #include "settingscontroller.h"
 #include "settingsstore.h"
 #include "settingswindow.h"
 #include "slideshow.h"
+#include "stubhome.h"
+#include "updates.h"
 #include "viewbridge.h"
 
 #include <QDBusConnectionInterface>
@@ -145,6 +149,60 @@ private Q_SLOTS:
             // On the way out the window reports that it is hidden; nothing it tells is gone yet.
         }
         QVERIFY(!QDBusConnection::sessionBus().interface()->isServiceRegistered(service));
+    }
+
+    // The session that ends because the service stops is not the moment to install a release.
+    void shutdownGivesTheSoundBackAndStartsNoUpdate()
+    {
+        QTemporaryDir temp;
+        fake::FakeSystemd systemd;
+        QVERIFY(systemd.publish());
+        fake::FakeBridge bridge;
+        QVERIFY(bridge.publish());
+        const QString data = temp.filePath(u"data"_s);
+        fake::writeFile(data + u"/update-state.json"_s,
+            updateRecordToJson({ u"2026-12-06T04:51:00Z"_s, u"staged"_s, u"v999.0.0"_s,
+                QString::fromLatin1(kWaitReason) }));
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus(),
+            QDBusConnection(QString()), data);
+        QCOMPARE(app.start(), kExitOk);
+        QCOMPARE(app.updates().waiting(), u"v999.0.0"_s);
+        QVERIFY(execute(u"{\"id\":\"q1\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(app.window().exposed(), 5000);
+        bool done = false;
+        app.shutdown([&] { done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(bridge.named(u"End"_s), QStringList { u"End i1"_s });
+        QTest::qWait(200);
+        QCOMPARE(systemd.started(), QStringList { });
+    }
+
+    // The updater waits for a requested session also while the bridge is asked; when that is
+    // stopped before it showed, the release is installed then, not after the next session.
+    void requestStoppedDuringTheTakeLetsTheUpdateStart()
+    {
+        QTemporaryDir temp;
+        fake::FakeSystemd systemd;
+        QVERIFY(systemd.publish());
+        fake::FakeBridge bridge;
+        bridge.holdBegin = true;
+        QVERIFY(bridge.publish());
+        const QString data = temp.filePath(u"data"_s);
+        fake::writeFile(data + u"/update-state.json"_s,
+            updateRecordToJson({ u"2026-12-06T04:51:00Z"_s, u"staged"_s, u"v999.0.0"_s,
+                QString::fromLatin1(kWaitReason) }));
+        App app(temp.path(), temp.filePath(u"cache"_s), QDBusConnection::sessionBus(),
+            QDBusConnection(QString()), data);
+        QCOMPARE(app.start(), kExitOk);
+        QVERIFY(execute(u"{\"id\":\"u1\",\"command\":\"start\"}"_s).value(u"ok"_s).toBool());
+        QTRY_COMPARE(bridge.held(), 1);
+        QCOMPARE(startedBy(), u"request"_s);
+        QTest::qWait(100);
+        QCOMPARE(systemd.started(), QStringList { });
+        QVERIFY(execute(u"{\"id\":\"u2\",\"command\":\"stop\"}"_s).value(u"ok"_s).toBool());
+        QTRY_COMPARE(
+            systemd.started(), QStringList { u"StartUnit plasma-ambient-update.service"_s });
+        QVERIFY(!app.window().window());
     }
 
     void executeOverTheBus()

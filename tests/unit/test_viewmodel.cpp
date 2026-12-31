@@ -70,7 +70,9 @@ private Q_SLOTS:
             u"burn_in_protection"_s, u"clock_position"_s, u"text_color"_s, u"relocate_minutes"_s,
             u"min_resolution"_s, u"picture_shape"_s, u"pictures"_s,
             // Motion scenery: the setting and what can play.
-            u"scenery"_s, u"footage"_s };
+            u"scenery"_s, u"footage"_s,
+            // Taking the sound (contracts, section 5).
+            u"features"_s, u"sound"_s };
         keys.sort();
         expected.sort();
         QCOMPARE(keys, expected);
@@ -85,6 +87,8 @@ private Q_SLOTS:
         QCOMPARE(state.value(u"ready"_s).toBool(), true);
         QCOMPARE(state.value(u"state"_s).toString(), u"active"_s);
         QCOMPARE(state.value(u"capabilities"_s).toArray().size(), 2);
+        QCOMPARE(state.value(u"features"_s).toArray(), QJsonArray { u"sound_takeover"_s });
+        QVERIFY(state.value(u"sound"_s).isNull());
         QCOMPARE(state.value(u"collections"_s).toArray().first().toObject(),
             (QJsonObject { { u"id"_s, u"all"_s }, { u"name"_s, u"All"_s } }));
         QCOMPARE(state.value(u"interval"_s).toInt(), Settings().interval());
@@ -100,11 +104,13 @@ private Q_SLOTS:
             (QJsonObject { { u"total"_s, 0 }, { u"eligible"_s, 0 }, { u"too_small"_s, 0 },
                 { u"unknown_size"_s, 0 }, { u"not_panorama"_s, 0 }, { u"showing_all"_s, false } }));
         inputs.pictures = { 15, 2, 9, 1, true, 3 };
+        inputs.sound = u"busy"_s;
         inputs.settings = configure(Settings(),
             { { u"min_resolution"_s, u"4k"_s }, { u"picture_shape"_s, u"panorama"_s } },
             { u"all"_s })
                               .settings;
         const QJsonObject counted = stateJson(inputs);
+        QCOMPARE(counted.value(u"sound"_s).toString(), u"busy"_s);
         QCOMPARE(counted.value(u"min_resolution"_s).toString(), u"4k"_s);
         QCOMPARE(counted.value(u"picture_shape"_s).toString(), u"panorama"_s);
         QCOMPARE(counted.value(u"pictures"_s).toObject(),

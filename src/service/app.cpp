@@ -2,6 +2,7 @@
 
 #include "activation.h"
 #include "ambientwindow.h"
+#include "bridgeclient.h"
 #include "controller.h"
 #include "dbusendpoint.h"
 #include "httpclient.h"
@@ -56,17 +57,17 @@ void onSignal(int)
     [[maybe_unused]] const auto written = ::write(signalPipe[0], &byte, 1);
 }
 
-// SIGTERM and SIGINT quit the event loop, so the process exits through main and its coverage
-// counters and files are written.
-void quitOnSignals(QCoreApplication &app)
+// SIGTERM and SIGINT call `stop` from the event loop, so the process exits through main and its
+// coverage counters and files are written.
+void onSignals(QCoreApplication &app, const std::function<void()> &stop)
 {
     if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, signalPipe) == 0) {
         auto *notifier = new QSocketNotifier(signalPipe[1], QSocketNotifier::Read, &app);
-        QObject::connect(notifier, &QSocketNotifier::activated, &app, [] {
+        QObject::connect(notifier, &QSocketNotifier::activated, &app, [stop] {
             char byte = 0;
             [[maybe_unused]] const auto read = ::read(signalPipe[1], &byte, 1);
             qCInfo(lcService) << "stopping on a signal";
-            QCoreApplication::quit();
+            stop();
         });
         struct sigaction action = { };
         action.sa_handler = onSignal;
@@ -138,7 +139,7 @@ Endpoints endpointsFromEnvironment()
 
 App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusConnection bus,
     QDBusConnection system, const QString &updateDirectory, QObject *parent)
-    : QObject(parent), m_endpoints(endpointsFromEnvironment()),
+    : QObject(parent), m_bus(bus), m_endpoints(endpointsFromEnvironment()),
       m_store(std::make_unique<SettingsStore>(configDirectory)),
       m_controller(std::make_unique<Controller>(*m_store, QStringLiteral(AMBIENT_VERSION))),
       m_endpoint(std::make_unique<DBusEndpoint>(*m_controller, bus)),
@@ -193,10 +194,14 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
     connect(m_controller.get(), &Controller::sessionChanged, this, [this](Session session) {
         m_scenery->setActive(session != Session::None);
         m_slideshow->setActive(session != Session::None && m_scenery->showsPhotos());
-        m_updates->sessionChanged(session);
+    });
+    connect(m_controller.get(), &Controller::sessionDecided, this, [this](Session session) {
+        // A session that ends with the service is not the moment to install a release.
+        if (!m_controller->stopping())
+            m_updates->sessionChanged(session);
     });
     connect(m_scenery.get(), &MotionScenery::photosWanted, this, [this](bool photos) {
-        m_slideshow->setActive(m_controller->session() != Session::None && photos);
+        m_slideshow->setActive(m_controller->shown() != Session::None && photos);
     });
     connect(m_controller.get(), &Controller::nextRequested, this, [this] { m_slideshow->next(); });
     connect(m_window.get(), &AmbientWindow::exposedChanged, this,
@@ -264,8 +269,15 @@ int App::start()
                             << " is already owned on the session bus\n";
         return kExitAlreadyRunning;
     }
+    m_interruptions = std::make_unique<BridgeClient>(m_bus);
+    m_controller->useBridge(*m_interruptions);
     qCInfo(lcService) << "running, version" << AMBIENT_VERSION;
     return kExitOk;
+}
+
+void App::shutdown(std::function<void()> done)
+{
+    m_controller->shutdown(std::move(done));
 }
 
 int run(int argc, char **argv)
@@ -306,9 +318,12 @@ int run(int argc, char **argv)
         return problem.isEmpty() ? kExitOk : kExitFailure;
     }
     app.setQuitOnLastWindowClosed(false);
-    quitOnSignals(app);
+    App *running = nullptr;
+    // A second signal does not wait for the bridge: nothing is held any more.
+    onSignals(app, [&running] { running->shutdown([] { QCoreApplication::quit(); }); });
     App service(SettingsStore::defaultDirectory(), MediaCache::defaultDirectory(),
         QDBusConnection::sessionBus(), QDBusConnection::systemBus());
+    running = &service;
     const int code = service.start();
     if (code != kExitOk)
         return code;

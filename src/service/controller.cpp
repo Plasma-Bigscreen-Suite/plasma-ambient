@@ -1,10 +1,13 @@
 #include "controller.h"
 
+#include "bridgeclient.h"
 #include "commands.h"
 #include "settingsstore.h"
 #include "viewmodel.h"
 
 #include <QLoggingCategory>
+
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcPolicy, "ambient.policy")
 
@@ -58,6 +61,8 @@ QJsonObject Controller::getState() const
     inputs.current = m_current;
     inputs.pictures = m_pictures;
     inputs.footage = m_footage;
+    if (m_hold)
+        inputs.sound = outputName(m_hold->output);
     return stateJson(inputs);
 }
 
@@ -87,6 +92,8 @@ QByteArray Controller::run(const Request &request)
     if (command == QLatin1String("start")) {
         if (m_inputs.locked)
             return errorReply(request.id, Error::Locked, QStringLiteral("the session is locked"));
+        if (m_stopping)
+            return errorReply(request.id, Error::NotReady, QStringLiteral("Ambient is stopping"));
         m_inputs.startRequested = true;
         evaluate();
         m_inputs.startRequested = false;
@@ -136,6 +143,28 @@ bool Controller::applySettings(const Settings &settings)
     return true;
 }
 
+void Controller::useBridge(BridgeClient &bridge)
+{
+    m_bridge = &bridge;
+    bridge.setActive([this] { return m_session != Session::None; });
+    connect(&bridge, &BridgeClient::ownerLost, this, [this] {
+        m_hold.reset();
+        publish();
+    });
+    connect(&bridge, &BridgeClient::reconcileNeeded, this,
+        [this] { m_bridge->reconcile(m_hold ? QSet<QString> { m_hold->id } : QSet<QString> { }); });
+}
+
+void Controller::shutdown(std::function<void()> done)
+{
+    const bool again = std::exchange(m_stopping, true);
+    setSession(Session::None);
+    if (m_ending == 0 || again)
+        done();
+    else
+        m_stopped = std::move(done);
+}
+
 void Controller::updateInputs(const std::function<void(PolicyInputs &)> &change)
 {
     change(m_inputs);
@@ -175,6 +204,8 @@ void Controller::setFootage(const FootageStatus &footage)
 
 void Controller::evaluate()
 {
+    if (m_stopping)
+        return;
     const Decision decision = decide(m_inputs, m_session);
     if (decision.session == Session::None && decision.blocker != m_blocker
         && decision.blocker != Blocker::NotIdle) {
@@ -189,10 +220,59 @@ void Controller::setSession(Session session)
     if (session == m_session)
         return;
     m_session = session;
+    // Whatever the bridge is still being asked for is not wanted any more.
+    ++m_take;
+    if (session == Session::Manual && m_bridge) {
+        // Nothing is mapped until the bridge has answered: an application that pauses when it
+        // loses the keyboard must still be playing when the bridge looks.
+        m_bridge->take(
+            QStringLiteral("ambient_manual"), [this, take = m_take] { return take == m_take; },
+            [this, take = m_take](const std::optional<Hold> &hold) { taken(take, hold); });
+        publish();
+        Q_EMIT sessionDecided(session);
+        return;
+    }
     if (session == Session::None)
         m_current.reset();
-    Q_EMIT sessionChanged(session);
+    const std::optional<Hold> hold = std::exchange(m_hold, std::nullopt);
+    show();
     publish();
+    Q_EMIT sessionDecided(session);
+    // After the window has given the keyboard back.
+    if (hold)
+        endHold(*hold);
+    if (m_bridge && session == Session::None)
+        m_bridge->lookUpAbandoned();
+}
+
+void Controller::taken(quint64 take, const std::optional<Hold> &hold)
+{
+    if (take != m_take) {
+        // Stopped meanwhile.
+        if (hold)
+            endHold(*hold);
+        return;
+    }
+    m_hold = hold;
+    show();
+    publish();
+}
+
+void Controller::endHold(const Hold &hold)
+{
+    ++m_ending;
+    m_bridge->end(hold.id, [this] {
+        if (--m_ending == 0 && m_stopped)
+            std::exchange(m_stopped, nullptr)();
+    });
+}
+
+void Controller::show()
+{
+    if (m_shown == m_session)
+        return;
+    m_shown = m_session;
+    Q_EMIT sessionChanged(m_shown);
 }
 
 void Controller::publish()

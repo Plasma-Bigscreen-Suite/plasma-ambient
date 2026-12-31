@@ -1,4 +1,6 @@
+#include "bridgeclient.h"
 #include "controller.h"
+#include "fakebridge.h"
 #include "fakeclock.h"
 #include "fakehttp.h"
 #include "fakeimmich.h"
@@ -1959,6 +1961,90 @@ private Q_SLOTS:
         QVERIFY(view->isVisible());
         window.close();
         QVERIFY(!window.previewing());
+    }
+
+    // With the bridge, Ambient shows only once it has answered: the window stays until then, and
+    // stays for good when the preview is stopped before.
+    void previewWaitsForTheBridge()
+    {
+        Fixture f;
+        fake::FakeBridge suite;
+        QVERIFY(suite.publish());
+        suite.holdBegin = true;
+        BridgeClient client(QDBusConnection::sessionBus());
+        f.controller.useBridge(client);
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QVERIFY(window.open());
+        QWindow *view = window.window();
+        const auto preview = [&window] {
+            window.model()->locate(u"preview"_s);
+            window.model()->key(Qt::Key_Return);
+        };
+        preview();
+        QTRY_COMPARE(suite.held(), 1);
+        QVERIFY(window.previewing());
+        QVERIFY(view->isVisible());
+        f.controller.execute(R"({"id":"p1","command":"stop"})");
+        QVERIFY(!window.previewing());
+        QVERIFY(view->isVisible());
+        suite.release();
+        QTRY_COMPARE(suite.named(u"End"_s).size(), 1);
+        QVERIFY(view->isVisible());
+        // An unrelated session leaves the window alone.
+        f.controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = true; });
+        QVERIFY(view->isVisible());
+        f.controller.updateInputs([](PolicyInputs &inputs) { inputs.idle = false; });
+        QVERIFY(view->isVisible());
+
+        preview();
+        QTRY_COMPARE(suite.held(), 1);
+        QVERIFY(view->isVisible());
+        suite.release();
+        QTRY_VERIFY(!view->isVisible());
+        QVERIFY(window.previewing());
+        f.controller.endByInput();
+        QVERIFY(view->isVisible());
+        QVERIFY(!window.previewing());
+
+        // The service stops during a preview: the window does not come back for the moment left.
+        suite.holdBegin = false;
+        preview();
+        QTRY_VERIFY(!view->isVisible());
+        bool done = false;
+        f.controller.shutdown([&] { done = true; });
+        QVERIFY(!view->isVisible());
+        QTRY_VERIFY(done);
+    }
+
+    // Back while the preview still waits for the bridge: the person left, so Ambient does not
+    // appear afterwards, and what the bridge then grants is given back once.
+    void closingStopsAPreviewThatWaitsForTheBridge()
+    {
+        Fixture f;
+        fake::FakeBridge suite;
+        QVERIFY(suite.publish());
+        suite.holdBegin = true;
+        BridgeClient client(QDBusConnection::sessionBus());
+        f.controller.useBridge(client);
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QSignalSpy shown(&f.controller, &Controller::sessionChanged);
+        QVERIFY(window.open());
+        window.model()->locate(u"preview"_s);
+        window.model()->key(Qt::Key_Return);
+        QTRY_COMPARE(suite.held(), 1);
+        window.model()->key(Qt::Key_Back); // from the rows to the sections
+        QVERIFY(window.previewing());
+        window.model()->key(Qt::Key_Back);
+        QTRY_VERIFY(!window.window());
+        QVERIFY(!window.previewing());
+        QCOMPARE(f.controller.session(), Session::None);
+        suite.release();
+        QTRY_COMPARE(suite.named(u"End"_s).size(), 1);
+        QTest::qWait(300);
+        QCOMPARE(suite.named(u"End"_s).size(), 1);
+        QCOMPARE(f.controller.shown(), Session::None);
+        QCOMPARE(shown.size(), 0);
+        QVERIFY(!window.window());
     }
 
     // The scene row opens the browser; a scene's page offers Preview, Use and the offline copy.

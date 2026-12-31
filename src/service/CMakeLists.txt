@@ -3,6 +3,7 @@ add_library(ambient_service STATIC
     activation.cpp
     ambientwindow.cpp
     app.cpp
+    bridgeclient.cpp
     controller.cpp
     dbusendpoint.cpp
     dbusinhibitions.cpp
