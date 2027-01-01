@@ -55,9 +55,10 @@ class OutageDrill(unittest.TestCase):
 
     def test_no_job_reaches_neon_or_uses_a_cache(self):
         first = "\n".join(self.drill["ci"])
-        # The domain ci.yml forbids, which this file therefore does not spell out.
-        domain = self.drill["ci"][self.drill["ci"].index("      forbid-hosts: |") + 1].strip()
-        hosts = [f"archive.{domain}", f"origin.archive.{domain}", "files.kde.org"]
+        # The hosts ci.yml forbids, which this file therefore cannot spell out.
+        start = self.drill["ci"].index("      forbid-hosts: |") + 1
+        domain, files = (line.strip() for line in self.drill["ci"][start : start + 2])
+        hosts = [f"archive.{domain}", f"origin.archive.{domain}", files]
         self.assertIn("blackhole-hosts: &neon |\n        " + "\n        ".join(hosts) + "\n", first)
         for name, lines in self.drill.items():
             text = "\n".join(lines)
