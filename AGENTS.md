@@ -64,6 +64,9 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   neon archive: it installs the package and runs every test level on the Qt and KWin the
   televisions really get. When the archive is down it says so and fails; look at it after a change
   that could behave differently between Qt versions.
+- `.github/workflows/neon-outage.yml` (monthly and by hand) runs all of `ci.yml` with neon's servers
+  out of reach. A new job of `ci.yml` that the report needs passes `blackhole-hosts` on, and a
+  container a test starts itself gets the hosts as `tests/platforms/run.sh` does.
 - Tests of a level run side by side (`ctest --parallel` in `ci/run-level.sh`): a test uses its own
   bus, an ephemeral port and a temporary folder, and never writes a file that something may be
   reading. One that needs the machine to itself is `RUN_SERIAL`.

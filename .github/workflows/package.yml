@@ -13,6 +13,10 @@ on:
         description: Artifact the release files are uploaded as.
         type: string
         required: true
+      blackhole-hosts:
+        description: Newline list of hosts the jobs cannot reach, for an outage drill. Empty means none.
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -27,6 +31,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Blackhole hosts
+        if: inputs.blackhole-hosts != ''
+        uses: shreyasajj/ci/actions/blackhole-hosts@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          hosts: ${{ inputs.blackhole-hosts }}
       - name: Tools the checkout needs
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,6 +76,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Blackhole hosts
+        if: inputs.blackhole-hosts != ''
+        uses: shreyasajj/ci/actions/blackhole-hosts@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          hosts: ${{ inputs.blackhole-hosts }}
       - name: Tools the checkout needs
         run: dnf -y -q install git python3 bash
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

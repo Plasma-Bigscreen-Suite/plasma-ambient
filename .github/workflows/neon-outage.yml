@@ -1,0 +1,31 @@
+# An outage drill, once a month and on demand: everything a pull request waits for (ci.yml), with
+# KDE neon's servers out of reach. It fails when something those checks need comes from there
+# again. (neon-live.yml is the other side: the tests on neon's packages.)
+name: KDE neon outage drill
+
+on:
+  schedule:
+    - cron: "23 3 5 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: neon-outage
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  drill:
+    # A called workflow may not ask for more than its caller allows, and this is checked for jobs
+    # that never run too: ci.yml's `publish` asks to write contents, its `report` to read actions.
+    # `publish` and the other release jobs run on pushes only, which this workflow has not, and
+    # every job that does run declares read access of its own.
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      blackhole-hosts: |
+        archive.neon.kde.org
+        origin.archive.neon.kde.org
+        files.kde.org
