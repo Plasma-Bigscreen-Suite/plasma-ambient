@@ -1,4 +1,4 @@
-{"schema": 1, "services": [
+{"schema": 1, "backend": "@BACKEND@", "services": [
   {"name": "plasma-ambient",
    "description": "Plasma Ambient: pictures, clock and the playing song while the television is idle",
    "program": ["/usr/bin/env", "-u", "QT_DISABLE_HW_TEXTURES_CONVERSION",

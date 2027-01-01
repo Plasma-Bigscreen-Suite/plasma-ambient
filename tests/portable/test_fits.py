@@ -138,6 +138,18 @@ class Fits(unittest.TestCase):
         self.library("libonly32.so.1", folder="/usr/lib")
         self.assertEqual(self.judge(elf(interpreter=GLIBC, requires={"libonly32.so.1": []})), [])
 
+    def test_a_library_that_is_no_library_is_passed_over(self) -> None:
+        """The loader would refuse it. The file before it must not lend it its processor."""
+        needs = elf(interpreter=GLIBC, requires={"libplain.so.1": [], "libfar.so.1": []})
+        write(self.at / "usr/lib64/libfar.so.1", "INPUT(libother.so)" + " " * 64)
+        file = write(self.release / "bin/program", needs)
+        self.assertEqual(self.awk("--", str(file)).stdout, "binary.library-missing\tprogram: libfar.so.1 is not installed\n")
+        write(file, elf(interpreter=GLIBC, requires={"libplain.so.1": [], "libfar.so.1": []}, search="/opt/far"))
+        write(self.at / "opt/far/libfar.so.1", "no library" * 10)
+        self.assertEqual(self.awk("--", str(file)).stdout.count("libfar.so.1 is not installed"), 1)
+        self.library("libfar.so.1", folder="/usr/lib")
+        self.assertEqual(self.awk("--", str(file)).stdout, "")
+
     def test_a_damaged_program(self) -> None:
         whole = elf(interpreter=GLIBC, requires=NEEDS)
         self.assertEqual(self.judge(whole[:150]), ["binary.unreadable"])

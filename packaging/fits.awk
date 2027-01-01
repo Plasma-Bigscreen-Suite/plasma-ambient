@@ -11,7 +11,9 @@
 #
 # Stand-ins for tests: BIGSCREEN_SUITE_LIBDIRS=a:b, these library folders instead of the system's
 # (as the suite's probe has it), and AMBIENT_ROOT, a folder that absolute paths of loaders and the
-# loader's own files are read under.
+# loader's own files are read under. An installation honours them too: they are as harmless there as
+# PATH and LD_LIBRARY_PATH, which the same person could set. At worst the answer is wrong for them,
+# and then the programs do not start and the self-check says so; no rights are gained.
 
 function quoted(text,    parts, count, i, out) {
     count = split(text, parts, "'")
@@ -66,6 +68,8 @@ function offset_of(address, k,    i) {
 # Reads the header of `file` as X[k, ...]: machine, bits, order. 1: an ELF file, 0: not one,
 # -1: there is no such file.
 function header(file, k,    got) {
+    # Nothing of the file read under this name before may stand for this one.
+    X[k, "bits"] = X[k, "order"] = X[k, "machine"] = ""
     got = load(file, 0, 64)
     if (got == 0) return -1
     if (got < 52 || B[0] != 127 || B[1] != 69 || B[2] != 76 || B[3] != 70) return 0
@@ -285,7 +289,7 @@ function find_folders(    parts, count, i, line, named, machine) {
 }
 
 # The library `name` as programs here find it, read as X[name, ...]; 0 when there is none. A copy
-# for another architecture is passed over, as the loader does.
+# for another architecture, or what is no ELF file, is passed over, as the loader does.
 function library(name,    i, places, count, total, paths) {
     if (name in FOUND) return FOUND[name]
     total = 0
@@ -297,7 +301,7 @@ function library(name,    i, places, count, total, paths) {
     for (i = FIRST; i < FOLDERS; i++) paths[total++] = FOLDER[i] "/" name
     FOUND[name] = 0
     for (i = 0; i < total; i++) {
-        if (header(paths[i], "library") == -1) continue
+        if (header(paths[i], "library") != 1) continue
         if (X["library", "machine"] != X["own", "machine"] || X["library", "bits"] != X["own", "bits"])
             continue
         FOUND[name] = elf(paths[i], name) == 1 ? 1 : -1
@@ -323,7 +327,7 @@ function provider(name,    i, count, places, path) {
     for (i = 1; i <= count; i++) {
         if (places[i] !~ /^\//) continue
         path = ROOT places[i] "/" name
-        if (header(path, "library") == -1) continue
+        if (header(path, "library") != 1) continue
         if (X["library", "machine"] != X["own", "machine"] || X["library", "bits"] != X["own", "bits"])
             continue
         if (!(path in FOUND)) FOUND[path] = elf(path, path) == 1 ? 1 : -1

@@ -30,7 +30,7 @@ prepare() {
             qt6-qtmultimedia
         adduser -D -u 1000 tv
     else
-        dnf install -y -q --setopt=install_weak_deps=False python3 curl openssl dbus-daemon kwin \
+        dnf install -y -q --setopt=install_weak_deps=False python3 curl openssl dbus-daemon dbus-tools kwin \
             mesa-dri-drivers mesa-libEGL libcap util-linux shadow-utils dejavu-sans-fonts tar gzip gawk \
             cmake make gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel wayland-devel \
             qt6-qtmultimedia

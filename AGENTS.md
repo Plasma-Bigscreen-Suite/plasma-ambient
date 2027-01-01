@@ -27,7 +27,11 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   only where systemd does not run the services, `src/service/updateunits.cpp` (`bigscreen-suite
   service`). What runs the services is behind `UpdateUnits`; nothing else asks systemd or the suite.
 - On systemd the installer writes and calls what release 0.8.0 did (`tests/fixtures/systemd-0.8.0.json`,
-  recorded from it; `tests/portable/test_systemd_unchanged.py`). Change that on purpose only.
+  recorded from it; `tests/portable/test_systemd_unchanged.py`, which also lists what is different on purpose).
+  Change that on purpose only.
+- What runs the services of an installation stays: unit files mean systemd, whatever the suite or the
+  environment says, until the person asks for the move. What nobody could find out is never good news
+  (`startsLater` in `updater.cpp`).
 - A prebuilt program is run only after `packaging/fits.awk` has read it and found that it fits.
   `get.sh`, `install.sh` and `fits.awk` need a POSIX shell, awk and od, curl, tar and sha256sum or
   shasum, with the options busybox has; no Python. No script asks for a distribution's name.

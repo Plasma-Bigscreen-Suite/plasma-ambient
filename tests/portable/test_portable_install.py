@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
-from stubs import ARM64, GLIBC, PACKAGING, SOURCE, TOOLS, Television, elf, write  # noqa: E402
+from stubs import ARM64, GLIBC, PACKAGING, SOURCE, SUITE, TOOLS, Television, elf, write  # noqa: E402
 
 NEEDED = ("cmake", "cxx-compiler", "make", "qt6-base-dev", "qt6-declarative-dev", "qt6-wayland-dev", "wayland-dev")
 FAMILIES = ("deb", "rpm-fedora", "rpm-suse", "apk", "pacman", "xbps", "portage", "nix")
@@ -120,11 +120,69 @@ class CalledByTheSuite(Case):
             {"at": at, "spread": number("RandomizedDelaySec", timer), "after_session": number("OnStartupSec", timer)},
         )
 
-    def test_units_that_systemd_left_go(self) -> None:
+    def test_what_systemd_runs_is_not_taken_from_it(self) -> None:
+        """A suite that sees another system than the one that runs the services (a container, su)."""
         self.ok(self.tv.run(self.tv.release("1.0.0")))
-        self.assertTrue((self.tv.units / SERVICE).exists())
-        self.ok(self.tv.run(self.tv.release("1.0.0"), BIGSCREEN_SERVICE_BACKEND="xdg-supervisor"))
-        self.no_units()
+        before = self.tv.installed()
+        newer = self.tv.release("1.1.0")
+        for backend in ("none", "xdg-supervisor", "runit-user"):
+            for asked_for in (None, "", "systemd-user", "dinit-user", *(["auto"] if backend == "none" else [])):
+                env = {} if asked_for is None else {"BIGSCREEN_SUITE_SERVICE_BACKEND": asked_for}
+                with self.subTest(backend=backend, asked=asked_for):
+                    said = self.ok(self.tv.run(newer, BIGSCREEN_SERVICE_BACKEND=backend, **env), 1)
+                    self.assertIn("systemd runs the services of this installation", said)
+                    self.assertIn("Nothing was changed.", said)
+                    self.assertIn(f"BIGSCREEN_SUITE_SERVICE_BACKEND={backend} bigscreen-suite install", said)
+                    self.assertEqual(self.tv.installed(), before)
+                    self.assertEqual(self.tv.logged("systemctl"), [])
+        # Nor by the updater's switch.
+        self.ok(self.tv.run(newer, "--stage-only"))
+        staged = self.tv.data / "releases/1.1.0/share/plasma-ambient/install.sh"
+        before = self.tv.installed()
+        self.ok(self.tv.run(staged, "--activate", "1.1.0", BIGSCREEN_SERVICE_BACKEND="none"), 1)
+        self.assertEqual((self.tv.current, self.tv.installed()), ("1.0.0", before))
+
+    def test_a_move_that_was_asked_for_disables_before_it_removes(self) -> None:
+        for backend, asked_for in (("xdg-supervisor", "auto"), ("runit-user", "runit-user"), ("none", "none")):
+            with self.subTest(backend):
+                self.ok(self.tv.run(self.tv.release("1.0.0")))
+                # What the real systemctl makes, and removes with `disable`.
+                wants = self.tv.units / "graphical-session.target.wants"
+                wants.mkdir()
+                (wants / SERVICE).symlink_to(self.tv.units / SERVICE)
+                env = {"BIGSCREEN_SERVICE_BACKEND": backend, "BIGSCREEN_SUITE_SERVICE_BACKEND": asked_for}
+                # A unit that systemd does not let go of stays, and so does everything else.
+                before = self.tv.installed()
+                stub = (self.tv.path / "systemctl").readlink()
+                (self.tv.path / "systemctl").unlink()
+                write(self.tv.path / "systemctl", '#!/bin/sh\ncase "$*" in *disable*) exit 1 ;; esac\n', 0o755)
+                said = self.ok(self.tv.run(self.tv.release("1.1.0"), **env), 1)
+                self.assertIn(f"could not disable {TIMER}", said)
+                self.assertEqual({k: v for k, v in self.tv.installed().items() if "1.1.0" not in k}, before)
+                (self.tv.path / "systemctl").unlink()
+                (self.tv.path / "systemctl").symlink_to(stub)
+                self.ok(self.tv.run(self.tv.release("1.1.0"), **env))
+                calls = [c for c in self.tv.logged("systemctl") if "show-environment" not in c]
+                self.assertEqual(calls, [f"systemctl --user disable --now {TIMER}",
+                                         f"systemctl --user disable --now {SERVICE}",
+                                         "systemctl --user daemon-reload"])
+                self.tv.log.write_text("")
+                self.no_units()
+                shutil.rmtree(self.tv.home)
+                self.tv.home.mkdir()
+
+    def test_a_move_from_a_systemd_that_is_gone(self) -> None:
+        self.ok(self.tv.run(self.tv.release("1.0.0")))
+        wants = self.tv.units / "timers.target.wants"
+        wants.mkdir()
+        (wants / TIMER).symlink_to(self.tv.units / TIMER)
+        write(self.tv.units / "mine.service", "[Unit]\n")
+        (wants / "mine.service").symlink_to(self.tv.units / "mine.service")
+        (self.tv.path / "systemctl").unlink()
+        env = {"BIGSCREEN_SERVICE_BACKEND": "xdg-supervisor", "BIGSCREEN_SUITE_SERVICE_BACKEND": "auto"}
+        self.ok(self.tv.run(self.tv.release("1.0.0"), **env))
+        left = sorted(str(p.relative_to(self.tv.units)) for p in self.tv.units.rglob("*") if not p.is_dir())
+        self.assertEqual(left, ["mine.service", "timers.target.wants/mine.service"])
 
     def test_its_updater_restarts_through_the_suite(self) -> None:
         self.tv.suite()
@@ -142,6 +200,20 @@ class CalledByTheSuite(Case):
         (self.tv.home / ".local/bin/bigscreen-suite").unlink()
         said = self.ok(self.tv.run(old, "--activate", "1.0.0", **env), 1)
         self.assertIn("bigscreen-suite was not found", said)
+
+    def test_a_switch_keeps_to_who_runs_the_services(self) -> None:
+        """Without the suite's word: a suite that is gone fails the switch, so the updater goes back."""
+        self.tv.suite()
+        env = {"BIGSCREEN_SERVICE_BACKEND": "xdg-supervisor"}
+        self.ok(self.tv.run(self.tv.release("1.0.0"), **env))
+        self.assertEqual(self.described()["backend"], "suite")
+        script = self.tv.data / "releases/1.0.0/share/plasma-ambient/install.sh"
+        self.ok(self.tv.run(script, "--activate", "1.0.0"))
+        self.assertEqual(asked(self.tv), [f"restart {SERVICE}"])
+        (self.tv.home / ".local/bin/bigscreen-suite").unlink()
+        self.assertIn("bigscreen-suite was not found", self.ok(self.tv.run(script, "--activate", "1.0.0"), 1))
+        self.assertEqual(self.described()["backend"], "suite")
+        self.assertEqual(self.tv.logged("systemctl"), [])
 
     def test_its_uninstaller_leaves_the_services_to_the_suite(self) -> None:
         self.tv.suite()
@@ -195,8 +267,10 @@ class ByItself(Case):
         installer = self.tv.data / "releases/1.1.0/share/plasma-ambient/install.sh"
         self.assertIn("Nothing here restarts", self.ok(self.tv.run(installer, "--activate", "1.1.0")))
         self.assertEqual(self.tv.current, "1.1.0")
-        # The suite, installed later, is used from the next time on.
+        self.assertEqual(self.described()["backend"], "none")
+        # The suite, installed later, does not know the service before an installation told it.
         self.tv.suite()
+        self.assertIn("Nothing here restarts", self.ok(self.tv.run(installer, "--activate", "1.1.0")))
         self.assertNotIn("WITHOUT", self.ok(self.tv.run(self.tv.release("1.1.0"))))
         self.assertIn(f"enable {SERVICE}", asked(self.tv))
         self.ok(self.tv.run(installer, "--uninstall"))
@@ -208,6 +282,19 @@ class ByItself(Case):
         for env in ({"STUB_SUITE_OLD": "1"}, {"STUB_SUITE_BACKEND": "none"}, {"STUB_SUITE_BACKEND": "systemd-user"}):
             self.assertIn("WITHOUT", self.ok(self.tv.run(self.tv.release("1.0.0"), **env)))
             self.assertEqual(asked(self.tv), [])
+
+    def test_how_the_suite_lays_out_its_answer_does_not_matter(self) -> None:
+        self.tv.suite()
+        command = self.tv.home / ".local/bin/bigscreen-suite"
+        write(command, command.read_text().replace('"backend": "%s"', '"backend":\\n  "%s"'), 0o755)
+        self.assertIn("WITHOUT", self.ok(self.tv.run(self.tv.release("1.0.0"), STUB_SUITE_BACKEND="none")))
+        self.assertNotIn("WITHOUT", self.ok(self.tv.run(self.tv.release("1.0.0"))))
+
+    def test_the_suite_is_looked_for_in_one_place(self) -> None:
+        # Where the suite puts it, and where the programs look: not whatever PATH has.
+        write(self.tv.path / "bigscreen-suite", SUITE, 0o755)
+        self.assertIn("WITHOUT", self.ok(self.tv.run(self.tv.release("1.0.0"))))
+        self.assertEqual(self.tv.logged("bigscreen-suite"), [])
 
     def test_uninstall_keeps_the_files_when_a_service_does_not_stop(self) -> None:
         self.tv.suite()
@@ -223,7 +310,7 @@ class ByItself(Case):
         before = self.tv.installed()
         said = self.ok(self.tv.run(self.tv.release("1.0.0")), 1)
         self.assertIn("Nothing was changed", said)
-        self.assertIn(str(self.tv.units / SERVICE), said)
+        self.assertIn("BIGSCREEN_SUITE_SERVICE_BACKEND=auto bigscreen-suite install", said)
         self.assertEqual(self.tv.installed(), before)
 
     def test_a_home_with_unusual_letters(self) -> None:
@@ -276,6 +363,11 @@ class Programs(Case):
         self.ok(self.tv.run(installer, "--source-tarball", str(self.tv.source("1.0.0"))))
         self.assertTrue(self.tv.logged("cmake --install"))
         self.assertEqual(self.tv.current, "1.0.0")
+        # The release says itself that it was built here, and why: the updater writes it down.
+        why = (self.tv.data / "current/share/plasma-ambient/BUILT_HERE").read_text()
+        self.assertRegex(why, r"^they do not fit this system: plasma-ambient: .*\n$")
+        self.ok(self.tv.run(self.tv.release("1.1.0")))
+        self.assertFalse((self.tv.data / "current/share/plasma-ambient/BUILT_HERE").exists())
 
     def test_a_check_that_cannot_be_made_starts_nothing(self) -> None:
         installer = self.tv.release("1.0.0")
@@ -334,6 +426,16 @@ class BuildTools(Case):
         said = self.ok(done, 1)
         self.assertIn("cmake and a C++ compiler are needed to build it", said)
         self.assertIn("Nothing that was installed before has been changed.", said)
+        # The same for the updater, in one line.
+        report = self.tv.root / "report"
+        self.ok(self.tv.run(installer, "--source-tarball", str(self.tv.source("1.0.0")),
+                            PLASMA_AMBIENT_FORCE_SOURCE="1", PLASMA_AMBIENT_REPORT=str(report)), 1)
+        line = report.read_text()
+        self.assertTrue(line.startswith("the released programs cannot be used (PLASMA_AMBIENT_FORCE_SOURCE is set), and "
+                                        "cmake and a C++ compiler are needed to build it. Install the tools once: "), line)
+        self.assertEqual(line.count("\n"), 1)
+        named = said.split("install the tools once:\n")[1].split("Nothing that was")[0]
+        self.assertEqual(line.split("tools once: ")[1].split(), named.split())
         return said
 
     def test_every_family_has_every_name(self) -> None:

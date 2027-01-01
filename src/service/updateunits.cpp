@@ -111,8 +111,8 @@ public:
     void readState(std::function<void(State)> done) override
     {
         run({ u"status"_s, QString::fromLatin1(kUpdateTimerUnit), u"--json"_s },
-            [done = std::move(done)](int, const QByteArray &printed) {
-                const SuiteUnit timer = parseSuiteUnit(printed);
+            [done = std::move(done)](int code, const QByteArray &printed) {
+                const SuiteUnit timer = parseSuiteUnit(code, printed);
                 done(!timer.installed ? State::Missing : timer.enabled ? State::On : State::Off);
             });
     }

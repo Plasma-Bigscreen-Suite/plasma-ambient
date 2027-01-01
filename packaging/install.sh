@@ -9,11 +9,14 @@
 #
 # Exit status: 0 done, 1 failed (nothing installed was changed), 2 usage, 76 the prebuilt binaries
 # do not fit and no source was given (get.sh then downloads the source and asks again).
-# PLASMA_AMBIENT_FORCE_SOURCE=1 builds from source even when the prebuilt binaries fit.
+# PLASMA_AMBIENT_FORCE_SOURCE=1 builds from source even when the prebuilt binaries fit. Into the file
+# PLASMA_AMBIENT_REPORT names, if any, goes one line that says why this release cannot be installed;
+# a release that was built here says why in its share/plasma-ambient/BUILT_HERE. The updater writes
+# both into its record.
 #
 # Whether prebuilt binaries fit is read from the files (fits.awk) before any of them is run. What
-# runs the services is found out by choose_services below; the suite says it with
-# BIGSCREEN_SERVICE_BACKEND (its docs/contracts.md, section 19). No distribution is asked for by
+# runs the services is found out by choose_services below: unit files that are there stay in use, and
+# else the suite says it with BIGSCREEN_SERVICE_BACKEND (its docs/contracts.md, section 19). No distribution is asked for by
 # name: package managers only word the instructions this prints.
 set -eu
 
@@ -135,20 +138,21 @@ done
 #   systemd  its user manager: unit files and systemctl, as it always was
 #   suite    `bigscreen-suite service`, which does what systemctl would on any other system
 #   none     nothing here; the person is told so
-# and `called` to 1 when the suite runs this script: it starts and stops the services itself then.
-# services.json in the data folder is the record that it is not systemd: the programs read it too.
-suite_command=
+# `called` to 1 when the suite runs this script: it starts and stops the services itself then; and
+# `leaving` to 1 when systemd has them and it was asked that it gives them up.
+# services.json in the data folder is the record that it is not systemd, and its "backend" which of
+# the other two: the programs read it too.
+suite_command=$bin/bigscreen-suite
 called=0
-find_suite() {
-    suite_command=$(command -v bigscreen-suite 2>/dev/null) || suite_command=$bin/bigscreen-suite
-    [ -x "$suite_command" ]
-}
+leaving=0
+# The suite puts its command there and nowhere else, and the programs look there (suiteservice.cpp).
+find_suite() { [ -x "$suite_command" ]; }
 # How the suite answers for unit $1: 0 it is up, 3 it is not, 4 it does not know it, else it cannot
-# say (a suite from before `service`), or nothing the suite could start runs it here.
+# say (a suite from before `service`), or nothing the suite could start runs it here (9).
 suite_status() {
     answer=$("$suite_command" service status "$1" --json 2>/dev/null) && code=0 || code=$?
-    case "$answer" in
-        *'"backend": "none"'* | *'"backend": "systemd-user"'*) return 9 ;;
+    case "$(printf '%s' "$answer" | tr -d '[:space:]')" in
+        *'"backend":"none"'* | *'"backend":"systemd-user"'*) return 9 ;;
     esac
     return "$code"
 }
@@ -156,24 +160,50 @@ suite_knows() {
     suite_status "$1" && code=0 || code=$?
     [ "$code" = 0 ] || [ "$code" = 3 ]
 }
+# What services.json says runs the services; one without "backend" is from the suite.
+recorded() {
+    case "$(tr -d '[:space:]' <"$data/services.json")" in
+        *'"backend":"none"'*) echo none ;;
+        *) echo suite ;;
+    esac
+}
 choose_services() {
-    if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ]; then
-        called=1
-        case "$BIGSCREEN_SERVICE_BACKEND" in
+    wanted=${BIGSCREEN_SERVICE_BACKEND:-}
+    [ -z "$wanted" ] || called=1
+    # What an installation has, stays: a shell in a container, over ssh or under su may not see it,
+    # and neither may a suite that runs there. Leaving systemd takes the word of the person, as in
+    # the suite: the exact name of what runs the services instead, or auto, which never means none.
+    if [ -f "$units/plasma-ambient.service" ]; then
+        case "$wanted:${BIGSCREEN_SUITE_SERVICE_BACKEND:-}" in
+            systemd-user:* | :*) ;;
+            "$wanted:$wanted") leaving=1 ;;
+            none:*) leaving=0 wanted=refused ;;
+            *:auto) leaving=1 ;;
+            *) wanted=refused ;;
+        esac
+        [ "$wanted" != refused ] ||
+            fail "systemd runs the services of this installation, and BIGSCREEN_SERVICE_BACKEND is $BIGSCREEN_SERVICE_BACKEND.
+Nothing was changed. To take them from systemd on purpose:
+  BIGSCREEN_SUITE_SERVICE_BACKEND=$BIGSCREEN_SERVICE_BACKEND bigscreen-suite install"
+        if [ "$leaving" = 0 ]; then
+            services=systemd
+            have systemctl || [ "$called" = 1 ] ||
+                fail "systemd runs the services of this installation, and there is no systemctl here.
+Nothing was changed. If this system has no systemd any more, let the suite take them over:
+  BIGSCREEN_SUITE_SERVICE_BACKEND=auto bigscreen-suite install"
+            return
+        fi
+    fi
+    if [ "$called" = 1 ]; then
+        case "$wanted" in
             systemd-user) services=systemd ;;
             none) services=none ;;
             *) services=suite ;;
         esac
-        [ "$services" != suite ] || find_suite || true
-        return
-    fi
-    # What an installation has, stays: a shell in a container, over ssh or under su may not see it.
-    if [ -f "$units/plasma-ambient.service" ]; then
-        services=systemd
-        have systemctl ||
-            fail "systemd runs the services of this installation, and there is no systemctl here.
-Nothing was changed. If this system has no systemd any more, remove these files and try again:
-  $units/plasma-ambient.service $units/plasma-ambient-update.service $units/plasma-ambient-update.timer"
+    elif [ -n "$activate" ] && [ -f "$data/services.json" ]; then
+        # A switch changes the release, not who runs it: a suite that does not answer now fails it.
+        services=$(recorded)
+        [ "$services" = suite ] || ! find_suite || ! suite_knows plasma-ambient.service || services=suite
     elif [ -f "$data/services.json" ] && find_suite && suite_knows plasma-ambient.service; then
         services=suite
     elif systemctl --user show-environment >/dev/null 2>&1; then
@@ -187,6 +217,22 @@ Nothing was changed. If this system has no systemd any more, remove these files 
     else
         services=none
     fi
+}
+# Stops the units and takes them out of systemd, before anything of theirs is removed: a unit whose
+# file is gone cannot be disabled, and its links stay.
+leave_systemd() {
+    if systemctl --user show-environment >/dev/null 2>&1; then
+        for unit in plasma-ambient-update.timer plasma-ambient.service; do
+            [ ! -f "$units/$unit" ] || systemctl --user disable --now "$unit" ||
+                fail "could not disable $unit; systemd keeps the services, and nothing was switched"
+        done
+    fi
+    # Without a manager that answers, its links go by hand.
+    for link in "$units"/*.wants/plasma-ambient.service "$units"/*.wants/plasma-ambient-update.timer; do
+        [ -L "$link" ] || continue
+        rm -f "$link"
+        rmdir "${link%/*}" 2>/dev/null || true
+    done
 }
 # What systemctl --user does elsewhere: suite_service VERB UNIT.
 suite_service() {
@@ -236,9 +282,9 @@ render() {
     else
         # The folder as JSON text, then as sed's replacement.
         folder=$(printf '%s' "$data" | sed -e 's/[\\"]/\\&/g' | sed -e 's/[\\&|]/\\&/g')
-        sed -e "s|@DATA@|$folder|g" "$share/services.json.in" >"$data/services.json.new"
+        sed -e "s|@DATA@|$folder|g" -e "s|@BACKEND@|$services|" "$share/services.json.in" >"$data/services.json.new"
         replace "$data/services.json.new" "$data/services.json"
-        # Units left by systemd are not used, and D-Bus could start the service through them only.
+        # Units that systemd gave up (leave_systemd) are not used, and D-Bus could start the service through them only.
         rm -f "$units/plasma-ambient.service" "$units/plasma-ambient-update.service" \
             "$units/plasma-ambient-update.timer" "$dbus_dir/org.bigscreen.Ambient.service"
     fi
@@ -261,12 +307,14 @@ replace() {
 
 # Points `current` at release $1 in one rename, and everything that names it.
 switch_to() {
+    [ "$leaving" = 0 ] || leave_systemd
     ln -sfn "$1" "$data/current.new"
     replace "$data/current.new" "$data/current"
     render "$1"
     ln -sfn "$data/current/bin/plasma-ambient" "$bin/plasma-ambient.new"
     replace "$bin/plasma-ambient.new" "$bin/plasma-ambient"
     [ "$services" != systemd ] || systemctl --user daemon-reload
+    [ "$leaving" = 0 ] || systemctl --user daemon-reload 2>/dev/null || true
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$apps_dir" || true
     fi
@@ -291,7 +339,12 @@ if [ -n "$activate" ]; then
     previous=$(readlink "$data/current" 2>/dev/null || true)
     switch_to "$target"
     case "$services" in
-        systemd) systemctl --user restart plasma-ambient.service ;;
+        systemd)
+            # Starts by hand count for the unit's limit too: a release that ended again and again
+            # would keep the one before, which the updater goes back to, from being started.
+            systemctl --user reset-failed plasma-ambient.service 2>/dev/null || true
+            systemctl --user restart plasma-ambient.service
+            ;;
         suite) suite_service restart plasma-ambient.service ;;
         none) say "Nothing here restarts Plasma Ambient: log out and in, or start it again yourself." ;;
     esac
@@ -408,6 +461,11 @@ cannot_build() {
     say "To build it from source, install the tools once:" >&2
     package_lines >&2
     say "Nothing that was installed before has been changed." >&2
+    if [ -n "${PLASMA_AMBIENT_REPORT:-}" ]; then
+        lines=$(package_lines | tr -s ' \n' ' ')
+        printf 'the released programs cannot be used (%s), and %s. Install the tools once: %s\n' \
+            "$problem" "$1" "${lines# }" >"$PLASMA_AMBIENT_REPORT"
+    fi
     exit 1
 }
 
@@ -442,6 +500,7 @@ build_from_source() {
         { tail -n 20 "$work/build.log" >&2; cannot_build "the build failed"; }
     cmake --install "$work/build" >>"$work/build.log" 2>&1 || cannot_build "the build could not be installed"
     self_check || cannot_build "the programs it built do not start"
+    printf '%s\n' "$problem" >"$stage/share/plasma-ambient/BUILT_HERE"
 }
 
 # 1. Stage: the prebuilt binaries when they fit and start, else a build from source.

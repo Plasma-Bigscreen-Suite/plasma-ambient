@@ -22,11 +22,13 @@ const QByteArray kGetSh = R"sh(#!/bin/sh
 echo "get.sh $* version=$PLASMA_AMBIENT_VERSION releases=$PLASMA_AMBIENT_RELEASES" >>"$STUB_LOG"
 [ -z "$STUB_GET_SLEEP" ] || sleep "$STUB_GET_SLEEP"
 [ -z "$STUB_GET_FAIL" ] || exit 1
+[ -z "$STUB_GET_REPORT" ] || { echo "$STUB_GET_REPORT" >"$PLASMA_AMBIENT_REPORT"; exit 1; }
 here=$(dirname "$0")
 release=$STUB_DATA/releases/${PLASMA_AMBIENT_VERSION#v}
 mkdir -p "$release/bin" "$release/share/plasma-ambient"
 cp "$here/get.sh" "$here/install.sh" "$release/share/plasma-ambient/"
 cp "$here/../../bin/plasma-ambient-service" "$release/bin/"
+[ -z "$STUB_GET_BUILT" ] || echo "$STUB_GET_BUILT" >"$release/share/plasma-ambient/BUILT_HERE"
 echo "staged"
 )sh";
 
@@ -466,20 +468,96 @@ private Q_SLOTS:
 
     void withoutServicesTheReleaseWaitsForItsNextStart()
     {
-        // services.json, and no suite that knows the service: the person starts it.
-        writeFile(data() + u"/services.json"_s, "{}");
+        // The installer wrote down that nobody runs it, and there is no suite: the person starts
+        // it.
+        writeFile(data() + u"/services.json"_s, R"({"backend": "none"})");
         m_config.suite = m_dir->path() + u"/bigscreen-suite"_s;
         latest(u"v0.3.0"_s);
         answers(u"0.2.0"_s);
         QCOMPARE(update().code, 0);
         QCOMPARE(record().result, u"Updated to v0.3.0; it runs when Ambient is started again"_s);
         QCOMPARE(current(), release(u"0.3.0"_s));
-        // One that hangs is not waited for.
-        writeFile(m_config.suite, "#!/bin/sh\nexec sleep 30\n", true);
-        m_config.suiteTimeoutMs = 200;
+        // A suite that came later and does not know it.
+        writeFile(m_config.suite, "#!/bin/sh\necho '{\"load\": \"not-found\"}'\nexit 4\n", true);
         latest(u"v0.4.0"_s);
         QCOMPARE(update().code, 0);
         QCOMPARE(current(), release(u"0.4.0"_s));
+        QCOMPARE(m_ambient->requests.size(), 0);
+    }
+
+    void aSuiteThatDoesNotSayIsNotGoodNews_data()
+    {
+        QTest::addColumn<QByteArray>("services");
+        QTest::addColumn<QByteArray>("suite");
+        const QByteArray bySuite = R"({"backend": "suite"})";
+        const QByteArray byNobody = R"({"backend": "none"})";
+        const QByteArray loaded = "echo '{\"load\": \"loaded\", \"active\": \"waiting\"}'\n";
+        const QByteArray unknown = "echo '{\"load\": \"not-found\"}'\n";
+        QTest::newRow("gone") << bySuite << ""_ba;
+        QTest::newRow("gone, older record") << "{}"_ba << ""_ba;
+        QTest::newRow("gone, damaged record") << "{"_ba << ""_ba;
+        QTest::newRow("forgot the service") << bySuite << unknown + "exit 4\n";
+        QTest::newRow("garbled") << bySuite << "echo waiting\n"_ba;
+        QTest::newRow("garbled, by nobody") << byNobody << "echo not-found\nexit 4\n"_ba;
+        QTest::newRow("failed") << bySuite << loaded + "exit 1\n";
+        QTest::newRow("failed, by nobody") << byNobody << unknown + "exit 1\n";
+        QTest::newRow("hangs") << bySuite << loaded + "exec sleep 30\n";
+        QTest::newRow("hangs, by nobody") << byNobody << unknown + "exec sleep 30\n";
+    }
+
+    void aSuiteThatDoesNotSayIsNotGoodNews()
+    {
+        QFETCH(const QByteArray, services);
+        QFETCH(const QByteArray, suite);
+        writeFile(data() + u"/services.json"_s, services);
+        m_config.suite = m_dir->path() + u"/bigscreen-suite"_s;
+        m_config.suiteTimeoutMs = 500;
+        if (!suite.isEmpty())
+            writeFile(m_config.suite, "#!/bin/sh\n" + suite, true);
+        // The release does not answer: the one before is back, and it is not tried again.
+        latest(u"v0.3.0"_s);
+        answers(u"0.2.0"_s);
+        QCOMPARE(update().code, 1);
+        QCOMPARE(current(), release(u"0.2.0"_s));
+        QCOMPARE(record().result, u"v0.3.0 did not start; back to 0.2.0"_s);
+        QCOMPARE(badTags(), QStringList { u"v0.3.0"_s });
+        // One that does answer needs nobody to speak for it.
+        latest(u"v0.4.0"_s);
+        answers(u"0.4.0"_s);
+        QCOMPARE(update().code, 0);
+        QCOMPARE(record().result, u"Updated to v0.4.0"_s);
+    }
+
+    void aReleaseThatCannotBeUsedHereIsNotCalledADownload()
+    {
+        latest(u"v0.3.0"_s);
+        m_config.environment.insert(u"STUB_GET_REPORT"_s,
+            u"the released programs cannot be used (they need Qt 7), and cmake is needed to build it. Install the tools once: apk add cmake"_s);
+        const Result result = update();
+        QCOMPARE(result.code, 1);
+        const QString why
+            = u"cannot be installed here: "_s + m_config.environment.value(u"STUB_GET_REPORT"_s);
+        QCOMPARE(record().result, u"v0.3.0 "_s + why);
+        QCOMPARE(result.err,
+            u"plasma-ambient: Plasma Ambient 0.3.0 "_s + why + u"; nothing was switched.\n"_s);
+        QCOMPARE(badTags(), QStringList()); // tried again when the tools may be there
+    }
+
+    void aReleaseBuiltHereIsSaid()
+    {
+        latest(u"v0.3.0"_s);
+        answers(u"0.3.0"_s);
+        m_config.environment.insert(u"STUB_GET_BUILT"_s, u"they need Qt 7"_s);
+        m_ambient->state = u"running"_s;
+        QCOMPARE(update().code, 0);
+        const QString built
+            = u"; built here, because the released programs cannot be used (they need Qt 7)"_s;
+        QCOMPARE(record().result, u"v0.3.0 is staged, waiting until nothing is showing"_s + built);
+        // Also when it is switched to by a later run.
+        m_ambient->state = u"idle"_s;
+        const Result result = update();
+        QCOMPARE(record().result, u"Updated to v0.3.0"_s + built);
+        QVERIFY(result.out.endsWith(u"is updated to 0.3.0"_s + built + u".\n"_s));
     }
 
     void absentServiceCountsAsIdle()

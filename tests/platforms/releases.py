@@ -3,10 +3,12 @@
     0.0.0   the release files of this commit, as ci/package.sh made them
     9.0.0   the same source, newer, with programs built on this system
     9.0.1   newer still, and broken: it passes its self-check and ends as soon as it is started
+    9.0.2   newer still, and worse: it takes its name on the bus, which is when systemd calls it
+            started, and ends a second later, every time
     0.8.0   (fedora) the release televisions have now, as published
 
 and suite.pyz, the suite's released program with 0.0.0 in its tested set. Where the published programs
-cannot run (alpine), 9.0.0 and 9.0.1 carry them all the same, so that they have to be passed over."""
+cannot run (alpine), the three carry them all the same, so that they have to be passed over."""
 
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "plasma-ambient"
-NEW, BROKEN = "9.0.0", "9.0.1"
+NEW, BROKEN, CRASHING = "9.0.0", "9.0.1", "9.0.2"
 # Added to the source's CMakeLists.txt: what is installed as the service is this script.
 ENDS = r"""
 file(WRITE ${PROJECT_BINARY_DIR}/ends "#!/bin/sh
@@ -31,6 +33,28 @@ echo 'broken on purpose' >&2
 exit 3
 ")
 install(PROGRAMS ${PROJECT_BINARY_DIR}/ends DESTINATION bin RENAME plasma-ambient-service)
+"""
+# Its src/service/main.cpp.
+CRASHES = r"""
+#include "app.h"
+
+#include <QCoreApplication>
+#include <QDBusConnection>
+
+#include <cstring>
+#include <unistd.h>
+
+int main(int argc, char **argv)
+{
+    for (int i = 1; i < argc; i++)
+        if (std::strcmp(argv[i], "--self-check") == 0)
+            return ambient::run(argc, argv);
+    QCoreApplication app(argc, argv);
+    if (!QDBusConnection::sessionBus().registerService(QStringLiteral("org.bigscreen.Ambient")))
+        return 4;
+    sleep(1);
+    _exit(3);
+}
 """
 
 
@@ -64,6 +88,8 @@ def make(version: str, inputs: Path, out: Path, work: Path, suite: Path, build: 
     if version == BROKEN:
         with (source / "CMakeLists.txt").open("a") as file:
             file.write(ENDS)
+    if version == CRASHING:
+        (source / "src/service/main.cpp").write_text(CRASHES)
     pack(source, release / f"{NAME}-{version}-source.tar.gz")
     tree = work / f"{NAME}-{version}-x86_64"
     if build:
@@ -112,7 +138,7 @@ def main(platform: str, inputs: Path, out: Path) -> None:
         shutil.copytree(inputs / "before", out / "0.8.0")
     shutil.copy(inputs / "suite/bigscreen_probe.py", out)
     with tempfile.TemporaryDirectory() as work:
-        for version in (NEW, BROKEN):
+        for version in (NEW, BROKEN, CRASHING):
             make(version, inputs, out, Path(work), suite, build=platform != "alpine")
     pinned(suite, out)
     run("chmod", "-R", "a+rX", out)

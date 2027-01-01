@@ -304,8 +304,11 @@ class Life:
         assert "plasma-bigscreen-suite/releases/latest/download/get.sh" in said
         built = "Building Plasma Ambient" in said
         assert built == (self.platform == "alpine"), "built here only where the prebuilt programs do not fit"
+        why = self.data / f"current/share/{NAME}/BUILT_HERE"
+        assert why.exists() == built, "a release built here says so"
         if built:
             assert "they do not fit this system" in said
+            assert "they do not fit this system" in why.read_text()
         assert self.current() == "0.0.0"
         self.no_units()
         by_hand = subprocess.Popen([self.data / "current/bin/plasma-ambient-service"],
@@ -415,16 +418,44 @@ class Life:
         self.server.latest = "9.0.0"
         assert "updated to 9.0.0" in self.update(0)
         self.runs("9.0.0")
-        assert self.record() == "Updated to v9.0.0"
+        record = self.record()
+        assert record.startswith("Updated to v9.0.0")
+        # Where the released programs do not fit, the update built them, and the record says it.
+        here = "; built here, because the released programs cannot be used (they do not fit this system: "
+        assert record.startswith("Updated to v9.0.0" + here) == (self.platform == "alpine"), record
+        assert self.platform == "alpine" or record == "Updated to v9.0.0", record
         assert sorted(p.name for p in (self.data / "releases").iterdir()) == ["0.0.0", "9.0.0"]
         assert not self.updates_on(), "an update does not turn on what was turned off"
         self.settings_are_untouched()
 
+    def crashing_upgrade(self) -> None:
+        """9.0.2 takes its name on the bus and ends, again and again: what runs the services stops
+        trying, and 9.0.0 has to run again all the same, at once and for good."""
+        files = self.system_files()
+        self.server.latest = "9.0.2"
+        said = self.update(1)
+        assert "going back to 9.0.0" in said and "going back failed" not in said, said
+        self.runs("9.0.0")
+        assert self.record() == "v9.0.2 did not start; back to 9.0.0"
+        if self.systemd:
+            ended = self.run("journalctl", "--user", "--no-pager", "-o", "cat", "-u", SERVICE)
+            assert "Start request repeated too quickly" in ended, "it did not reach the unit's limit"
+        process = self.process()
+        time.sleep(10)
+        assert process and self.process() == process, "9.0.0 did not stay up"
+        self.runs("9.0.0")
+        assert self.system_files() == files
+        self.settings_are_untouched()
+
+    def process(self) -> str:
+        """The process that has Ambient's name on the bus."""
+        return self.run("dbus-send", "--session", "--print-reply=literal", "--dest=org.freedesktop.DBus",
+                        "/org/freedesktop/DBus", "org.freedesktop.DBus.GetConnectionUnixProcessID",
+                        "string:org.bigscreen.Ambient").split()[-1]
+
     def failed_upgrade(self) -> None:
         """9.0.1 passes its self-check and does not stay up: 9.0.0 is back, and 9.0.1 not tried again."""
         files = self.system_files()
-        if self.systemd:
-            time.sleep(60)  # the unit may start five times a minute, and the steps before count
         self.server.latest = "9.0.1"
         said = self.update(1)
         assert "going back to 9.0.0" in said, said
@@ -451,7 +482,7 @@ class Life:
             "unknown": [self.nothing_to_build_with, *alone],
         }[self.platform]
         return [self.static_check, *first, self.install, self.install_again, self.status, self.upgrade,
-                self.failed_upgrade, self.uninstall]
+                self.failed_upgrade, self.crashing_upgrade, self.uninstall]
 
     def logs(self) -> None:
         for log in [*(self.home / ".local/share/bigscreen-suite/state/log").glob("*.log"), self.work / "kwin.log"]:

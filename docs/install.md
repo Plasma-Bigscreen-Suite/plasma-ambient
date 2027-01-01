@@ -60,13 +60,23 @@ because a shell (in a container, over ssh) does not reach the user manager.
 
 How the installer decides, in this order:
 
-1. `BIGSCREEN_SERVICE_BACKEND`, which the suite sets when it runs the installer: `systemd-user`,
+1. `~/.config/systemd/user/plasma-ambient.service` exists: systemd, whatever the suite found out.
+   When the suite names something else in `BIGSCREEN_SERVICE_BACKEND`, the installer refuses and
+   changes nothing, unless you asked for the move (below).
+2. `BIGSCREEN_SERVICE_BACKEND`, which the suite sets when it runs the installer: `systemd-user`,
    `none`, or anything else for "the suite does it".
-2. `~/.config/systemd/user/plasma-ambient.service` exists: systemd.
 3. `services.json` exists and the suite knows the service: the suite.
 4. `systemctl --user show-environment` succeeds: systemd.
 5. `bigscreen-suite service status` gives an answer: the suite.
 6. Otherwise nothing runs the services.
+
+A switch to another release (`--activate`, which the updater uses) does not decide again: unit files
+mean systemd, and else `services.json` says in `backend` whether the suite runs the services (`suite`)
+or nobody does (`none`).
+
+To take the services from systemd on purpose, say so to the suite:
+`BIGSCREEN_SUITE_SERVICE_BACKEND=auto bigscreen-suite install`, or the exact name of what shall run
+them instead of `auto` (`none` only by its name). The units are disabled before they are removed.
 
 Off systemd no unit and no D-Bus activation file is written. `~/.local/share/plasma-ambient/services.json`
 describes the services instead (the suite's `docs/contracts.md`, section 19); it is also how the
@@ -109,6 +119,10 @@ login). It:
 5. checks that the new service answers with the new version within 30 seconds, and if it does not,
    switches back to the previous release and does not try that version again.
 
+Where the released programs do not fit the system and the tools to build it are installed, the update
+builds the release from source by itself, at night too; the record says "built here" and why. Without
+the tools nothing is switched, and the record says what to install.
+
 While a release waits, the service also starts the update when the computer wakes from suspend and
 when something that was asked for stops showing (at most once in ten minutes), so it is switched to
 at the first of these moments. A failed try because the network is not up is made again, up to four
@@ -125,7 +139,8 @@ systemd: `bigscreen-suite service auto-update plasma-ambient-update.timer on`).
 
 Without systemd the update is the same, and the suite runs it at the same times. A release that is
 installed while nobody is logged in starts at the next login; until then it cannot be checked, so it
-is kept.
+is kept. That takes the suite's word: when the suite does not answer, the release has to, or the
+previous one comes back.
 
 ## Uninstall
 

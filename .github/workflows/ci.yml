@@ -212,6 +212,7 @@ jobs:
         fedora_status
         fedora_upgrade
         fedora_failed_upgrade
+        fedora_crashing_upgrade
         fedora_uninstall
 
   # musl and busybox, no systemd: the prebuilt programs must be passed over and the source built.
@@ -236,6 +237,7 @@ jobs:
         alpine_status
         alpine_upgrade
         alpine_failed_upgrade
+        alpine_crashing_upgrade
         alpine_uninstall
 
   # A system nobody described: its os-release is nonsense, it has no package manager and no systemd.
@@ -260,6 +262,7 @@ jobs:
         unknown_status
         unknown_upgrade
         unknown_failed_upgrade
+        unknown_crashing_upgrade
         unknown_uninstall
 
   report:
@@ -268,7 +271,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@latest
+    uses: shreyasajj/ci/.github/workflows/report.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
     with:
       # A level that ran no test, or an expected test that skipped itself, fails.
       strict-results: true

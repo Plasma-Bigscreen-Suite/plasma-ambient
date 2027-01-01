@@ -25,6 +25,10 @@ RECORDING = SOURCE / "tests/fixtures/systemd-0.8.0.json"
 # The one new call: a first install asks whether the user manager answers. It changes nothing.
 QUESTION = "systemctl --user show-environment"
 # The one new file, in Ambient's own folder: what this release needs, for the suite's `doctor`.
+# The one call more when the updater switches or goes back: starts by hand count for the unit's limit
+# too, and a release that ended again and again must not keep the one before from starting.
+RESET = "systemctl --user reset-failed plasma-ambient.service"
+RESTART = "systemctl --user restart plasma-ambient.service"
 NEEDS = ".local/share/plasma-ambient/requirements.json"
 
 
@@ -87,7 +91,21 @@ class SystemdUnchanged(unittest.TestCase):
             with self.subTest(step):
                 needs = now[step]["files"].pop(NEEDS, None)
                 self.assertEqual(needs is None, step == "uninstall")
+                calls = now[step]["calls"]
+                if step in ("activate", "go back"):
+                    self.assertEqual(calls.count(RESET), 1)
+                    self.assertEqual(calls.index(RESET) + 1, calls.index(RESTART))
+                    calls.remove(RESET)
                 self.assertEqual(now[step], before)
+
+    def test_a_reset_that_fails_ends_nothing(self) -> None:
+        self.tv.run(self.tv.release("1.0.0"))
+        (self.tv.path / "systemctl").unlink()
+        write(self.tv.path / "systemctl", '#!/bin/sh\necho "systemctl $*" >>"$STUB_LOG"\n'
+              'case "$*" in *reset-failed*) echo no such unit >&2; exit 1 ;; esac\n', 0o755)
+        done = self.tv.run(self.tv.data / "current/share/plasma-ambient/install.sh", "--activate", "1.0.0")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(self.tv.logged("systemctl")[-2:], [RESET, RESTART])
 
     def test_the_recording_is_of_a_television(self) -> None:
         # So that an empty recording cannot pass for "the same".

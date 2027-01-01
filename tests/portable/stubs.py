@@ -17,7 +17,7 @@ SOURCE = Path(__file__).resolve().parents[2]
 PACKAGING = SOURCE / "packaging"
 STUBS = SOURCE / "tests/fixtures/stubs"
 TOOLS = (
-    "sh awk cat cp cut dirname grep gzip head ln mkdir mktemp mv nproc od readlink rm sed tail tar tr"
+    "sh awk cat cp cut dirname grep gzip head ln mkdir mktemp mv nproc od readlink rm rmdir sed tail tar tr"
 ).split()
 
 # The suite's command as far as a component sees it (`service`), as a script that logs what it is

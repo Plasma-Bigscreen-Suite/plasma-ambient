@@ -8,11 +8,21 @@ namespace ambient {
 
 using namespace Qt::StringLiterals;
 
-SuiteUnit parseSuiteUnit(const QByteArray &json)
+SuiteUnit parseSuiteUnit(int code, const QByteArray &json)
 {
     const QJsonObject object = QJsonDocument::fromJson(json).object();
-    return { object.value("load"_L1).toString() == "loaded"_L1, object.value("enabled"_L1).toBool(),
-        object.value("active"_L1).toString() };
+    const QString load = object.value("load"_L1).toString();
+    SuiteUnit unit;
+    unit.installed = load == "loaded"_L1 && (code == 0 || code == 3); // up, or not up
+    unit.missing = load == "not-found"_L1 && code == 4;
+    unit.enabled = object.value("enabled"_L1).toBool();
+    unit.active = object.value("active"_L1).toString();
+    return unit;
+}
+
+bool startedByHand(const QByteArray &json)
+{
+    return QJsonDocument::fromJson(json).object().value("backend"_L1).toString() == "none"_L1;
 }
 
 QString suiteCommand()
