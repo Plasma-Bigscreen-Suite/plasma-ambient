@@ -16,8 +16,8 @@
 #
 # Whether prebuilt binaries fit is read from the files (fits.awk) before any of them is run. What
 # runs the services is found out by choose_services below: unit files that are there stay in use, and
-# else the suite says it with BIGSCREEN_SERVICE_BACKEND (its docs/contracts.md, section 19). No distribution is asked for by
-# name: package managers only word the instructions this prints.
+# else the suite says it with BIGSCREEN_SERVICE_BACKEND (its docs/contracts.md, section 19). No
+# distribution is asked for by name: package managers only word the instructions this prints.
 set -eu
 
 usage() {
@@ -177,7 +177,7 @@ choose_services() {
         case "$wanted:${BIGSCREEN_SUITE_SERVICE_BACKEND:-}" in
             systemd-user:* | :*) ;;
             "$wanted:$wanted") leaving=1 ;;
-            none:*) leaving=0 wanted=refused ;;
+            none:*) wanted=refused ;;
             *:auto) leaving=1 ;;
             *) wanted=refused ;;
         esac
@@ -284,7 +284,8 @@ render() {
         folder=$(printf '%s' "$data" | sed -e 's/[\\"]/\\&/g' | sed -e 's/[\\&|]/\\&/g')
         sed -e "s|@DATA@|$folder|g" -e "s|@BACKEND@|$services|" "$share/services.json.in" >"$data/services.json.new"
         replace "$data/services.json.new" "$data/services.json"
-        # Units that systemd gave up (leave_systemd) are not used, and D-Bus could start the service through them only.
+        # Units that systemd gave up (leave_systemd) are not used, and D-Bus could start the service
+        # through them only.
         rm -f "$units/plasma-ambient.service" "$units/plasma-ambient-update.service" \
             "$units/plasma-ambient-update.timer" "$dbus_dir/org.bigscreen.Ambient.service"
     fi
