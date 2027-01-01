@@ -20,6 +20,7 @@ add_library(ambient_core STATIC
     scenery.cpp
     scenic.cpp
     settings.cpp
+    suiteservice.cpp
     updaterecord.cpp
     viewmodel.cpp
 )

@@ -28,7 +28,7 @@ if [ "$ID" = fedora ]; then
     # make: what CMake uses in a source install on the television, where Ninja need not be there.
     packages="gcc-c++ cmake make ninja-build pkgconf-pkg-config wayland-devel qt6-qtbase-devel
         qt6-qtdeclarative-devel qt6-qtwayland-devel qt6-qtmultimedia dbus-daemon dbus-tools
-        python3-pip git findutils tar gzip"
+        python3-pip git findutils tar gzip gawk coreutils"
     ! has test || packages="$packages mesa-dri-drivers dejavu-sans-fonts openssl curl"
     ! has contract || packages="$packages python3.12"
     ! has lint || packages="$packages ShellCheck"

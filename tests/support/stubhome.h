@@ -92,7 +92,9 @@ inline QString makeReleaseTree(const QString &dir, const QString &version, const
         "#!/bin/sh\necho \"cli " + version.toUtf8() + " $*\" >>\"$STUB_LOG\"\n", true);
     writeFile(share + QStringLiteral("/BUILD_INFO"),
         "version=" + version.toUtf8() + "\nqt=" + qt.toUtf8() + "\narch=" + arch.toUtf8() + "\n");
-    for (const QString &script : { QStringLiteral("install.sh"), QStringLiteral("get.sh") })
+    for (const QString &script :
+        { QStringLiteral("install.sh"), QStringLiteral("get.sh"), QStringLiteral("fits.awk"),
+            QStringLiteral("services.json.in"), QStringLiteral("capabilities.toml") })
         QFile::copy(sourceDir() + QStringLiteral("/packaging/") + script, share + u'/' + script);
     for (const QString &sub :
         { QStringLiteral("systemd"), QStringLiteral("dbus"), QStringLiteral("applications") }) {
@@ -118,7 +120,7 @@ public:
             QStringLiteral("tr"), QStringLiteral("head"), QStringLiteral("tail"),
             QStringLiteral("grep"), QStringLiteral("dirname"), QStringLiteral("mktemp"),
             QStringLiteral("tar"), QStringLiteral("gzip"), QStringLiteral("sha256sum"),
-            QStringLiteral("nproc") };
+            QStringLiteral("nproc"), QStringLiteral("awk"), QStringLiteral("od") };
         for (const QString &tool : tools) {
             const QString real = QStandardPaths::findExecutable(tool);
             if (!real.isEmpty())
@@ -135,6 +137,8 @@ public:
         env.insert(QStringLiteral("STUB_LOG"), logPath());
         env.insert(QStringLiteral("STUB_QT"), QStringLiteral("6.11.1"));
         env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+        // No library of the computer the tests run on.
+        env.insert(QStringLiteral("BIGSCREEN_SUITE_LIBDIRS"), root() + QStringLiteral("/tmp"));
         writeFile(logPath(), QByteArray());
     }
 

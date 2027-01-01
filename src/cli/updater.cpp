@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUuid>
 
@@ -188,6 +189,32 @@ bool healthy(const UpdaterConfig &config, QDBusConnection bus, const QString &ve
     }
 }
 
+// Why a release that was switched to does not run yet, though nothing is wrong: without systemd
+// nobody may be logged in, or nothing here starts services. Empty: it has to answer, because it was
+// started or because nobody could say that it was not.
+QString startsLater(const UpdaterConfig &config)
+{
+    const QString services = config.dataDir + u'/' + QLatin1String(kServicesFile);
+    if (!QFileInfo::exists(services))
+        return { };
+    QProcess process;
+    process.setProcessEnvironment(config.environment);
+    process.start(
+        config.suite, { u"service"_s, u"status"_s, u"plasma-ambient.service"_s, u"--json"_s });
+    const bool ended = process.waitForFinished(config.suiteTimeoutMs);
+    if (!ended)
+        process.kill();
+    process.waitForFinished();
+    const SuiteUnit service
+        = parseSuiteUnit(ended ? process.exitCode() : -1, process.readAllStandardOutput());
+    if (service.installed && service.active == u"waiting"_s)
+        return u"; it starts at the next login"_s;
+    // Only where the installer wrote down that nobody runs it, and no suite says otherwise.
+    if ((service.missing || !QFileInfo::exists(config.suite)) && startedByHand(readSmall(services)))
+        return u"; it runs when Ambient is started again"_s;
+    return { };
+}
+
 } // namespace
 
 UpdaterConfig UpdaterConfig::fromEnvironment()
@@ -254,31 +281,46 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
         QProcessEnvironment environment = config.environment;
         environment.insert(u"PLASMA_AMBIENT_VERSION"_s, tag);
         environment.insert(u"PLASMA_AMBIENT_RELEASES"_s, config.releases.toString());
+        // Where the installer says why the release cannot be used here; a download that fails
+        // leaves nothing there.
+        const QTemporaryDir scratch;
+        const QString report = scratch.filePath(u"report"_s);
+        environment.insert(u"PLASMA_AMBIENT_REPORT"_s, report);
         if (runScript(config, current + u"/share/plasma-ambient/get.sh"_s, { u"--stage-only"_s },
                 environment, out)
             != 0) {
-            err << "plasma-ambient: Plasma Ambient " << version
-                << " could not be downloaded; nothing was switched.\n";
-            return finish(1, u"%1 could not be downloaded"_s.arg(tag));
+            const QString why = QString::fromUtf8(readSmall(report)).simplified();
+            const QString what = why.isEmpty() ? u"could not be downloaded"_s
+                                               : u"cannot be installed here: "_s + why;
+            err << "plasma-ambient: Plasma Ambient " << version << ' ' << what
+                << "; nothing was switched.\n";
+            return finish(1, tag + u' ' + what);
         }
     }
+    // A release that had to be built here took its time and this computer's tools: that is said.
+    QString built
+        = QString::fromUtf8(readSmall(target + u"/share/plasma-ambient/BUILT_HERE"_s)).simplified();
+    if (!built.isEmpty())
+        built = u"; built here, because the released programs cannot be used (%1)"_s.arg(built);
 
     // 4. Switch only while nothing asked for is on screen.
     if (!maySwitch(bus)) {
         out << "Plasma Ambient " << version << " is ready; it will switch when Ambient is idle.\n";
         record.staged = tag;
         record.reason = QString::fromLatin1(kWaitReason);
-        return finish(0, u"%1 is staged, %2"_s.arg(tag, record.reason));
+        return finish(0, u"%1 is staged, %2%3"_s.arg(tag, record.reason, built));
     }
     record.staged.clear();
 
     // 5, 6. Switch with the new release's installer and check that it answers.
     if (runScript(config, target + u"/share/plasma-ambient/install.sh"_s,
             { u"--activate"_s, version }, config.environment, out)
-            == 0
-        && healthy(config, bus, version)) {
-        out << "Plasma Ambient is updated to " << version << ".\n";
-        return finish(0, u"Updated to "_s + tag);
+        == 0) {
+        const QString later = startsLater(config);
+        if (!later.isEmpty() || healthy(config, bus, version)) {
+            out << "Plasma Ambient is updated to " << version << later << built << ".\n";
+            return finish(0, u"Updated to "_s + tag + later + built);
+        }
     }
 
     // 7. Back to the release that worked, and do not try this one again.

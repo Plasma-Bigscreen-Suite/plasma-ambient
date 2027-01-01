@@ -23,7 +23,18 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - Wayland is spoken only in `src/service/waylandidlenotifier.cpp`, through
   `QWaylandClientExtensionTemplate`.
 - No logic in QML: views show what `ViewBridge` and `SettingsController` expose.
-- Nothing spawns a process except the updater (`src/cli/updater.cpp`) and the installer scripts.
+- Nothing spawns a process except the updater (`src/cli/updater.cpp`), the installer scripts, and,
+  only where systemd does not run the services, `src/service/updateunits.cpp` (`bigscreen-suite
+  service`). What runs the services is behind `UpdateUnits`; nothing else asks systemd or the suite.
+- On systemd the installer writes and calls what release 0.8.0 did (`tests/fixtures/systemd-0.8.0.json`,
+  recorded from it; `tests/portable/test_systemd_unchanged.py`, which also lists what is different on purpose).
+  Change that on purpose only.
+- What runs the services of an installation stays: unit files mean systemd, whatever the suite or the
+  environment says, until the person asks for the move. What nobody could find out is never good news
+  (`startsLater` in `updater.cpp`).
+- A prebuilt program is run only after `packaging/fits.awk` has read it and found that it fits.
+  `get.sh`, `install.sh` and `fits.awk` need a POSIX shell, awk and od, curl, tar and sha256sum or
+  shasum, with the options busybox has; no Python. No script asks for a distribution's name.
 - The Immich key is never logged, never returned over D-Bus and never settable from D-Bus, the
   command line or a link. URLs are redacted in logs (`redactUrl`). TLS verification stays on.
 - Scenic pictures come only from Commons and NASA with a licence on the allow-list
@@ -36,7 +47,8 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - Test hooks (`PLASMA_AMBIENT_IDLE_FIFO`) build only with `AMBIENT_TEST_HOOKS=ON`; releases are
   built without, and `ci/package.sh` fails if one is found.
 - A test that starts a compositor does so only through `tests/integration/test_idle_compositor.sh`,
-  which gives it fresh `HOME`, `XDG_RUNTIME_DIR` and XDG folders and refuses to start otherwise.
+  which gives it fresh `HOME`, `XDG_RUNTIME_DIR` and XDG folders and refuses to start otherwise, or
+  in a container of its own (`tests/platforms/run.sh`).
 - Coverage is 100% of `src/`, combined over the unit, component and integration levels. There are
   no exclusions; if one is ever needed it goes in `ci/gcovr.cfg` with its reason.
 - Every merge to `main` is released and installed unattended on televisions by the nightly update.
@@ -71,12 +83,22 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   window. Component tests with fakes on a private bus.
 - `src/cli`: the command line, link handler and updater.
 - `qml`: the views, compiled into the service.
-- `packaging`: `install.sh`, `get.sh`, the systemd user units, the D-Bus activation file and the
+- `packaging`: `install.sh`, `get.sh`, `fits.awk` (do prebuilt programs fit this system),
+  `services.json.in` (the services where systemd does not run them), `capabilities.toml` (what
+  building needs, by package manager), `requirements.json` (what Ambient needs, for the suite's
+  `doctor`; complete, because the suite then ignores its own), the systemd user units, the D-Bus activation file and the
   desktop files.
 - `tests/{unit,component,integration}`, `tests/support` (fakes, `StubHome`), `tests/fixtures`
   (recorded Commons and NASA answers, Immich answers written from its OpenAPI schema, installer
   stubs).
+- `tests/portable`: the installer scripts where something of a television is missing, in Python with
+  its standard library only; they are component tests and also run by themselves.
+- `tests/platforms`: a whole life of the release files in containers of their own: Fedora with
+  systemd, Alpine, and a system nobody described (`run.sh`; it needs docker).
 - `ci`: setup, per-level runs, the contract kit, packaging and its verification, tool pins.
+  `artifacts.py` makes the release's `artifacts.json` from the built files and has the suite's own
+  code (`suite.txt`) check it, `services.json`, `requirements.json` and
+  `capabilities.toml`.
 
 ## Commands
 

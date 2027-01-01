@@ -69,6 +69,11 @@ configure_file(packaging/BUILD_INFO.in ${PROJECT_BINARY_DIR}/BUILD_INFO @ONLY)
 install(TARGETS plasma-ambient-service plasma-ambient RUNTIME DESTINATION bin)
 install(FILES ${PROJECT_BINARY_DIR}/BUILD_INFO DESTINATION share/plasma-ambient)
 install(PROGRAMS packaging/install.sh packaging/get.sh DESTINATION share/plasma-ambient)
+# fits.awk: whether prebuilt programs fit a system; services.json.in: the services where systemd is
+# not what runs them; capabilities.toml: what building needs, by package manager; requirements.json:
+# what the suite is told that Ambient needs.
+install(FILES packaging/fits.awk packaging/services.json.in packaging/capabilities.toml packaging/requirements.json
+    DESTINATION share/plasma-ambient)
 install(DIRECTORY packaging/systemd packaging/dbus packaging/applications
     DESTINATION share/plasma-ambient)
 

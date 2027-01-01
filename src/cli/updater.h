@@ -1,8 +1,10 @@
 // plasma-ambient update: finds the latest release, stages it beside the running one with the
 // installed get.sh, switches only while Ambient is idle, checks that the new service answers and
-// goes back to the previous release when it does not. The file work is in the shell scripts; the
-// decisions are here.
+// goes back to the previous release when it does not. The file work is in the shell scripts, which
+// also know what runs the service (systemd or the suite); the decisions are here.
 #pragma once
+
+#include "suiteservice.h"
 
 #include <QDBusConnection>
 #include <QProcessEnvironment>
@@ -18,9 +20,11 @@ struct UpdaterConfig {
     QString runningVersion; // the version this program was built as
     QProcessEnvironment environment; // for get.sh and install.sh
     QString shell = QStringLiteral("sh");
+    QString suite = suiteCommand(); // asked how the service is, where systemd does not run it
     int requestTimeoutMs = 20000;
     int healthTimeoutMs = 30000;
     int healthPollMs = 1000;
+    int suiteTimeoutMs = 60000;
     int scriptTimeoutMs = 60 * 60 * 1000; // a source build takes minutes, not hours
 
     // The installed layout: PLASMA_AMBIENT_RELEASES or GitHub, ~/.local/share/plasma-ambient.
