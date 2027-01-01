@@ -1,6 +1,13 @@
-# An outage drill, once a month and on demand: everything a pull request waits for (ci.yml), with
-# KDE neon's servers out of reach. It fails when something those checks need comes from there
-# again. (neon-live.yml is the other side: the tests on neon's packages.)
+# An outage drill, once a month and on demand: the jobs every pull request waits for (ci.yml), with
+# KDE neon's servers out of reach. It fails when something they need comes from there again.
+# (neon-live.yml is the other side: the tests on neon's packages.) Reports only.
+#
+# The jobs are ci.yml's, without the compiler cache, which could stand in for a download
+# (tests/unit/test_outage_drill.py keeps them the same). They are not a call of ci.yml, which would
+# need this run to grant its release job `contents: write`. The report has another job id, so that
+# a drill on a branch cannot answer for the required check of its pull request.
+#
+# The platform containers get the same unreachable hosts from tests/platforms/run.sh.
 name: KDE neon outage drill
 
 on:
@@ -15,17 +22,224 @@ concurrency:
 permissions: {}
 
 jobs:
-  drill:
-    # A called workflow may not ask for more than its caller allows, and this is checked for jobs
-    # that never run too: ci.yml's `publish` asks to write contents, its `report` to read actions.
-    # `publish` and the other release jobs run on pushes only, which this workflow has not, and
-    # every job that does run declares read access of its own.
+  ci:
     permissions:
-      contents: write
-      actions: read
-    uses: ./.github/workflows/ci.yml
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
     with:
-      blackhole-hosts: |
+      blackhole-hosts: &neon |
         archive.neon.kde.org
         origin.archive.neon.kde.org
         files.kde.org
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      bootstrap: dnf -y -q install git python3 bash
+      setup-lint: sh ci/setup.sh lint
+      setup: sh ci/setup.sh test kwin ccache
+      combine-levels: unit component integration
+      workflow-policy: true
+      lint: |
+        clang-format: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
+        shellcheck: git ls-files '*.sh' | xargs shellcheck
+        qmllint: sh ci/qmllint.sh
+      forbid-hosts: |
+        neon.kde.org
+        files.kde.org
+        .github/workflows/neon-live.yml
+        ci/neon-live.sh
+      forbid-hosts-allow: |
+        .github/workflows/neon-live.yml
+        .github/workflows/neon-outage.yml
+        ci/neon-live.sh
+      unit: sh ci/run-level.sh unit
+      component: sh ci/run-level.sh component
+      integration: sh ci/run-level.sh integration
+      expected-unit: &unit-tests |
+        unit_burnin
+        unit_cacheindex
+        unit_cliargs
+        unit_commands
+        unit_drift
+        unit_endpoints
+        unit_immich
+        unit_licence
+        unit_media
+        unit_motion
+        unit_motionguard
+        unit_nowplaying
+        unit_offline
+        unit_outage_drill
+        unit_playlist
+        unit_policy
+        unit_protocol
+        unit_resolution
+        unit_scenery
+        unit_scenic
+        unit_settings
+        unit_suiteservice
+        unit_updaterecord
+        unit_viewmodel
+      expected-component: &component-tests |
+        test_activation
+        test_aerialcover
+        test_ambientwindow
+        test_bridgeclient
+        test_cli
+        test_controller
+        test_dbusendpoint
+        test_dbusinhibitions
+        test_fifoidlesource
+        test_fits
+        test_httpclient
+        test_idleprobe
+        test_immichclient
+        test_inhibitionwatcher
+        test_installer
+        test_lockwatcher
+        test_mediacache
+        test_motionscenery
+        test_mpriswatcher
+        test_namewatcher
+        test_offlinestore
+        test_peerwatcher
+        test_portable_install
+        test_scenethumbnails
+        test_scenicclient
+        test_servicecli
+        test_settingscontroller
+        test_settingsstore
+        test_slideshow
+        test_songline
+        test_streamrelay
+        test_systemd_unchanged
+        test_updater
+        test_updates
+        test_videounavailable
+      expected-integration: |
+        integration_idle
+        test_endtoend
+
+  contract:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      blackhole-hosts: *neon
+      name: contract
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      bootstrap: dnf -y -q install git python3 bash
+      setup: sh ci/setup.sh test contract ccache
+      integration: sh ci/run-level.sh contract
+      expected-integration: test_contract.py
+
+  qt-release:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      blackhole-hosts: *neon
+      name: qt-release
+      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      env: |
+        QT_SDK=/opt/qt/6.8.3/gcc_64
+        CCACHE_IGNOREOPTIONS=-fprofile-update=atomic
+      setup: sh ci/setup.sh test sdk ccache
+      combine-levels: unit component
+      unit: sh ci/run-level.sh unit
+      component: sh ci/run-level.sh component
+      expected-unit: *unit-tests
+      expected-component: *component-tests
+      timeout-minutes: 45
+
+  package:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      blackhole-hosts: *neon
+      version: 0.0.0
+      artifact: package-files
+
+  fedora:
+    needs: package
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      blackhole-hosts: *neon
+      name: fedora
+      download-artifacts: package-files
+      integration: sh tests/platforms/run.sh fedora "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
+      timeout-minutes: 45
+      expected-integration: |
+        fedora_log_in
+        fedora_static_check
+        fedora_existing_television
+        fedora_install
+        fedora_install_again
+        fedora_status
+        fedora_upgrade
+        fedora_failed_upgrade
+        fedora_crashing_upgrade
+        fedora_uninstall
+
+  alpine:
+    needs: package
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      blackhole-hosts: *neon
+      name: alpine
+      download-artifacts: package-files
+      integration: sh tests/platforms/run.sh alpine "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
+      timeout-minutes: 60
+      expected-integration: |
+        alpine_log_in
+        alpine_static_check
+        alpine_scripts_tests
+        alpine_install_alone
+        alpine_uninstall_alone
+        alpine_install
+        alpine_install_again
+        alpine_status
+        alpine_upgrade
+        alpine_failed_upgrade
+        alpine_crashing_upgrade
+        alpine_uninstall
+
+  unknown-distribution:
+    needs: package
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      blackhole-hosts: *neon
+      name: unknown
+      download-artifacts: package-files
+      integration: sh tests/platforms/run.sh unknown "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
+      timeout-minutes: 45
+      expected-integration: |
+        unknown_log_in
+        unknown_static_check
+        unknown_nothing_to_build_with
+        unknown_install_alone
+        unknown_uninstall_alone
+        unknown_install
+        unknown_install_again
+        unknown_status
+        unknown_upgrade
+        unknown_failed_upgrade
+        unknown_crashing_upgrade
+        unknown_uninstall
+
+  drill-report:
+    needs: [ci, contract, qt-release, package, fedora, alpine, unknown-distribution]
+    if: always()
+    permissions:
+      contents: read
+      actions: read
+    uses: shreyasajj/ci/.github/workflows/report.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      strict-results: true
+      needs: ${{ toJSON(needs) }}
+      gates: combined=100

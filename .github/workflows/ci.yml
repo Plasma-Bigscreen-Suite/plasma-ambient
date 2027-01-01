@@ -21,20 +21,12 @@ on:
         type: choice
         options: [none, cold-caches]
         default: none
-  # neon-outage.yml runs all of this as its drill.
-  workflow_call:
-    inputs:
-      blackhole-hosts:
-        description: Newline list of hosts no job can reach; manual and scheduled runs only.
-        type: string
-        default: ""
 
 # Pushes to the default branch share one group and never cancel each other, so releases are made
-# in order; pull requests get a group per ref and cancel older runs. A drill has a group of its
-# own: it neither cancels a run of CI on its ref nor is cancelled by one.
+# in order; pull requests get a group per ref and cancel older runs.
 concurrency:
-  group: ${{ github.event_name == 'push' && 'release' || format(inputs.blackhole-hosts && 'drill-{0}' || 'ci-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'push' && !inputs.blackhole-hosts }}
+  group: ${{ github.event_name == 'push' && 'release' || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions: {}
 
@@ -51,7 +43,6 @@ jobs:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
       setup-lint: sh ci/setup.sh lint
@@ -93,6 +84,7 @@ jobs:
         unit_motionguard
         unit_nowplaying
         unit_offline
+        unit_outage_drill
         unit_playlist
         unit_policy
         unit_protocol
@@ -149,7 +141,6 @@ jobs:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       name: contract
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf -y -q install git python3 bash
@@ -169,7 +160,6 @@ jobs:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       name: qt-release
       container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
       # Ubuntu's ccache does not know this flag and would not cache our own code; ignored, it still
@@ -198,7 +188,6 @@ jobs:
       contents: read
     uses: ./.github/workflows/package.yml
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       version: 0.0.0
       artifact: package-files
 
@@ -212,7 +201,6 @@ jobs:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       name: fedora
       download-artifacts: package-files
       integration: sh tests/platforms/run.sh fedora "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
@@ -236,7 +224,6 @@ jobs:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       name: alpine
       download-artifacts: package-files
       integration: sh tests/platforms/run.sh alpine "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
@@ -262,7 +249,6 @@ jobs:
       contents: read
     uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
     with:
-      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       name: unknown
       download-artifacts: package-files
       integration: sh tests/platforms/run.sh unknown "$CI_INPUTS_DIR" "$CI_RESULTS_DIR"
