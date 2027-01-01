@@ -81,7 +81,8 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - `qml`: the views, compiled into the service.
 - `packaging`: `install.sh`, `get.sh`, `fits.awk` (do prebuilt programs fit this system),
   `services.json.in` (the services where systemd does not run them), `capabilities.toml` (what
-  building needs, by package manager), the systemd user units, the D-Bus activation file and the
+  building needs, by package manager), `requirements.json` (what Ambient needs, for the suite's
+  `doctor`; complete, because the suite then ignores its own), the systemd user units, the D-Bus activation file and the
   desktop files.
 - `tests/{unit,component,integration}`, `tests/support` (fakes, `StubHome`), `tests/fixtures`
   (recorded Commons and NASA answers, Immich answers written from its OpenAPI schema, installer
@@ -92,7 +93,8 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   systemd, Alpine, and a system nobody described (`run.sh`; it needs docker).
 - `ci`: setup, per-level runs, the contract kit, packaging and its verification, tool pins.
   `artifacts.py` makes the release's `artifacts.json` from the built files and has the suite's own
-  code (`suite.txt`) check it, `services.json` and `capabilities.toml`.
+  code (`suite.txt`) check it, `services.json`, `requirements.json` and
+  `capabilities.toml`.
 
 ## Commands
 

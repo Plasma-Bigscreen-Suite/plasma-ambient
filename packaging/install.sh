@@ -220,7 +220,7 @@ if [ "$uninstall" = 1 ]; then
 fi
 
 # Writes the units and the D-Bus activation file of release $1, or without systemd its description
-# of the services, and the desktop entries.
+# of the services; what it needs, and the desktop entries.
 render() {
     share=$1/share/plasma-ambient
     mkdir -p "$apps_dir" "$bin"
@@ -241,6 +241,13 @@ render() {
         # Units left by systemd are not used, and D-Bus could start the service through them only.
         rm -f "$units/plasma-ambient.service" "$units/plasma-ambient-update.service" \
             "$units/plasma-ambient-update.timer" "$dbus_dir/org.bigscreen.Ambient.service"
+    fi
+    # What this release needs, for the suite's `doctor`; one without it must not leave the last one's.
+    if [ -f "$share/requirements.json" ]; then
+        cp "$share/requirements.json" "$data/requirements.json.new"
+        replace "$data/requirements.json.new" "$data/requirements.json"
+    else
+        rm -f "$data/requirements.json"
     fi
     for entry in plasma-ambient.desktop plasma-ambient-url.desktop; do
         sed -e "s|@BIN@|$bin|g" "$share/applications/$entry.in" >"$apps_dir/$entry"

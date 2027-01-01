@@ -70,6 +70,23 @@ class CalledByTheSuite(Case):
         self.assertTrue((self.tv.home / ".local/share/applications/plasma-ambient.desktop").exists())
         self.assertFalse((self.tv.data / "services.json.new").exists())
 
+    def test_what_it_needs_is_what_the_release_in_use_says(self) -> None:
+        needs = self.tv.data / "requirements.json"
+        self.ok(self.tv.run(self.tv.release("1.0.0"), BIGSCREEN_SERVICE_BACKEND="xdg-supervisor"))
+        self.assertEqual(needs.read_text(), (PACKAGING / "requirements.json").read_text())
+        self.assertEqual(json.loads(needs.read_text())["component"], "plasma-ambient")
+        # One that is only staged says nothing yet, and going back to a release without it takes it away.
+        staged = self.tv.release("2.0.0")
+        write(staged.parent / "requirements.json", "{}")
+        self.ok(self.tv.run(staged, "--stage-only"))
+        self.assertNotEqual(needs.read_text(), "{}")
+        script = self.tv.data / "releases/2.0.0/share/plasma-ambient/install.sh"
+        self.ok(self.tv.run(script, "--activate", "2.0.0", BIGSCREEN_SERVICE_BACKEND="none"))
+        self.assertEqual(needs.read_text(), "{}")
+        (self.tv.data / "releases/1.0.0/share/plasma-ambient/requirements.json").unlink()
+        self.ok(self.tv.run(script, "--activate", "1.0.0", BIGSCREEN_SERVICE_BACKEND="none"))
+        self.assertFalse(needs.exists())
+
     def test_the_description_says_what_the_units_say(self) -> None:
         self.ok(self.tv.run(self.tv.release("1.0.0"), BIGSCREEN_SERVICE_BACKEND="xdg-supervisor"))
         service, update = self.described()["services"]

@@ -45,7 +45,7 @@ def pack(folder: Path, target: Path) -> None:
 
 def finish(release: Path, suite: Path, version: str) -> None:
     """artifacts.json, get.sh and SHA256SUMS beside the archives in `release`."""
-    run(sys.executable, "-B", ROOT / "ci/artifacts.py", "--suite", suite, "--version", version, release)
+    run(sys.executable, "-I", "-B", ROOT / "ci/artifacts.py", "--suite", suite, "--version", version, release)
     shutil.copy(ROOT / "packaging/get.sh", release)
     names = sorted(path.name for path in release.iterdir())
     sums = [f"{hashlib.sha256((release / name).read_bytes()).hexdigest()}  {name}\n" for name in names]

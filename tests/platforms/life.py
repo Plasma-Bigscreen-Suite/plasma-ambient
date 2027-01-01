@@ -404,6 +404,12 @@ class Life:
         assert report["suite"]["service_backend"] == expected
         row = next(row for row in report["components"] if row["component"] == NAME)
         assert (row["installed"], row["service"], row["updates"]) == ("0.0.0", "active", "off"), row
+        # The suite can read what this release says it needs, and finds the services looked after.
+        doctor = json.loads(self.run(self.suite_command, "doctor", "--json", code=None))
+        codes = {finding["code"] for finding in doctor["findings"]}
+        assert not codes & {"suite.advice-failed", "service.no-user-manager"}, codes
+        needs = json.loads((self.data / "requirements.json").read_text())
+        assert needs == json.loads((ROOT / "packaging/requirements.json").read_text())
 
     def upgrade(self) -> None:
         self.server.latest = "9.0.0"

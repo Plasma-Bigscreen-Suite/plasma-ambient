@@ -1,0 +1,145 @@
+{
+ "schema": 1,
+ "component": "plasma-ambient",
+ "requires": [
+  {
+   "id": "bigscreen",
+   "code": "kde.bigscreen-missing",
+   "fact": "kde.bigscreen.installed",
+   "is": true,
+   "why": "it is made for Plasma Bigscreen, which is not installed completely",
+   "remedy": {
+    "kind": "package",
+    "capabilities": [
+     "plasma-bigscreen"
+    ]
+   }
+  },
+  {
+   "id": "qt",
+   "code": "qt.too-old",
+   "fact": "qt.runtime_version",
+   "min": "6.8.0",
+   "unknown": "require",
+   "why": "it needs Qt 6.8 or newer",
+   "remedy": {
+    "kind": "system-update"
+   }
+  },
+  {
+   "id": "wayland-client",
+   "code": "qt.no-wayland-client",
+   "fact": "qt.wayland_client",
+   "is": true,
+   "why": "it needs Qt's Wayland client library",
+   "remedy": {
+    "kind": "package",
+    "capabilities": [
+     "qt6-wayland"
+    ]
+   }
+  },
+  {
+   "id": "program",
+   "code": "binary.no-program",
+   "when": "install",
+   "any": [
+    {
+     "all": [
+      {
+       "fact": "cpu.machine",
+       "is": "x86_64"
+      },
+      {
+       "fact": "cpu.bits",
+       "is": 64
+      },
+      {
+       "fact": "libc.kind",
+       "is": "glibc"
+      }
+     ]
+    },
+    {
+     "all": [
+      {
+       "fact": "build.cmake",
+       "is": true
+      },
+      {
+       "fact": "build.cxx",
+       "is": true
+      }
+     ]
+    }
+   ],
+   "why": "its released program is for x86_64 with glibc, and building it here needs tools that are missing",
+   "remedy": {
+    "kind": "build",
+    "capabilities": [
+     "cmake",
+     "cxx-compiler",
+     "qt6-base-dev",
+     "qt6-declarative-dev",
+     "qt6-wayland-dev"
+    ]
+   }
+  },
+  {
+   "id": "session-bus",
+   "code": "dbus.no-session-bus",
+   "fact": "dbus.reachable",
+   "is": true,
+   "why": "it is reached over the session's D-Bus, which does not answer",
+   "remedy": {
+    "kind": "text",
+    "text": "Log in to the Plasma Bigscreen session once, then try again."
+   }
+  },
+  {
+   "id": "service",
+   "code": "service.no-user-manager",
+   "any": [
+    {
+     "fact": "init.user_manager",
+     "in": [
+      "systemd",
+      "dinit",
+      "runit"
+     ]
+    },
+    {
+     "fact": "init.autostart",
+     "is": true
+    }
+   ],
+   "why": "nothing here starts its service at login",
+   "remedy": {
+    "kind": "text",
+    "text": "Start ~/.local/share/plasma-ambient/current/bin/plasma-ambient-service from your session yourself."
+   }
+  }
+ ],
+ "features": [
+  {
+   "id": "idle-start",
+   "title": "starting by itself when the television is idle",
+   "without": "It still starts when asked.",
+   "requires": [
+    {
+     "id": "idle-notify",
+     "code": "compositor.no-idle-notify",
+     "fact": "compositor.idle_notify",
+     "is": true,
+     "why": "that needs KWin 6 or newer",
+     "remedy": {
+      "kind": "system-update"
+     }
+    }
+   ]
+  }
+ ],
+ "runtime": {
+  "binary": true
+ }
+}

@@ -24,6 +24,8 @@ from stubs import SOURCE, Television, write  # noqa: E402
 RECORDING = SOURCE / "tests/fixtures/systemd-0.8.0.json"
 # The one new call: a first install asks whether the user manager answers. It changes nothing.
 QUESTION = "systemctl --user show-environment"
+# The one new file, in Ambient's own folder: what this release needs, for the suite's `doctor`.
+NEEDS = ".local/share/plasma-ambient/requirements.json"
 
 
 def life(tv: Television) -> dict[str, dict]:
@@ -83,6 +85,8 @@ class SystemdUnchanged(unittest.TestCase):
         self.assertEqual(list(now), sorted(self.recorded, key=list(now).index))
         for step, before in self.recorded.items():
             with self.subTest(step):
+                needs = now[step]["files"].pop(NEEDS, None)
+                self.assertEqual(needs is None, step == "uninstall")
                 self.assertEqual(now[step], before)
 
     def test_the_recording_is_of_a_television(self) -> None:

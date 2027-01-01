@@ -79,6 +79,7 @@ programs know that systemd does not run them. The suite may name a prebuilt arch
 ~/.local/share/plasma-ambient/releases/<version>/   the programs; the current and the previous release
 ~/.local/share/plasma-ambient/current               link to the release in use
 ~/.local/bin/plasma-ambient                         the command line
+~/.local/share/plasma-ambient/requirements.json     what this release needs, for the suite's doctor
 ~/.config/systemd/user/plasma-ambient.service       the service, started with the session
 ~/.config/systemd/user/plasma-ambient-update.{service,timer}   the update: nightly and at session start
 ~/.local/share/dbus-1/services/org.bigscreen.Ambient.service   starts the service through systemd

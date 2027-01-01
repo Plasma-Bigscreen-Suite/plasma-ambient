@@ -64,7 +64,7 @@ tar -C "$work" -czf "$dist/$name-x86_64.tar.gz" "$name-x86_64"
 march=$(c++ -Q --help=target | sed -n 's/^[[:space:]]*-march=[[:space:]]*\([^[:space:]]*\).*/\1/p')
 [ "$march" = x86-64 ] || { echo "the compiler builds for $march, not for every x86_64" >&2; exit 1; }
 sh ci/suite.sh "$work/suite"
-python3 ci/artifacts.py --suite "$work"/suite/bigscreen-suite-*.pyz --version "$version" \
+python3 -I ci/artifacts.py --suite "$work"/suite/bigscreen-suite-*.pyz --version "$version" \
     --cpu-level x86-64-v1 "$dist"
 SUITE_PROBE="$work/suite/bigscreen_probe.py" python3 tests/portable/test_fits.py
 

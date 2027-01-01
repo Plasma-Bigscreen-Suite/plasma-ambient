@@ -3,7 +3,7 @@ are in DIST (the suite's docs/contracts.md, section 18), read from the built fil
 
     python3 ci/artifacts.py --suite bigscreen-suite-X.Y.Z.pyz --version X.Y.Z [--cpu-level L] DIST
 
-The files are read, and the result, the archive's services.json.in and its capabilities.toml
+The files are read, and the result, the archive's services.json.in, requirements.json and capabilities.toml
 checked, by the suite's own code (ci/suite.sh gets it), so what passes here is what it accepts.
 """
 
@@ -81,8 +81,8 @@ def describe(probe, archive: Path, cpu_level: str) -> dict:
 
 
 def check(archive: Path, text: str) -> None:
-    """The three files of the contract, by the code that reads them on a television."""
-    from bigscreen_suite import instructions, programs
+    """The files of the contract, by the code that reads them on a television."""
+    from bigscreen_suite import instructions, programs, requirements
     from bigscreen_suite.services import spec
 
     programs.builds(text, NAME)
@@ -93,9 +93,15 @@ def check(archive: Path, text: str) -> None:
         names = [service.name for service in spec.shipped(services, NAME)]
     if names != [NAME, f"{NAME}-update"]:
         fail(f"services.json.in describes {names}")
+    needs = requirements.check(json.loads(files[f"{SHARE}/requirements.json"]))
+    if needs["component"] != NAME:
+        fail(f"requirements.json is about {needs['component']}")
     ours = tomllib.loads(files[f"{SHARE}/capabilities.toml"].decode())["capabilities"]
     data = Path(instructions.__file__).parent / "data/capabilities.toml"
     theirs = tomllib.loads(suite_file(data))["capabilities"]
+    wanted = {c for item in requirements.every({NAME: needs}) for c in item["remedy"].get("capabilities", [])}
+    if unknown := wanted - theirs.keys():
+        fail(f"requirements.json asks for {sorted(unknown)}, which the suite cannot name packages for")
     for name in ours.keys() & theirs.keys():
         for family, package in ours[name]["packages"].items():
             if theirs[name]["packages"][family] != package:
