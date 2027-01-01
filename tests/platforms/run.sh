@@ -94,6 +94,13 @@ case ${2:-} in
             )
         fi
         set -- --name "$name" --volume "$PWD:/src:ro" --volume "$inputs:/inputs:ro" --volume "$results:/results"
+        # An outage drill points hosts at 0.0.0.0 here; a container has a hosts file of its own.
+        # Host names are single words.
+        # shellcheck disable=SC2013
+        for host in $(awk '$1 == "0.0.0.0" { print $2 }' /etc/hosts); do
+            set -- "$@" --add-host "$host:0.0.0.0" --add-host "$host:::"
+            echo "Not reachable in the container: $host"
+        done
         trap 'docker logs "$name" 2>&1 | tail -n 50; docker rm --force "$name" >/dev/null' EXIT
         if [ "$platform" = fedora ]; then
             # systemd as process 1 needs its own cgroups, and to mount.

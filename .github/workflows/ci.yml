@@ -65,6 +65,7 @@ jobs:
         ci/neon-live.sh
       forbid-hosts-allow: |
         .github/workflows/neon-live.yml
+        .github/workflows/neon-outage.yml
         ci/neon-live.sh
       unit: sh ci/run-level.sh unit
       component: sh ci/run-level.sh component
@@ -83,6 +84,7 @@ jobs:
         unit_motionguard
         unit_nowplaying
         unit_offline
+        unit_outage_drill
         unit_playlist
         unit_policy
         unit_protocol
