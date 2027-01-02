@@ -69,8 +69,8 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   that could behave differently between Qt versions.
 - `.github/workflows/neon-outage.yml` (monthly and by hand) runs the jobs of `ci.yml` that the
   report needs with neon's servers out of reach. A change of such a job is made in both
-  (`tests/unit/test_outage_drill.py`), and a container a test starts itself gets the hosts as
-  `tests/platforms/run.sh` does.
+  (`tests/unit/test_outage_drill.py`). The shared workflow cuts the hosts off in the containers and
+  image builds a test starts, too.
 - Tests of a level run side by side (`ctest --parallel` in `ci/run-level.sh`): a test uses its own
   bus, an ephemeral port and a temporary folder, and never writes a file that something may be
   reading. One that needs the machine to itself is `RUN_SERIAL`.

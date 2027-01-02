@@ -33,7 +33,7 @@ jobs:
     steps:
       - name: Blackhole hosts
         if: inputs.blackhole-hosts != ''
-        uses: shreyasajj/ci/actions/blackhole-hosts@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        uses: shreyasajj/ci/actions/blackhole-hosts@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
         with:
           hosts: ${{ inputs.blackhole-hosts }}
       - name: Tools the checkout needs
@@ -78,7 +78,7 @@ jobs:
     steps:
       - name: Blackhole hosts
         if: inputs.blackhole-hosts != ''
-        uses: shreyasajj/ci/actions/blackhole-hosts@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        uses: shreyasajj/ci/actions/blackhole-hosts@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
         with:
           hosts: ${{ inputs.blackhole-hosts }}
       - name: Tools the checkout needs

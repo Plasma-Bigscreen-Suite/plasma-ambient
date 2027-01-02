@@ -7,7 +7,8 @@
 # need this run to grant its release job `contents: write`. The report has another job id, so that
 # a drill on a branch cannot answer for the required check of its pull request.
 #
-# The platform containers get the same unreachable hosts from tests/platforms/run.sh.
+# The hosts are cut off for each job and, by the shared workflow, for every `docker build` and
+# `docker run` it starts; tests/platforms/run.sh also hands them to the platform containers itself.
 name: KDE neon outage drill
 
 on:
@@ -25,7 +26,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       blackhole-hosts: &neon |
         archive.neon.kde.org
@@ -121,7 +122,7 @@ jobs:
   contract:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       blackhole-hosts: *neon
       name: contract
@@ -134,7 +135,7 @@ jobs:
   qt-release:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       blackhole-hosts: *neon
       name: qt-release
@@ -163,7 +164,7 @@ jobs:
     needs: package
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       blackhole-hosts: *neon
       name: fedora
@@ -187,7 +188,7 @@ jobs:
     needs: package
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       blackhole-hosts: *neon
       name: alpine
@@ -213,7 +214,7 @@ jobs:
     needs: package
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       blackhole-hosts: *neon
       name: unknown
@@ -240,7 +241,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    uses: shreyasajj/ci/.github/workflows/report.yml@021921762b5995c1e1d10d162758a841d0246fd1 # v1.12.0
     with:
       strict-results: true
       needs: ${{ toJSON(needs) }}
