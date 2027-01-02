@@ -1,3 +1,13 @@
 #!/bin/sh
-# Stub systemctl: logs and succeeds.
+# Stub systemctl: logs, succeeds, and remembers beside the log which units are enabled.
 echo "systemctl $*" >>"$STUB_LOG"
+for unit in "$@"; do :; done
+case " $* " in
+    *" is-enabled "*)
+        [ ! -e "$STUB_LOG.enabled/$unit" ] || { echo enabled; exit 0; }
+        echo disabled
+        exit 1
+        ;;
+    *" enable "*) mkdir -p "$STUB_LOG.enabled" && : >"$STUB_LOG.enabled/$unit" ;;
+    *" disable "*) rm -f "$STUB_LOG.enabled/$unit" ;;
+esac

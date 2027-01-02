@@ -246,6 +246,52 @@ void keep(SettingsWindow &window, const QString &name, const QRectF &keyboard = 
 
 class TestSettingsController : public QObject {
     Q_OBJECT
+private:
+    void updateCard(bool built, const QString &result, int overscan)
+    {
+        Fixture f;
+        f.controller.execute(
+            QJsonDocument(QJsonObject { { u"id"_s, u"m"_s }, { u"command"_s, u"configure"_s },
+                              { u"motion"_s, u"none"_s }, { u"overscan"_s, overscan } })
+                .toJson(QJsonDocument::Compact));
+        QCOMPARE(f.model.overscan(), overscan / 100.0);
+        fake::writeFile(f.temp.filePath(u"update-state.json"_s),
+            updateRecordToJson({ u"2026-12-06T04:51:00Z"_s, result, { }, { } }));
+        if (built)
+            fake::writeFile(
+                f.temp.filePath(u"releases/0.2.0/share/plasma-ambient/BUILT_HERE"_s), "why\n");
+        SettingsWindow window(f.controller, f.store, f.immich, f.updates, f.hooks());
+        QVERIFY(window.open());
+        auto *view = qobject_cast<QQuickView *>(window.window());
+        view->showNormal();
+        view->setGeometry(0, 0, 1920, 1080);
+        QVERIFY(QTest::qWaitForWindowExposed(view));
+        QTRY_COMPARE(f.updates.state(), Updates::State::On);
+        QVERIFY(window.model()->locate(u"update_now"_s));
+        QTest::qWait(50);
+        keep(window,
+            u"update-card-%1-%2"_s.arg(QLatin1String(QTest::currentDataTag())).arg(overscan));
+        QQuickItem *root = view->rootObject();
+        auto *card = root->findChild<QQuickItem *>(u"settingsUpdateInfo"_s);
+        auto *hint = root->findChild<QQuickItem *>(u"settingsHint"_s);
+        QVERIFY(card && card->isVisible() && hint);
+        QStringList texts;
+        int cut = 0;
+        QList<QQuickItem *> items = card->childItems();
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            items.append(items.at(i)->childItems());
+            texts.append(items.at(i)->property("text").toString());
+            cut += items.at(i)->property("truncated").toBool() ? 1 : 0;
+        }
+        QVERIFY(built || cut == 0);
+        QVERIFY(cut <= 1);
+        QVERIFY(texts.contains(built ? u"0.2.0, built here"_s : u"0.2.0"_s));
+        QCOMPARE(texts.filter(result).size(), 1);
+        const qreal bottom = card->mapRectToItem(root, card->boundingRect()).bottom();
+        const qreal limit = hint->mapRectToItem(root, hint->boundingRect()).top();
+        QVERIFY2(bottom <= limit, qPrintable(u"%1 > %2"_s.arg(bottom).arg(limit)));
+    }
+
 private Q_SLOTS:
     void sectionsHoldEveryRow()
     {
@@ -1571,6 +1617,11 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"systemd refused"_s));
         f.press(Qt::Key_Return);
         QTRY_COMPARE(f.model.message(), u"systemd refused the update"_s);
+        // A release that was built on this computer.
+        fake::writeFile(
+            f.temp.filePath(u"releases/0.2.0/share/plasma-ambient/BUILT_HERE"_s), "why\n");
+        QCOMPARE(f.model.updateInfo().at(0).toMap().value(u"value"_s).toString(),
+            u"0.2.0, built here"_s);
         // Without the timer: the rows say so and do nothing.
         f.systemd.timerState.clear();
         f.updates.refresh();
@@ -2375,6 +2426,34 @@ private Q_SLOTS:
         const QImage image = icons.requestImage(u"no-such-icon-anywhere"_s, &size, QSize(96, 96));
         QVERIFY(!image.isNull());
         QCOMPARE(size, QSize(96, 96));
+    }
+
+    // The card beside the rows as it is drawn, with what the updater writes: the usual records are
+    // whole, and at every edge margin the longest ones, too, end above the hint bar.
+    void updateCardInTheWindow_data()
+    {
+        QTest::addColumn<bool>("built");
+        QTest::addColumn<QString>("result");
+        const QString misfit = u"they do not fit this system: plasma-ambient: it is for glibc and "
+                               u"this system has musl; "
+                               "plasma-ambient-service: it is for glibc and this system has musl"_s;
+        QTest::newRow("usual") << false << u"Up to date (latest: v0.2.0)"_s;
+        QTest::newRow("built-here")
+            << true
+            << u"Up to date (latest: v0.2.0); built here, because the released programs cannot be used (%1)"_s
+                   .arg(misfit);
+        QTest::newRow("failed-build")
+            << true
+            << u"v0.3.0 cannot be installed here: the released programs cannot be used (%1), and the build failed. It is built again only for Update now, plasma-ambient update or a newer release."_s
+                   .arg(misfit);
+    }
+
+    void updateCardInTheWindow()
+    {
+        QFETCH(const bool, built);
+        QFETCH(const QString, result);
+        for (const int overscan : { 0, 5, 10 })
+            updateCard(built, result, overscan);
     }
 
     void screenshotsOfEveryPage()

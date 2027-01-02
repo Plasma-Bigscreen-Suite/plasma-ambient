@@ -9,6 +9,7 @@
 #include "fakescenic.h"
 #include "fakescreensaver.h"
 #include "rangedfile.h"
+#include "updaterecord.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -18,6 +19,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalSocket>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -25,6 +27,7 @@
 
 #include <csignal>
 #include <sys/stat.h>
+#include <utility>
 
 using namespace fake;
 using namespace Qt::StringLiterals;
@@ -154,6 +157,47 @@ private:
         result.reply = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
         result.err = QString::fromUtf8(process.readAllStandardError());
         return result;
+    }
+
+    // What the service's settings window shows, after these keys (windowprobe.cpp); empty without
+    // it.
+    QJsonObject look(const QList<Qt::Key> &keys = { }, const QString &grab = { }) const
+    {
+        QJsonArray pressed;
+        for (const Qt::Key key : keys)
+            pressed.append(key);
+        QLocalSocket probe;
+        probe.connectToServer(path(u"probe"_s));
+        if (!probe.waitForConnected(5000))
+            return { };
+        const QJsonObject request { { u"keys"_s, pressed }, { u"grab"_s, grab } };
+        probe.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+        while (!probe.canReadLine()) {
+            if (!probe.waitForReadyRead(10000))
+                return { };
+        }
+        return QJsonDocument::fromJson(probe.readLine()).object();
+    }
+
+    // The same, once it has stopped moving.
+    QJsonObject settledLook() const
+    {
+        QJsonObject before;
+        QJsonObject now = look();
+        for (int i = 0; i < 50 && now != before; ++i) {
+            QTest::qWait(200);
+            before = std::exchange(now, look());
+        }
+        return now;
+    }
+
+    static QJsonObject named(const QJsonObject &window, const QString &name)
+    {
+        for (const QJsonValue &item : window[u"items"_s].toArray()) {
+            if (item[u"name"_s].toString() == name)
+                return item.toObject();
+        }
+        return { };
     }
 
     QJsonObject state() { return cli({ u"state"_s }).result(); }
@@ -752,6 +796,98 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(!state()[u"footage"_s][u"available"_s].toBool(), 10000);
         QCOMPARE(session(), u"active"_s);
         QVERIFY(state()[u"current"_s][u"kind"_s].toString() != u"video"_s);
+    }
+
+    void aReleaseBuiltHereSaysSoOnTheCommandLine()
+    {
+        QVERIFY(startService());
+        QVERIFY(!state().contains(u"built_here"_s));
+        QVERIFY(writeFile(path(u"data/plasma-ambient/releases/"_s + QStringLiteral(AMBIENT_VERSION)
+                              + u"/share/plasma-ambient/BUILT_HERE"_s),
+            "they do not fit this system: x\n"));
+        QCOMPARE(state()[u"built_here"_s].toString(), u"they do not fit this system: x"_s);
+        QCOMPARE(session(), u"idle"_s); // the rest is as the service says it
+    }
+
+    void theSettingsWindowShowsWhatTheUpdaterDid_data()
+    {
+        QTest::addColumn<bool>("built");
+        QTest::addColumn<int>("overscan");
+        QTest::newRow("released") << false << 0;
+        QTest::newRow("built-here-0") << true << 0;
+        QTest::newRow("built-here-5") << true << 5;
+        QTest::newRow("built-here-10") << true << 10;
+    }
+
+    // The real window of the real service, opened by the command line and walked with keys, over
+    // the files that the installer and the updater leave.
+    void theSettingsWindowShowsWhatTheUpdaterDid()
+    {
+        QFETCH(const bool, built);
+        QFETCH(const int, overscan);
+        const QString data = path(u"data/plasma-ambient"_s);
+        const QString misfit
+            = u"they do not fit this system: plasma-ambient: it is for glibc and this "
+              "system has musl; plasma-ambient-service: it is for glibc and this "
+              "system has musl"_s;
+        const QString result = built ? u"v0.3.0 cannot be installed here: the released programs "
+                                       u"cannot be used (%1), and the "
+                                       "build failed. It is built again only for Update now, "
+                                       "plasma-ambient update or a newer "
+                                       "release."_s.arg(misfit)
+                                     : u"Up to date (latest: v0.2.0)"_s;
+        if (built)
+            QVERIFY(writeFile(data + u"/releases/"_s + QStringLiteral(AMBIENT_VERSION)
+                    + u"/share/plasma-ambient/BUILT_HERE"_s,
+                misfit.toUtf8() + '\n'));
+        QVERIFY(writeFile(data + u"/update-state.json"_s,
+            ambient::updateRecordToJson({ u"2026-12-06T04:51:00Z"_s, result, { }, { } })));
+        // A television's screen; the plugin and its socket.
+        QVERIFY(writeFile(path(u"screen.json"_s),
+            R"({"screens": [{"name": "tv", "x": 0, "y": 0, "width": 1920, "height": 1080,
+                "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]})"));
+        m_env.insert(u"QT_QPA_PLATFORM"_s, u"offscreen:configfile="_s + path(u"screen.json"_s));
+        m_env.insert(
+            u"QT_PLUGIN_PATH"_s, QStringLiteral(AMBIENT_BINARY_DIR "/tests/integration/plugins"));
+        m_env.insert(u"QT_QPA_GENERIC_PLUGINS"_s, u"windowprobe:"_s + path(u"probe"_s));
+
+        QVERIFY(startService());
+        QCOMPARE(cli({ u"configure"_s, u"motion=none"_s, u"overscan=%1"_s.arg(overscan) }).code, 0);
+        QVERIFY(look().isEmpty()); // there is no window yet
+        QCOMPARE(cli({ u"settings"_s }).code, 0);
+        QTRY_VERIFY(look()[u"focus"_s].toBool());
+        QVERIFY(named(look(), u"settingsUpdateInfo"_s).isEmpty());
+        // Down to Advanced, the last section, and into its rows.
+        look({ Qt::Key_Down, Qt::Key_Down, Qt::Key_Down, Qt::Key_Down, Qt::Key_Right });
+        QTRY_VERIFY(!named(look(), u"settingsUpdateInfo"_s).isEmpty());
+
+        const QJsonObject window = settledLook();
+        const QString pictures = qEnvironmentVariable("AMBIENT_SCREENSHOTS");
+        if (!pictures.isEmpty())
+            look({ }, u"%1/service-%2.png"_s.arg(pictures, QLatin1String(QTest::currentDataTag())));
+        QCOMPARE(window[u"width"_s].toInt(), 1920);
+        QCOMPARE(window[u"height"_s].toInt(), 1080);
+        QStringList texts;
+        QStringList cut;
+        for (const QJsonValue &item : window[u"items"_s].toArray()) {
+            if (item[u"in"_s].toString() != u"settingsUpdateInfo"_s)
+                continue;
+            texts.append(item[u"text"_s].toString());
+            if (item[u"ellipsis"_s].toBool())
+                cut.append(texts.last());
+        }
+        const QString version = QStringLiteral(AMBIENT_VERSION);
+        QVERIFY2(texts.contains(built ? version + u", built here"_s : version),
+            qPrintable(texts.join(u'|')));
+        QCOMPARE(texts.filter(result).size(), 1);
+        // Only the long record ends in an ellipsis, and the card above the hint bar.
+        QCOMPARE(cut, built ? texts.filter(result) : QStringList());
+        const QJsonObject card = named(window, u"settingsUpdateInfo"_s);
+        const QJsonObject hint = named(window, u"settingsHint"_s);
+        QVERIFY(!hint.isEmpty());
+        const double bottom = card[u"y"_s].toDouble() + card[u"height"_s].toDouble();
+        QVERIFY2(bottom <= hint[u"y"_s].toDouble(),
+            qPrintable(u"%1 > %2"_s.arg(bottom).arg(hint[u"y"_s].toDouble())));
     }
 
     void getStateOverTheBusMatchesTheContractKeys()

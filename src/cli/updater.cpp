@@ -3,6 +3,7 @@
 #include "commands.h"
 #include "updaterecord.h"
 
+#include <QCoreApplication>
 #include <QDBusMessage>
 #include <QDBusVariant>
 #include <QDateTime>
@@ -164,6 +165,26 @@ QByteArray readSmall(const QString &file)
     return input.open(QIODevice::ReadOnly) ? input.read(64 * 1024) : QByteArray();
 }
 
+// That `release` (its folder) was built here instead of using the released programs, and why, as
+// the end of a sentence; empty when it was not.
+QString builtHere(const QString &release)
+{
+    const QString why
+        = QString::fromUtf8(readSmall(release + u'/' + QLatin1String(kBuiltHereFile))).simplified();
+    return why.isEmpty()
+        ? QString()
+        : u"; built here, because the released programs cannot be used (%1)"_s.arg(why);
+}
+
+// The nightly update runs this, not a person: systemd names the process it started, which then is
+// this one, and the suite's job says it itself (services.json). install.sh asks the same.
+bool nightly(const QProcessEnvironment &environment)
+{
+    return environment.contains(u"PLASMA_AMBIENT_NIGHTLY"_s)
+        || environment.value(u"SYSTEMD_EXEC_PID"_s)
+        == QString::number(QCoreApplication::applicationPid());
+}
+
 // Whether get_state answers ok with `version` and ready within the health timeout.
 bool healthy(const UpdaterConfig &config, QDBusConnection bus, const QString &version)
 {
@@ -267,8 +288,18 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
             return finish(1, u"Could not find the latest release: "_s + error);
         }
         if (!isNewer(parseVersion(tag), parseVersion(installed)) || badTags(memory).contains(tag)) {
-            out << "Plasma Ambient " << installed << " is up to date.\n";
-            return finish(0, u"Up to date (latest: %1)"_s.arg(tag));
+            // That it was built here is said as long as it is installed.
+            const QString built = builtHere(current);
+            out << "Plasma Ambient " << installed << " is up to date" << built << ".\n";
+            return finish(0, u"Up to date (latest: %1)"_s.arg(tag) + built);
+        }
+        // Building it failed: not again every night, and no failure of this run.
+        const QString unbuildable = failedBuildReason(
+            readSmall(config.dataDir + u'/' + QLatin1String(kBuildFailedFile)), tag.mid(1));
+        if (!unbuildable.isEmpty() && nightly(config.environment)) {
+            const QString result = tag + u" cannot be installed here: "_s + unbuildable;
+            out << "Staying on Plasma Ambient " << installed << ". " << result << '\n';
+            return finish(0, result);
         }
     } else {
         out << "Plasma Ambient " << tag.mid(1) << " is staged; switching to it.\n";
@@ -293,15 +324,14 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
             const QString what = why.isEmpty() ? u"could not be downloaded"_s
                                                : u"cannot be installed here: "_s + why;
             err << "plasma-ambient: Plasma Ambient " << version << ' ' << what
-                << "; nothing was switched.\n";
-            return finish(1, tag + u' ' + what);
+                << (what.endsWith(u'.') ? " Nothing was switched.\n" : "; nothing was switched.\n");
+            // A failed run is made again within the hour, for a network that is not up yet. What is
+            // missing here is still missing then: the next night looks again.
+            return finish(!why.isEmpty() && nightly(config.environment) ? 0 : 1, tag + u' ' + what);
         }
     }
     // A release that had to be built here took its time and this computer's tools: that is said.
-    QString built
-        = QString::fromUtf8(readSmall(target + u"/share/plasma-ambient/BUILT_HERE"_s)).simplified();
-    if (!built.isEmpty())
-        built = u"; built here, because the released programs cannot be used (%1)"_s.arg(built);
+    const QString built = builtHere(target);
 
     // 4. Switch only while nothing asked for is on screen.
     if (!maySwitch(bus)) {

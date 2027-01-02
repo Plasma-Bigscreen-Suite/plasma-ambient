@@ -45,10 +45,13 @@ public:
     void refresh();
     // Enables and starts, or stops and disables, the timer. `done` gets whether that was done.
     void setEnabled(bool enabled, std::function<void(bool ok)> done);
-    // Starts the update unit once. `done` gets whether that was done.
+    // Starts the update unit once, for a person: a release whose build failed before is built
+    // again. `done` gets whether that was done.
     void updateNow(std::function<void(bool ok)> done);
 
     QString installed() const;
+    // Whether the installed release was built on this computer.
+    bool builtHere() const;
     // What the updater did last, read now.
     UpdateRecord record() const;
     // The staged release still waiting to be switched to; empty when none.

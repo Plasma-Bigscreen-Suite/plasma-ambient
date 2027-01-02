@@ -107,10 +107,30 @@ private Q_SLOTS:
     void updateNowStartsTheUnit()
     {
         auto updates = make();
+        // A release whose build failed is built again for a person.
+        const QString failed = m_dir->path() + u"/build-failed"_s;
+        writeFile(failed, "0.3.0\nthe build failed\n");
         bool answer = false;
         updates->updateNow([&](bool ok) { answer = ok; });
         QTRY_VERIFY(answer);
         QCOMPARE(m_systemd->started(), QStringList { kService });
+        QVERIFY(!QFile::exists(failed));
+        // A wake is not a person: the record stays.
+        writeFile(failed, "0.3.0\nthe build failed\n");
+        stage(u"v0.3.1"_s);
+        m_logind->prepareForSleep(false);
+        QTRY_COMPARE(m_systemd->started().size(), 2);
+        QVERIFY(QFile::exists(failed));
+    }
+
+    void builtHereIsAboutTheInstalledRelease()
+    {
+        auto updates = make();
+        QVERIFY(!updates->builtHere());
+        writeFile(m_dir->path() + u"/releases/0.3.0/share/plasma-ambient/BUILT_HERE"_s, "x\n");
+        QVERIFY(!updates->builtHere());
+        writeFile(m_dir->path() + u"/releases/0.2.0/share/plasma-ambient/BUILT_HERE"_s, "x\n");
+        QVERIFY(updates->builtHere());
     }
 
     void recordAndWaiting()

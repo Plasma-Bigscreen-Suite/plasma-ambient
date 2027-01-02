@@ -40,4 +40,24 @@ QString waitingRelease(const UpdateRecord &record, const QString &installed, con
     return record.staged;
 }
 
+QString failedBuildReason(const QByteArray &file, const QString &version)
+{
+    const QStringList lines = QString::fromUtf8(file).split(u'\n');
+    if (lines.first().trimmed() != version)
+        return { };
+    const QString reason = lines.value(1).trimmed();
+    return reason.isEmpty() ? u"building it failed"_s : reason; // cut off: it failed all the same
+}
+
+QString withBuiltHere(const QString &answer, const QString &why)
+{
+    if (why.isEmpty())
+        return answer;
+    QJsonObject object = QJsonDocument::fromJson(answer.toUtf8()).object();
+    QJsonObject state = object.value("result"_L1).toObject();
+    state.insert(u"built_here"_s, why);
+    object.insert(u"result"_s, state);
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
 } // namespace ambient

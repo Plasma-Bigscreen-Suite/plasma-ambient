@@ -869,7 +869,9 @@ QVariantList SettingsController::updateInfo() const
     const auto line = [](const QString &label, const QString &value) {
         return QVariantMap { { u"label"_s, label }, { u"value"_s, value } };
     };
-    return { line(u"Installed"_s, m_updates.installed()),
+    const QString installed
+        = m_updates.installed() + (m_updates.builtHere() ? u", built here"_s : QString());
+    return { line(u"Installed"_s, installed),
         line(u"Staged"_s,
             waiting.isEmpty()
                 ? u"Nothing"_s

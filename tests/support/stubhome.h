@@ -120,7 +120,8 @@ public:
             QStringLiteral("tr"), QStringLiteral("head"), QStringLiteral("tail"),
             QStringLiteral("grep"), QStringLiteral("dirname"), QStringLiteral("mktemp"),
             QStringLiteral("tar"), QStringLiteral("gzip"), QStringLiteral("sha256sum"),
-            QStringLiteral("nproc"), QStringLiteral("awk"), QStringLiteral("od") };
+            QStringLiteral("nproc"), QStringLiteral("awk"), QStringLiteral("od"),
+            QStringLiteral("nice"), QStringLiteral("date") };
         for (const QString &tool : tools) {
             const QString real = QStandardPaths::findExecutable(tool);
             if (!real.isEmpty())

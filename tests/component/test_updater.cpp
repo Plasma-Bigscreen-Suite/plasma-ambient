@@ -541,6 +541,35 @@ private Q_SLOTS:
         QCOMPARE(result.err,
             u"plasma-ambient: Plasma Ambient 0.3.0 "_s + why + u"; nothing was switched.\n"_s);
         QCOMPARE(badTags(), QStringList()); // tried again when the tools may be there
+        m_config.environment.insert(u"STUB_GET_REPORT"_s, u"the build failed. That is all."_s);
+        QCOMPARE(update().err,
+            u"plasma-ambient: Plasma Ambient 0.3.0 cannot be installed here: the build failed. That is all. Nothing was switched.\n"_s);
+    }
+
+    // systemd and the suite make a failed run again within the hour, for a network that is not up
+    // yet. Missing tools are still missing then: one try a night, and the next night looks again.
+    void missingToolsAreLookedForOnceANight()
+    {
+        latest(u"v0.3.0"_s);
+        QProcessEnvironment &env = m_config.environment;
+        env.insert(u"PLASMA_AMBIENT_NIGHTLY"_s, u"1"_s);
+        env.insert(u"STUB_GET_REPORT"_s, u"cmake is needed to build it"_s);
+        const QString why = u"cannot be installed here: cmake is needed to build it"_s;
+        for (int night = 1; night < 3; ++night) {
+            const Result result = update();
+            QCOMPARE(result.code, 0);
+            QCOMPARE(result.err,
+                u"plasma-ambient: Plasma Ambient 0.3.0 "_s + why + u"; nothing was switched.\n"_s);
+            QCOMPARE(record().result, u"v0.3.0 "_s + why);
+            QCOMPARE(log().size(), night);
+        }
+        // A download that fails is tried again in the same night, and a person hears of both.
+        env.remove(u"STUB_GET_REPORT"_s);
+        env.insert(u"STUB_GET_FAIL"_s, u"1"_s);
+        QCOMPARE(update().code, 1);
+        env.remove(u"PLASMA_AMBIENT_NIGHTLY"_s);
+        env.insert(u"STUB_GET_REPORT"_s, u"cmake is needed to build it"_s);
+        QCOMPARE(update().code, 1);
     }
 
     void aReleaseBuiltHereIsSaid()
@@ -558,6 +587,43 @@ private Q_SLOTS:
         const Result result = update();
         QCOMPARE(record().result, u"Updated to v0.3.0"_s + built);
         QVERIFY(result.out.endsWith(u"is updated to 0.3.0"_s + built + u".\n"_s));
+        // And as long as it is installed.
+        for (int night = 0; night < 2; ++night) {
+            QVERIFY(update().out.endsWith(u"is up to date"_s + built + u".\n"_s));
+            QCOMPARE(record().result, u"Up to date (latest: v0.3.0)"_s + built);
+        }
+    }
+
+    void aFailedBuildIsNotTriedEveryNight()
+    {
+        writeFile(data() + u"/build-failed"_s, "0.3.0\nthe build failed. Not again.\n");
+        const QString why = u"v0.3.0 cannot be installed here: the build failed. Not again."_s;
+        latest(u"v0.3.0"_s);
+        answers(u"0.3.0"_s);
+        QProcessEnvironment &env = m_config.environment;
+        const QString self = QString::number(QCoreApplication::applicationPid());
+        for (const auto &[name, value] : { std::pair { u"SYSTEMD_EXEC_PID"_s, self },
+                 std::pair { u"PLASMA_AMBIENT_NIGHTLY"_s, u"1"_s } }) {
+            env.insert(name, value);
+            const Result result = update();
+            env.remove(name);
+            QCOMPARE(result.code, 0);
+            QCOMPARE(result.out, u"Staying on Plasma Ambient 0.2.0. "_s + why + u'\n');
+            QCOMPARE(record().result, why);
+            QCOMPARE(log(), QStringList());
+        }
+        // A newer release is tried at night too.
+        env.insert(u"SYSTEMD_EXEC_PID"_s, self);
+        env.insert(u"STUB_GET_FAIL"_s, u"1"_s);
+        latest(u"v0.3.1"_s);
+        QCOMPARE(update().code, 1);
+        QCOMPARE(log().size(), 1);
+        // And a person is obeyed, also in a terminal that something of systemd started.
+        env.remove(u"STUB_GET_FAIL"_s);
+        env.insert(u"SYSTEMD_EXEC_PID"_s, u"1"_s);
+        latest(u"v0.3.0"_s);
+        QCOMPARE(update().code, 0);
+        QCOMPARE(record().result, u"Updated to v0.3.0"_s);
     }
 
     void absentServiceCountsAsIdle()
@@ -602,6 +668,7 @@ private Q_SLOTS:
         QCOMPARE(config.runningVersion, QStringLiteral(AMBIENT_VERSION));
         QCOMPARE(config.requestTimeoutMs, 20000);
         QCOMPARE(config.healthTimeoutMs, 30000);
+        QCOMPARE(config.scriptTimeoutMs, 2 * 60 * 60 * 1000);
         QCOMPARE(config.suite, QDir::homePath() + u"/.local/bin/bigscreen-suite"_s);
         qputenv("PLASMA_AMBIENT_RELEASES", "https://example.org/releases");
         config = UpdaterConfig::fromEnvironment();

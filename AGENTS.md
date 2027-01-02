@@ -32,6 +32,9 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - What runs the services of an installation stays: unit files mean systemd, whatever the suite or the
   environment says, until the person asks for the move. What nobody could find out is never good news
   (`startsLater` in `updater.cpp`).
+- Only an installation from nothing turns the nightly update on (`switched_off` in `install.sh`). A
+  release that fails to build is recorded in `build-failed` and left alone by the nightly runs; missing
+  tools are no failed build. An update builds with `nice` and at most half of the processors.
 - A prebuilt program is run only after `packaging/fits.awk` has read it and found that it fits.
   `get.sh`, `install.sh` and `fits.awk` need a POSIX shell, awk and od, curl, tar and sha256sum or
   shasum, with the options busybox has; no Python. No script asks for a distribution's name.
@@ -66,8 +69,8 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   that could behave differently between Qt versions.
 - `.github/workflows/neon-outage.yml` (monthly and by hand) runs the jobs of `ci.yml` that the
   report needs with neon's servers out of reach. A change of such a job is made in both
-  (`tests/unit/test_outage_drill.py`), and a container a test starts itself gets the hosts as
-  `tests/platforms/run.sh` does.
+  (`tests/unit/test_outage_drill.py`). The shared workflow cuts the hosts off in the containers and
+  image builds a test starts, too.
 - Tests of a level run side by side (`ctest --parallel` in `ci/run-level.sh`): a test uses its own
   bus, an ephemeral port and a temporary folder, and never writes a file that something may be
   reading. One that needs the machine to itself is `RUN_SERIAL`.

@@ -29,7 +29,14 @@ QUESTION = "systemctl --user show-environment"
 # too, and a release that ended again and again must not keep the one before from starting.
 RESET = "systemctl --user reset-failed plasma-ambient.service"
 RESTART = "systemctl --user restart plasma-ambient.service"
+# An installation over another asks whether the nightly update was switched off. In the recorded life it
+# never was, so it is turned on again as before (test_portable_install.py has the other case).
+ASKS = "systemctl --user is-enabled plasma-ambient-update.timer"
+ASKED = ("install again", "upgrade")
 NEEDS = ".local/share/plasma-ambient/requirements.json"
+# --no-auto-update is remembered, whatever runs the timer now.
+DECLINED = ".local/share/plasma-ambient/no-auto-update"
+AFTER_DECLINING = ("upgrade without automatic updates", "stage", "activate", "go back")
 
 
 def life(tv: Television) -> dict[str, dict]:
@@ -91,11 +98,16 @@ class SystemdUnchanged(unittest.TestCase):
             with self.subTest(step):
                 needs = now[step]["files"].pop(NEEDS, None)
                 self.assertEqual(needs is None, step == "uninstall")
+                declined = now[step]["files"].pop(DECLINED, None)
+                self.assertEqual(declined, "" if step in AFTER_DECLINING else None)
                 calls = now[step]["calls"]
                 if step in ("activate", "go back"):
                     self.assertEqual(calls.count(RESET), 1)
                     self.assertEqual(calls.index(RESET) + 1, calls.index(RESTART))
                     calls.remove(RESET)
+                self.assertEqual(calls.count(ASKS), step in ASKED)
+                if step in ASKED:
+                    calls.remove(ASKS)
                 self.assertEqual(now[step], before)
 
     def test_a_reset_that_fails_ends_nothing(self) -> None:

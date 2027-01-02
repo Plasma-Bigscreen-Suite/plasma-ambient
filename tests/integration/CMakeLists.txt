@@ -9,5 +9,14 @@ set_tests_properties(integration_idle PROPERTIES
 if(AMBIENT_TEST_HOOKS)
     ambient_test(test_endtoend integration BUS SOURCES test_endtoend.cpp
         LIBS ambient_core ambient_testsupport Qt6::DBus)
-    add_dependencies(test_endtoend plasma-ambient-service plasma-ambient)
+    # Reads the service's settings window from inside. Qt finds it below QT_PLUGIN_PATH/generic.
+    add_library(windowprobe MODULE windowprobe.cpp)
+    target_link_libraries(windowprobe PRIVATE Qt6::Gui Qt6::Network Qt6::Quick)
+    target_compile_options(windowprobe PRIVATE -Wall -Wextra)
+    if(AMBIENT_WERROR)
+        target_compile_options(windowprobe PRIVATE -Werror)
+    endif()
+    set_target_properties(windowprobe PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugins/generic)
+    add_dependencies(test_endtoend plasma-ambient-service plasma-ambient windowprobe)
 endif()

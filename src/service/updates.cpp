@@ -53,6 +53,12 @@ QString Updates::installed() const
     return m_installed;
 }
 
+bool Updates::builtHere() const
+{
+    return QFile::exists(
+        m_dataDir + u"/releases/"_s + m_installed + u'/' + QLatin1String(kBuiltHereFile));
+}
+
 QString Updates::manager() const
 {
     return m_units->manager();
@@ -82,6 +88,8 @@ void Updates::setEnabled(bool enabled, std::function<void(bool)> done)
 void Updates::updateNow(std::function<void(bool)> done)
 {
     qCInfo(lcUpdates) << "update asked for from the settings";
+    // The unit cannot tell a person from the night.
+    QFile::remove(m_dataDir + u'/' + QLatin1String(kBuildFailedFile));
     m_units->startUpdate(std::move(done));
 }
 
