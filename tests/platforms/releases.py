@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -63,9 +64,9 @@ def run(*argv) -> None:
     subprocess.run([str(a) for a in argv], check=True)
 
 
-def pack(folder: Path, target: Path) -> None:
+def pack(folder: Path, name: str, target: Path) -> None:
     with tarfile.open(target, "w:gz") as tar:
-        tar.add(folder, folder.name)
+        tar.add(folder, name)
 
 
 def finish(release: Path, suite: Path, version: str) -> None:
@@ -81,7 +82,10 @@ def make(version: str, inputs: Path, out: Path, work: Path, suite: Path, build: 
     """A release of `version` from the source tarball of 0.0.0."""
     release = out / version
     release.mkdir()
-    source = work / f"{NAME}-{version}"
+    # Every version has the same paths below its own folder, for the compiler cache (run.sh).
+    work = work / version
+    work.mkdir()
+    source = work / "source"
     with tarfile.open(inputs / f"{NAME}-0.0.0-source.tar.gz") as tar:
         tar.extractall(work, filter="data")
     (work / f"{NAME}-0.0.0").rename(source)
@@ -93,21 +97,22 @@ def make(version: str, inputs: Path, out: Path, work: Path, suite: Path, build: 
         (source / "src/service/main.cpp").write_text(CRASHES)
     if version == UNBUILDABLE:
         (source / "src/core/burnin.cpp").write_text("#error broken on purpose\n")
-    pack(source, release / f"{NAME}-{version}-source.tar.gz")
+    pack(source, f"{NAME}-{version}", release / f"{NAME}-{version}-source.tar.gz")
     tree = work / f"{NAME}-{version}-x86_64"
     if build:
-        made = work / f"build-{version}"
+        made, began = work / "build", time.monotonic()
         run("cmake", "-S", source, "-B", made, "-DCMAKE_BUILD_TYPE=Release", "-DAMBIENT_TESTS=OFF",
             f"-DAMBIENT_VERSION={version}", f"-DCMAKE_INSTALL_PREFIX={tree}")
         run("cmake", "--build", made, "-j4")
         run("cmake", "--install", made, "--strip")
+        print(f"Built {version} in {time.monotonic() - began:.0f} s", flush=True)
     else:
         with tarfile.open(inputs / f"{NAME}-0.0.0-x86_64.tar.gz") as tar:
             tar.extractall(work, filter="data")
         (work / f"{NAME}-0.0.0-x86_64").rename(tree)
         info = tree / f"share/{NAME}/BUILD_INFO"
         info.write_text(info.read_text().replace("version=0.0.0\n", f"version={version}\n"))
-    pack(tree, release / f"{NAME}-{version}-x86_64.tar.gz")
+    pack(tree, tree.name, release / f"{NAME}-{version}-x86_64.tar.gz")
     finish(release, suite, version)
 
 

@@ -11,10 +11,17 @@
 # INPUTS has the release files of version 0.0.0 (ci/package.sh). The checkout is mounted read-only;
 # RESULTS gets the JUnit file. Images are pinned by digest. The rest of the file runs inside:
 # `prepare` as root, `test` as the person tv.
+#
+# One commit is built here many times: the same source again, or with another version or another
+# main.cpp. Each of these builds runs in full, but what the compiler has already made in this container
+# it does not make again: $cached is a folder for PATH with a compiler that goes through ccache. The
+# cache begins empty, so the first build compiles everything, and it ends with the container. Only
+# these builds use it: the release files under test come from ci/package.sh, which has no cache.
 set -eu
 
 platform=$1
 here=/src/tests/platforms
+cached=/opt/cached
 case $platform in
     fedora | unknown)
         image=fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c ;;
@@ -27,13 +34,13 @@ prepare() {
         # busybox stays what sh, awk, od, sha256sum, tar, mv and mktemp are.
         apk add --no-cache python3 curl openssl dbus kwin mesa-dri-gallium mesa-egl mesa-gles libcap-utils \
             font-dejavu cmake make g++ qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtwayland-dev wayland-dev \
-            qt6-qtmultimedia
+            qt6-qtmultimedia ccache
         adduser -D -u 1000 tv
     else
         dnf install -y -q --setopt=install_weak_deps=False python3 curl openssl dbus-daemon dbus-tools kwin \
             mesa-dri-drivers mesa-libEGL libcap util-linux shadow-utils dejavu-sans-fonts tar gzip gawk \
             cmake make gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel wayland-devel \
-            qt6-qtmultimedia
+            qt6-qtmultimedia ccache
         [ "$platform" != fedora ] || dnf install -y -q --setopt=install_weak_deps=False \
             systemd systemd-pam dbus-broker
         useradd --create-home --uid 1000 tv
@@ -41,7 +48,15 @@ prepare() {
     # A container has no CAP_SYS_NICE, and the kernel refuses a program that asks for it.
     kwin=$(command -v kwin_wayland)
     [ -z "$(getcap "$kwin")" ] || setcap -r "$kwin"
-    python3 "$here/releases.py" "$platform" /inputs /opt/releases
+    # Every build is in a new folder under /tmp; paths below it are made relative, so that they compare.
+    mkdir "$cached"
+    for compiler in cc c++; do
+        printf '#!/bin/sh\nCCACHE_DIR=/tmp/compiler-cache CCACHE_BASEDIR=/tmp exec ccache %s "$@"\n' \
+            "$(command -v "$compiler")" >"$cached/$compiler"
+        chmod 755 "$cached/$compiler"
+    done
+    PATH="$cached:$PATH" python3 "$here/releases.py" "$platform" /inputs /opt/releases
+    [ "$platform" = alpine ] || CCACHE_DIR=/tmp/compiler-cache ccache --show-stats
     if [ "$platform" != fedora ]; then
         # The suite starts its supervisor from the desktop's autostart where there is a Plasma desktop.
         printf '#!/bin/sh\nexit 0\n' >/usr/local/bin/plasmashell
@@ -54,6 +69,7 @@ prepare() {
         rm -f /etc/os-release /usr/lib/os-release
         printf 'NAME="?"\nID=%%%%\nVERSION_ID\n' >/etc/os-release
         # Nor the tools to build with: whatever is installed there has to be the prebuilt programs.
+        rm -rf "$cached"
         rm -f /usr/bin/dnf /usr/bin/dnf5 /usr/bin/dnf-3 /usr/bin/yum /usr/bin/microdnf /usr/bin/rpm-ostree \
             /usr/bin/cmake
     fi
@@ -124,7 +140,8 @@ case ${2:-} in
             docker exec "$name" sh "$here/run.sh" "$platform" prepare >"$results/prepare.log" 2>&1 ||
                 { tail -n 80 "$results/prepare.log"; exit 1; }
         fi
-        tail -n 8 "$results/prepare.log"
+        sed -n '/^Built /p' "$results/prepare.log"
+        tail -n 12 "$results/prepare.log"
         docker exec --user 1000 "$name" sh "$here/run.sh" "$platform" test
         ;;
 esac
