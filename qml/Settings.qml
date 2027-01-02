@@ -471,6 +471,12 @@ Item {
             radius: 24 * root.unit
             color: root.cardColor
 
+            FontMetrics {
+                id: valueMetrics
+
+                font.pixelSize: 28 * root.unit
+            }
+
             Column {
                 id: updateLines
 
@@ -500,12 +506,21 @@ Item {
                         }
 
                         Text {
+                            id: updateValue
+
                             width: parent.width
                             text: updateLine.modelData.value
                             textFormat: Text.PlainText
                             color: root.textColor
                             font.pixelSize: 28 * root.unit
                             wrapMode: Text.Wrap
+                            // The last check can say at length why a release cannot be used: the card ends
+                            // above the hint bar (72 below the rows). update-state.json has all of it.
+                            maximumLineCount: Math.max(1, Math.floor((body.height + 60 * root.unit
+                                                                      - updateCard.y - 56 * root.unit
+                                                                      - updateLine.y - updateValue.y)
+                                                                     / Math.ceil(valueMetrics.height)))
+                            elide: Text.ElideRight
                         }
                     }
                 }

@@ -128,7 +128,7 @@ settings window ("built here"), in the record of every check, with the reason, a
 
 Without the tools nothing is switched, and the record says what to install; the next night looks
 again. With them, a build that fails is not tried again every night: the reason stays in the record
-(and in `build-failed` beside it) until a newer release comes, or until you choose "Update now" or run
+(and in `build-failed` beside it; the settings window shows what fits on its card) until a newer release comes, or until you choose "Update now" or run
 `plasma-ambient update` in a terminal.
 
 While a release waits, the service also starts the update when the computer wakes from suspend and
