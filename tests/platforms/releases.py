@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -96,11 +97,12 @@ def make(version: str, inputs: Path, out: Path, work: Path, suite: Path, build: 
     pack(source, release / f"{NAME}-{version}-source.tar.gz")
     tree = work / f"{NAME}-{version}-x86_64"
     if build:
-        made = work / f"build-{version}"
+        made, began = work / f"build-{version}", time.monotonic()
         run("cmake", "-S", source, "-B", made, "-DCMAKE_BUILD_TYPE=Release", "-DAMBIENT_TESTS=OFF",
             f"-DAMBIENT_VERSION={version}", f"-DCMAKE_INSTALL_PREFIX={tree}")
         run("cmake", "--build", made, "-j4")
         run("cmake", "--install", made, "--strip")
+        print(f"Built {version} in {time.monotonic() - began:.0f} s", flush=True)
     else:
         with tarfile.open(inputs / f"{NAME}-0.0.0-x86_64.tar.gz") as tar:
             tar.extractall(work, filter="data")

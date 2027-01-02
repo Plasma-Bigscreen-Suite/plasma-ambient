@@ -124,6 +124,7 @@ case ${2:-} in
             docker exec "$name" sh "$here/run.sh" "$platform" prepare >"$results/prepare.log" 2>&1 ||
                 { tail -n 80 "$results/prepare.log"; exit 1; }
         fi
+        grep '^Built ' "$results/prepare.log" || true
         tail -n 8 "$results/prepare.log"
         docker exec --user 1000 "$name" sh "$here/run.sh" "$platform" test
         ;;
