@@ -32,6 +32,9 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
 - What runs the services of an installation stays: unit files mean systemd, whatever the suite or the
   environment says, until the person asks for the move. What nobody could find out is never good news
   (`startsLater` in `updater.cpp`).
+- Only an installation from nothing turns the nightly update on (`switched_off` in `install.sh`). A
+  release that fails to build is recorded in `build-failed` and left alone by the nightly runs; missing
+  tools are no failed build. An update builds with `nice` and at most half of the processors.
 - A prebuilt program is run only after `packaging/fits.awk` has read it and found that it fits.
   `get.sh`, `install.sh` and `fits.awk` need a POSIX shell, awk and od, curl, tar and sha256sum or
   shasum, with the options busybox has; no Python. No script asks for a distribution's name.

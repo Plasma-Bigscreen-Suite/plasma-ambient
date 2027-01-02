@@ -233,7 +233,8 @@ class Life:
     def update(self, code: int) -> str:
         """What happens at night: the unit on systemd, elsewhere the program the job runs."""
         if not self.systemd:
-            return self.run(self.command, "update", code=code)
+            return self.run(self.command, "update", code=code, PLASMA_AMBIENT_NIGHTLY="1")
+        self.run("systemctl", "--user", "reset-failed", UPDATE, code=None)  # four starts an hour are its limit
         self.run("systemctl", "--user", "start", UPDATE, code=None)
         result = self.run("systemctl", "--user", "show", "-P", "ExecMainStatus", UPDATE).strip()
         said = self.run("journalctl", "--user", "--no-pager", "-o", "cat", "-n", "60", "-u", UPDATE, code=None)
@@ -397,7 +398,14 @@ class Life:
         assert self.system_files() == files
         assert not self.updates_on(), "--no-auto-update leaves it off"
         assert [p.name for p in (self.data / "releases").iterdir()] == ["0.0.0"]
-        self.get()
+        assert "nightly update is switched off and stays off" in self.get()
+        assert not self.updates_on(), "a second installation does not turn it on"
+        # Who turns it on keeps it on.
+        if self.systemd:
+            self.run("systemctl", "--user", "enable", "--now", TIMER)
+        else:
+            self.service("auto-update", TIMER, "on")
+        assert "stays off" not in self.get()
         self.no_nightly_update()
         self.settings_are_untouched()
 
@@ -424,8 +432,40 @@ class Life:
         here = "; built here, because the released programs cannot be used (they do not fit this system: "
         assert record.startswith("Updated to v9.0.0" + here) == (self.platform == "alpine"), record
         assert self.platform == "alpine" or record == "Updated to v9.0.0", record
+        if self.platform == "alpine":
+            assert "built_here" in self.run(self.command, "state")
+            assert "is up to date; built here, because" in self.update(0)
         assert sorted(p.name for p in (self.data / "releases").iterdir()) == ["0.0.0", "9.0.0"]
         assert not self.updates_on(), "an update does not turn on what was turned off"
+        self.settings_are_untouched()
+
+    def failed_build(self) -> None:
+        """The tools are there, and 9.0.3 does not compile: one night tries it, the next ones do not, and
+        a person is obeyed. On Fedora the released programs are refused by hand."""
+        self.server.latest = "9.0.3"
+        force = "PLASMA_AMBIENT_FORCE_SOURCE"
+        if self.systemd:
+            self.run("systemctl", "--user", "set-environment", f"{force}=1")
+        building = "Building Plasma Ambient 9.0.3"
+        said = self.update(1)
+        assert building in said and "broken on purpose" in said, said
+        record = self.record()
+        assert record.startswith("v9.0.3 cannot be installed here: the released programs cannot be used ("), record
+        assert "and the build failed. It is built again only for Update now" in record, record
+        failed = self.data / "build-failed"
+        assert failed.read_text().startswith("9.0.3\n")
+        self.server.plain_requests.clear()
+        said = self.update(0)
+        assert "Staying on Plasma Ambient 9.0.0. v9.0.3 cannot be installed here" in said, said
+        assert self.systemd or building not in said, said  # the journal still has the first night
+        assert not [path for path in self.server.plain_requests if "/download/" in path]
+        assert self.record() == record
+        assert building in self.run(self.command, "update", code=1, **{force: "1"})
+        assert self.record() == record and failed.exists()
+        if self.systemd:
+            self.run("systemctl", "--user", "unset-environment", force)
+        self.runs("9.0.0")
+        assert not self.updates_on()
         self.settings_are_untouched()
 
     def crashing_upgrade(self) -> None:
@@ -481,8 +521,9 @@ class Life:
             "alpine": [self.scripts_tests, *alone],
             "unknown": [self.nothing_to_build_with, *alone],
         }[self.platform]
+        builds = [] if self.platform == "unknown" else [self.failed_build]
         return [self.static_check, *first, self.install, self.install_again, self.status, self.upgrade,
-                self.failed_upgrade, self.crashing_upgrade, self.uninstall]
+                *builds, self.failed_upgrade, self.crashing_upgrade, self.uninstall]
 
     def logs(self) -> None:
         for log in [*(self.home / ".local/share/bigscreen-suite/state/log").glob("*.log"), self.work / "kwin.log"]:

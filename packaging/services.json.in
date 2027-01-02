@@ -10,6 +10,7 @@
   {"name": "plasma-ambient-update",
    "description": "Plasma Ambient: install a newer release, if there is one",
    "program": ["@DATA@/current/bin/plasma-ambient", "update"],
+   "environment": {"PLASMA_AMBIENT_NIGHTLY": "1"},
    "restart": {"when": "on-failure", "delay": 300, "limit": 4, "within": 3600},
    "schedule": {"at": "04:50", "spread": 1800, "after_session": 120}}
 ]}

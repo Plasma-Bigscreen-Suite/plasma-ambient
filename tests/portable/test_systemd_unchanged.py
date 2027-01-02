@@ -29,6 +29,10 @@ QUESTION = "systemctl --user show-environment"
 # too, and a release that ended again and again must not keep the one before from starting.
 RESET = "systemctl --user reset-failed plasma-ambient.service"
 RESTART = "systemctl --user restart plasma-ambient.service"
+# An installation over another asks whether the nightly update was switched off. In the recorded life it
+# never was, so it is turned on again as before (test_portable_install.py has the other case).
+ASKS = "systemctl --user is-enabled plasma-ambient-update.timer"
+ASKED = ("install again", "upgrade")
 NEEDS = ".local/share/plasma-ambient/requirements.json"
 
 
@@ -96,6 +100,9 @@ class SystemdUnchanged(unittest.TestCase):
                     self.assertEqual(calls.count(RESET), 1)
                     self.assertEqual(calls.index(RESET) + 1, calls.index(RESTART))
                     calls.remove(RESET)
+                self.assertEqual(calls.count(ASKS), step in ASKED)
+                if step in ASKED:
+                    calls.remove(ASKS)
                 self.assertEqual(now[step], before)
 
     def test_a_reset_that_fails_ends_nothing(self) -> None:

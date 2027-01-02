@@ -4,6 +4,8 @@
 
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace ambient;
@@ -83,6 +85,35 @@ private Q_SLOTS:
         QCOMPARE(printed.value(u"result"_s).toObject().value(u"state"_s).toString(), u"idle"_s);
         QVERIFY(result.out.endsWith(u'\n'));
         QVERIFY(result.err.isEmpty());
+    }
+
+    void stateSaysThatTheReleaseWasBuiltHere()
+    {
+        QTemporaryDir data;
+        const QByteArray before = qgetenv("XDG_DATA_HOME");
+        const auto restore = qScopeGuard([before] {
+            before.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", before);
+        });
+        qputenv("XDG_DATA_HOME", data.path().toUtf8());
+        const QString folder
+            = data.filePath(u"plasma-ambient/releases/1.2.3/share/plasma-ambient"_s);
+        QVERIFY(QDir().mkpath(folder));
+        QFile why(folder + u"/BUILT_HERE"_s);
+        QVERIFY(why.open(QIODevice::WriteOnly));
+        why.write("they do not fit this system: x\n");
+        why.close();
+        fake::FakeAmbient ambient;
+        QVERIFY(ambient.publish());
+        const auto built = [&ambient](const QString &version, const QStringList &arguments) {
+            ambient.answer
+                = { { u"ok"_s, true }, { u"result"_s, QJsonObject { { u"version"_s, version } } } };
+            const Result result = run(arguments);
+            return QJsonDocument::fromJson(result.out.toUtf8())["result"_L1]["built_here"_L1]
+                .toString();
+        };
+        QCOMPARE(built(u"1.2.3"_s, { u"state"_s }), u"they do not fit this system: x"_s);
+        QCOMPARE(built(u"1.2.4"_s, { u"state"_s }), QString());
+        QCOMPARE(built(u"1.2.3"_s, { u"stop"_s }), QString());
     }
 
     void errorReplyExitsOne()

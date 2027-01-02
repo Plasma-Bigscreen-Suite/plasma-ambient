@@ -14,6 +14,11 @@ inline constexpr auto kUpdateStateFile = "update-state.json";
 // Why a staged release waits.
 inline constexpr auto kWaitReason = "waiting until nothing is showing";
 
+// What install.sh leaves about building a release on this computer: in the data directory, which
+// release could not be built and why (two lines), and in a release that was built, why it was.
+inline constexpr auto kBuildFailedFile = "build-failed";
+inline constexpr auto kBuiltHereFile = "share/plasma-ambient/BUILT_HERE";
+
 struct UpdateRecord {
     // When the updater last ran (ISO 8601, UTC); empty: never.
     QString checked;
@@ -36,5 +41,13 @@ UpdateRecord parseUpdateRecord(const QByteArray &json);
 // tags that failed); empty otherwise.
 QString waitingRelease(
     const UpdateRecord &record, const QString &installed, const QStringList &bad);
+
+// Why building release `version` ("1.2.3") failed here, from the content of kBuildFailedFile; empty
+// when that is about another release or about none.
+QString failedBuildReason(const QByteArray &file, const QString &version);
+
+// The service's answer to get_state as the command line prints it: with "built_here", the reason
+// `why` the release that runs was built here. Unchanged when `why` is empty.
+QString withBuiltHere(const QString &answer, const QString &why);
 
 } // namespace ambient

@@ -40,6 +40,24 @@ private Q_SLOTS:
         QCOMPARE(waitingRelease(record, u"0.0.0-dev"_s, { }), u"v0.3.0"_s);
         QCOMPARE(waitingRelease(record, u"dev"_s, { }), QString());
     }
+
+    void failedBuilds()
+    {
+        QCOMPARE(failedBuildReason({ }, u"1.2.3"_s), QString());
+        QCOMPARE(failedBuildReason("1.2.3\nno luck\n", u"1.2.3"_s), u"no luck"_s);
+        QCOMPARE(failedBuildReason("1.2.3\nno luck\n", u"1.2.4"_s), QString());
+        // Cut off: it failed all the same.
+        QCOMPARE(failedBuildReason("1.2.3", u"1.2.3"_s), u"building it failed"_s);
+    }
+
+    void stateSaysItWasBuiltHere()
+    {
+        const QString answer
+            = uR"({"id":"x","ok":true,"result":{"state":"idle","version":"1.2.3"}})"_s;
+        QCOMPARE(withBuiltHere(answer, { }), answer);
+        QCOMPARE(withBuiltHere(answer, u"they do not fit"_s),
+            uR"({"id":"x","ok":true,"result":{"built_here":"they do not fit","state":"idle","version":"1.2.3"}})"_s);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestUpdateRecord)

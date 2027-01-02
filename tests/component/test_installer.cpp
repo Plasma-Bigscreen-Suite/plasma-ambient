@@ -155,6 +155,8 @@ private Q_SLOTS:
     {
         QCOMPARE(install(release(), { u"--no-auto-update"_s }).exitCode, 0);
         QVERIFY(s->logged(u"systemctl --user disable --now plasma-ambient-update.timer"_s));
+        // A second installation does not turn it on.
+        QVERIFY(install(release()).out.contains(u"nightly update is switched off and stays off"_s));
         QVERIFY(!s->logged(u"systemctl --user enable --now plasma-ambient-update.timer"_s));
     }
 
@@ -323,6 +325,7 @@ private Q_SLOTS:
     {
         QCOMPARE(install(release(u"0.1.0"_s)).exitCode, 0);
         const QString script = release(kVersion, u"6.12.0"_s);
+        const QString record = s->data() + u"/build-failed"_s;
         for (const QString &step : { u"configure"_s, u"build"_s, u"install"_s }) {
             const QByteArray before = treeHash(s->home());
             QProcessEnvironment env;
@@ -330,6 +333,10 @@ private Q_SLOTS:
             const ScriptResult result = install(script, { u"--source-tarball"_s, tarball() }, env);
             QCOMPARE(result.exitCode, 1);
             QVERIFY(result.err.contains(u"Nothing that was installed before has been changed"_s));
+            // Only that it failed is written down, for the nightly update; what could not be
+            // configured lacks something and did not fail.
+            QCOMPARE(readFile(record).startsWith("0.2.0\n"), step != u"configure"_s);
+            QFile::remove(record);
             QCOMPARE(treeHash(s->home()), before);
         }
         // Programs that were built but do not start.
@@ -339,6 +346,7 @@ private Q_SLOTS:
         const ScriptResult result = install(script, { u"--source-tarball"_s, tarball() }, env);
         QCOMPARE(result.exitCode, 1);
         QVERIFY(result.err.contains(u"do not start"_s));
+        QVERIFY(QFile::remove(record));
         QCOMPARE(treeHash(s->home()), before);
         // A source tarball that is not there or not a tarball.
         QCOMPARE(

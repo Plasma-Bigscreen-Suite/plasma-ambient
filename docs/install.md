@@ -34,8 +34,8 @@ Options, passed to `get.sh` after `sh -s --`:
 
 | Option | Effect |
 | --- | --- |
-| `--no-auto-update` | Do not turn on the daily update. |
-| `--stage-only` | Download and check a release, but keep running the current one. |
+| `--no-auto-update` | Turn the nightly update off. Without it, only a first installation turns it on: a second one, by hand or by the suite, leaves a nightly update that is switched off as it is. |
+| `--stage-only` | Download and check a release, but keep running the current one. A build from source is as gentle as an update's (see [Updates](#updates)). |
 | `--uninstall` | Remove Plasma Ambient (see below). |
 
 `PLASMA_AMBIENT_VERSION=v1.2.3` installs that release instead of the latest.
@@ -120,8 +120,16 @@ login). It:
    switches back to the previous release and does not try that version again.
 
 Where the released programs do not fit the system and the tools to build it are installed, the update
-builds the release from source by itself, at night too; the record says "built here" and why. Without
-the tools nothing is switched, and the record says what to install.
+builds the release from source by itself, at night too, after checking the source against
+`SHA256SUMS`. It uses half of the processors (four at most) at the lowest priority (`nice -n 19`) and
+gives up after two hours. A release that was built here says so as long as it is installed: in the
+settings window ("built here"), in the record of every check, with the reason, and as `built_here` in
+`plasma-ambient state`.
+
+Without the tools nothing is switched, and the record says what to install; the next night looks
+again. With them, a build that fails is not tried again every night: the reason stays in the record
+(and in `build-failed` beside it) until a newer release comes, or until you choose "Update now" or run
+`plasma-ambient update` in a terminal.
 
 While a release waits, the service also starts the update when the computer wakes from suspend and
 when something that was asked for stops showing (at most once in ten minutes), so it is switched to
@@ -133,7 +141,9 @@ what it found, and the release waiting and why). The settings window's Advanced 
 turns the nightly update on and off, and has "Update now".
 
 `plasma-ambient update` does the same at once. `--no-auto-update` leaves the timer off, and with it
-every automatic update (the session start, the wake and the end of a session too); turn it on later
+every automatic update (the session start, the wake and the end of a session too). Switched off, there
+or in the settings window or with `systemctl --user disable --now plasma-ambient-update.timer`, it stays
+off: no update, no way back from one and no second installation turns it on. Turn it on
 in the settings window or with `systemctl --user enable --now plasma-ambient-update.timer` (without
 systemd: `bigscreen-suite service auto-update plasma-ambient-update.timer on`).
 

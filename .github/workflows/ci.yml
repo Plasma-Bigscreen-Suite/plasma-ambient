@@ -213,6 +213,7 @@ jobs:
         fedora_install_again
         fedora_status
         fedora_upgrade
+        fedora_failed_build
         fedora_failed_upgrade
         fedora_crashing_upgrade
         fedora_uninstall
@@ -238,6 +239,7 @@ jobs:
         alpine_install_again
         alpine_status
         alpine_upgrade
+        alpine_failed_build
         alpine_failed_upgrade
         alpine_crashing_upgrade
         alpine_uninstall

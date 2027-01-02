@@ -12,7 +12,8 @@
 # PLASMA_AMBIENT_FORCE_SOURCE=1 builds from source even when the prebuilt binaries fit. Into the file
 # PLASMA_AMBIENT_REPORT names, if any, goes one line that says why this release cannot be installed;
 # a release that was built here says why in its share/plasma-ambient/BUILT_HERE. The updater writes
-# both into its record.
+# both into its record. A release whose build failed here is in build-failed in the data folder, with
+# the reason: the nightly update does not build it again.
 #
 # Whether prebuilt binaries fit is read from the files (fits.awk) before any of them is run. What
 # runs the services is found out by choose_services below: unit files that are there stay in use, and
@@ -25,7 +26,7 @@ usage() {
 Usage: install.sh [options]
   --from DIR             an unpacked release (bin/, share/, BUILD_INFO); default: this script's
   --source-tarball FILE  the release's source, built when the prebuilt binaries do not fit
-  --no-auto-update       leave the daily update timer off
+  --no-auto-update       turn the nightly update off
   --stage-only           put the release beside the running one, switch nothing
   --activate VERSION     switch to a staged release and restart the service
   --uninstall            remove Plasma Ambient; ~/.config/plasma-ambient stays
@@ -324,6 +325,27 @@ switch_to() {
     fi
 }
 
+# Whether the nightly update that is here was switched off: in Ambient Settings, with systemctl or with
+# --no-auto-update. Only an installation from nothing turns it on, and one that did not get as far as
+# the timer (unfinished) switched nothing off.
+unfinished=$data/unfinished
+switched_off() {
+    timer=plasma-ambient-update.timer
+    [ ! -e "$unfinished" ] || return 1
+    case "$services" in
+        systemd)
+            [ -e "$units/$timer" ] || return 1
+            case "$(systemctl --user is-enabled "$timer" 2>/dev/null)" in disabled | masked*) ;; *) return 1 ;; esac
+            ;;
+        suite)
+            # The suite sets it itself after an installation that it asked for.
+            [ "$called" = 0 ] && suite_knows "$timer" || return 1
+            case "$(printf '%s' "$answer" | tr -d '[:space:]')" in *'"enabled":false'*) ;; *) return 1 ;; esac
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 # Keeps the current and the previous release ($1), removes older ones.
 prune() {
     for dir in "$data/releases"/*; do
@@ -457,20 +479,51 @@ package_lines() {
     [ -z "$after" ] || say "  $after"
 }
 
+# The nightly update runs this, not a person: systemd names the process it started, which is the
+# updater (an older release's too), and the suite's job says it itself (services.json). A terminal may
+# have systemd's variable from what it was started by, which is another program.
+nightly() {
+    [ -z "${PLASMA_AMBIENT_NIGHTLY:-}" ] || return 0
+    case "${SYSTEMD_EXEC_PID:-}" in '' | *[!0-9]*) return 1 ;; esac
+    case "$(tr '\0' ' ' 2>/dev/null <"${AMBIENT_ROOT:-}/proc/$SYSTEMD_EXEC_PID/cmdline")" in
+        *"/plasma-ambient update "*) return 0 ;;
+    esac
+    return 1
+}
+
+report() { [ -z "${PLASMA_AMBIENT_REPORT:-}" ] || printf '%s\n' "$1" >"$PLASMA_AMBIENT_REPORT"; }
+
+# The tools were there and building this release failed all the same: says why ($1), and writes it down
+# for the updates of what is installed.
+again="It is built again only for Update now, plasma-ambient update or a newer release."
+build_failed() {
+    say "Plasma Ambient $version cannot be installed: $1." >&2
+    say "Nothing that was installed before has been changed." >&2
+    why="the released programs cannot be used ($problem), and $1"
+    if [ -n "$current" ]; then
+        say "$again" >&2
+        why="$why. $again"
+        printf '%s\n%s\n' "$version" "$why" >"$data/build-failed"
+    fi
+    report "$why"
+    exit 1
+}
+
 cannot_build() {
     say "Plasma Ambient $version cannot be installed: $1." >&2
     say "To build it from source, install the tools once:" >&2
     package_lines >&2
     say "Nothing that was installed before has been changed." >&2
-    if [ -n "${PLASMA_AMBIENT_REPORT:-}" ]; then
-        lines=$(package_lines | tr -s ' \n' ' ')
-        printf 'the released programs cannot be used (%s), and %s. Install the tools once: %s\n' \
-            "$problem" "$1" "${lines# }" >"$PLASMA_AMBIENT_REPORT"
-    fi
+    lines=$(package_lines | tr -s ' \n' ' ')
+    report "the released programs cannot be used ($problem), and $1. Install the tools once: ${lines# }"
     exit 1
 }
 
 build_from_source() {
+    if [ "$stage_only" = 1 ] && [ "$(head -n 1 "$data/build-failed" 2>/dev/null)" = "$version" ] && nightly; then
+        report "$(sed -n 2p "$data/build-failed")"
+        fail "building Plasma Ambient $version failed here before; it is not built again by night"
+    fi
     src=$source_dir
     if [ -z "$src" ]; then
         if [ -z "$source_tarball" ]; then
@@ -491,18 +544,45 @@ build_from_source() {
         have ninja || cannot_build "make or ninja is needed to build it"
         generator="-G Ninja"
     fi
+    jobs=$(nproc 2>/dev/null || echo 2)
+    gently=
+    moc=
+    if [ "$stage_only" = 1 ]; then
+        # An update, and somebody may be watching: half of the processors, four at most, and only what
+        # is left of them. Qt's moc would take all of them for itself.
+        jobs=$((jobs / 2))
+        [ "$jobs" -ge 1 ] || jobs=1
+        [ "$jobs" -le 4 ] || jobs=4
+        ! have nice || gently="nice -n 19"
+        moc="-DCMAKE_AUTOGEN_PARALLEL=$jobs"
+    fi
     say "Building Plasma Ambient $version from source (this takes a few minutes)"
     rm -rf "$stage"
+    # What is not there is found out here: that is no failed build, and the next night looks again.
     # shellcheck disable=SC2086
-    cmake $generator -S "$src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DAMBIENT_TESTS=OFF \
+    $gently cmake $generator -S "$src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DAMBIENT_TESTS=OFF $moc \
         -DAMBIENT_VERSION="$version" -DCMAKE_INSTALL_PREFIX="$stage" >"$work/build.log" 2>&1 ||
         cannot_build "the build could not be configured (are the Qt 6.8 development files there?)"
-    cmake --build "$work/build" -j"$(nproc 2>/dev/null || echo 2)" >>"$work/build.log" 2>&1 ||
-        { tail -n 20 "$work/build.log" >&2; cannot_build "the build failed"; }
-    cmake --install "$work/build" >>"$work/build.log" 2>&1 || cannot_build "the build could not be installed"
-    self_check || cannot_build "the programs it built do not start"
+    # Written down before it begins: the updater gives up on a build that takes too long, and a computer
+    # can run out of memory. Ended early and in good order (the television is switched off) it did not
+    # fail. Later it did: the updater waits an hour (0.9.0's) or two, downloads included, and systemd
+    # then ends what is left.
+    # shellcheck disable=SC2034 # the trap uses it
+    began=$(date +%s)
+    trap '[ $(($(date +%s) - began)) -ge 2700 ] || rm -f "$data/build-failed"; exit 1' HUP INT TERM
+    [ -z "$current" ] || printf '%s\n%s\n' "$version" \
+        "the released programs cannot be used ($problem), and building it here did not finish. $again" >"$data/build-failed"
+    # shellcheck disable=SC2086
+    $gently cmake --build "$work/build" -j"$jobs" >>"$work/build.log" 2>&1 ||
+        { tail -n 20 "$work/build.log" >&2; build_failed "the build failed"; }
+    cmake --install "$work/build" >>"$work/build.log" 2>&1 || build_failed "the build could not be installed"
+    self_check || build_failed "the programs it built do not start"
+    trap - HUP INT TERM
     printf '%s\n' "$problem" >"$stage/share/plasma-ambient/BUILT_HERE"
 }
+
+target=$data/releases/$version
+current=$(readlink "$data/current" 2>/dev/null || true)
 
 # 1. Stage: the prebuilt binaries when they fit and start, else a build from source.
 problem=$(prebuilt_problem)
@@ -518,8 +598,6 @@ fi
 
 # 2. Keep it under its version. A release of the same version that is running is replaced only
 # when it is switched to below; until then the staged copy waits beside it.
-target=$data/releases/$version
-current=$(readlink "$data/current" 2>/dev/null || true)
 if [ "$current" = "$target" ]; then
     rm -rf "$target.old"
     mv "$target" "$target.old"
@@ -529,6 +607,7 @@ else
     rm -rf "$target"
     mv "$stage" "$target"
 fi
+rm -f "$data/build-failed"
 
 if [ "$stage_only" = 1 ]; then
     say "Plasma Ambient $version is staged."
@@ -536,12 +615,17 @@ if [ "$stage_only" = 1 ]; then
 fi
 
 # 3. Switch, start, and keep the previous release for a rollback.
+[ -n "$current" ] || : >"$unfinished"
+stays_off=0
+if [ "$auto_update" = 1 ] && switched_off; then stays_off=1; fi
 switch_to "$target"
 started=1
 if [ "$services" = systemd ]; then
     systemctl --user enable plasma-ambient.service
     systemctl --user restart plasma-ambient.service
-    if [ "$auto_update" = 1 ]; then
+    if [ "$stays_off" = 1 ]; then
+        :
+    elif [ "$auto_update" = 1 ]; then
         systemctl --user enable --now plasma-ambient-update.timer
     else
         systemctl --user disable --now plasma-ambient-update.timer 2>/dev/null || true
@@ -550,12 +634,21 @@ elif [ "$services" = suite ] && [ "$called" = 0 ]; then
     timer=enable
     [ "$auto_update" = 1 ] || timer=disable
     suite_service enable plasma-ambient.service && suite_service restart plasma-ambient.service &&
-        suite_service "$timer" plasma-ambient-update.timer || started=0
+        { [ "$stays_off" = 1 ] || suite_service "$timer" plasma-ambient-update.timer; } || started=0
 fi
 # Reinstalling the running version adds no release, so the rollback one stays.
 [ "$current" = "$target" ] || prune "$current"
 [ "$started" = 1 ] || fail "Plasma Ambient $version is installed, but its services could not be started. See: $suite_command doctor"
+rm -f "$unfinished"
 say "Plasma Ambient $version is installed."
+if [ "$stays_off" = 1 ]; then
+    say "Its nightly update is switched off and stays off. To turn it on, use Ambient Settings or:"
+    if [ "$services" = systemd ]; then
+        say "  systemctl --user enable --now plasma-ambient-update.timer"
+    else
+        say "  bigscreen-suite service auto-update plasma-ambient-update.timer on"
+    fi
+fi
 if [ "$services" = none ] && [ "$called" = 0 ]; then
     say "It was installed WITHOUT its services: nothing here starts it at login or updates it at night,"
     say "because no systemd user manager answers and the suite's command (bigscreen-suite) cannot do it."

@@ -754,6 +754,17 @@ private Q_SLOTS:
         QVERIFY(state()[u"current"_s][u"kind"_s].toString() != u"video"_s);
     }
 
+    void aReleaseBuiltHereSaysSoOnTheCommandLine()
+    {
+        QVERIFY(startService());
+        QVERIFY(!state().contains(u"built_here"_s));
+        QVERIFY(writeFile(path(u"data/plasma-ambient/releases/"_s + QStringLiteral(AMBIENT_VERSION)
+                              + u"/share/plasma-ambient/BUILT_HERE"_s),
+            "they do not fit this system: x\n"));
+        QCOMPARE(state()[u"built_here"_s].toString(), u"they do not fit this system: x"_s);
+        QCOMPARE(session(), u"idle"_s); // the rest is as the service says it
+    }
+
     void getStateOverTheBusMatchesTheContractKeys()
     {
         QVERIFY(startService());

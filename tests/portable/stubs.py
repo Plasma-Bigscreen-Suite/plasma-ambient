@@ -17,11 +17,12 @@ SOURCE = Path(__file__).resolve().parents[2]
 PACKAGING = SOURCE / "packaging"
 STUBS = SOURCE / "tests/fixtures/stubs"
 TOOLS = (
-    "sh awk cat cp cut dirname grep gzip head ln mkdir mktemp mv nproc od readlink rm rmdir sed tail tar tr"
+    "sh awk cat cp cut date dirname grep gzip head ln mkdir mktemp mv nice nproc od readlink rm rmdir sed tail tar tr"
 ).split()
 
 # The suite's command as far as a component sees it (`service`), as a script that logs what it is
-# asked. $STUB_SUITE/known: the units it knows; $STUB_SUITE/fail: a verb that fails.
+# asked. ~/suite/UNIT: it knows that unit; ~/suite/UNIT.on: it is enabled. $STUB_SUITE_FAIL: a verb
+# that fails. Who enables the service has told it of the timer too, as in the suite.
 SUITE = """#!/bin/sh
 echo "bigscreen-suite $*" >>"$STUB_LOG"
 [ "$1" = service ] && [ "${STUB_SUITE_OLD:-}" = "" ] || exit 2
@@ -29,14 +30,20 @@ case "$2" in
     status)
         backend=${STUB_SUITE_BACKEND:-xdg-supervisor}
         if [ -e "$HOME/suite/$3" ]; then load=loaded code=0; else load=not-found code=4; fi
-        printf '{"name": "%s", "load": "%s", "active": "%s", "enabled": true, "backend": "%s"}\\n' \\
-            "$3" "$load" "${STUB_SUITE_ACTIVE:-active}" "$backend"
+        enabled=false
+        [ ! -e "$HOME/suite/$3.on" ] || enabled=true
+        printf '{"name": "%s", "load": "%s", "active": "%s", "enabled": %s, "backend": "%s"}\\n' \\
+            "$3" "$load" "${STUB_SUITE_ACTIVE:-active}" "$enabled" "$backend"
         exit $code
         ;;
 esac
 [ "${STUB_SUITE_FAIL:-}" != "$2" ] || exit 1
 mkdir -p "$HOME/suite"
 : >"$HOME/suite/$3"
+case "$2" in
+    enable) : >"$HOME/suite/$3.on"; : >"$HOME/suite/plasma-ambient-update.timer" ;;
+    disable) rm -f "$HOME/suite/$3.on" ;;
+esac
 """
 
 

@@ -25,7 +25,8 @@ struct UpdaterConfig {
     int healthTimeoutMs = 30000;
     int healthPollMs = 1000;
     int suiteTimeoutMs = 60000;
-    int scriptTimeoutMs = 60 * 60 * 1000; // a source build takes minutes, not hours
+    // A source build takes minutes, but this one uses few processors and only what is left of them.
+    int scriptTimeoutMs = 2 * 60 * 60 * 1000;
 
     // The installed layout: PLASMA_AMBIENT_RELEASES or GitHub, ~/.local/share/plasma-ambient.
     static UpdaterConfig fromEnvironment();
@@ -33,7 +34,8 @@ struct UpdaterConfig {
 
 // Returns the exit code: 0 when up to date, updated, or waiting for Ambient to become idle;
 // 1 when the latest release cannot be found, staged, or started (then the previous release is
-// active again and the version is not tried again).
+// active again and the version is not tried again). A release whose build failed here is left alone
+// by the nightly runs, which is no failure of theirs; a person who runs this has it built again.
 int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out, QTextStream &err);
 
 } // namespace ambient

@@ -1,10 +1,13 @@
 #include "cli.h"
 
 #include "cliargs.h"
+#include "updaterecord.h"
 
 #include <QDBusMessage>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStandardPaths>
 #include <QUuid>
 
 namespace ambient {
@@ -27,6 +30,15 @@ int unreachable(QTextStream &err, const QDBusMessage &reply)
     return kCliUnreachable;
 }
 
+// Why the release `version` was built on this computer; empty when it was not.
+QString builtHere(const QString &version)
+{
+    QFile why(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + u"/plasma-ambient/releases/"_s + version + u'/' + QLatin1String(kBuiltHereFile));
+    return why.open(QIODevice::ReadOnly) ? QString::fromUtf8(why.read(64 * 1024)).simplified()
+                                         : QString();
+}
+
 int execute(QJsonObject request, QDBusConnection bus, QTextStream &out, QTextStream &err)
 {
     request.insert(u"id"_s, u"cli-"_s + QUuid::createUuid().toString(QUuid::WithoutBraces));
@@ -36,8 +48,10 @@ int execute(QJsonObject request, QDBusConnection bus, QTextStream &out, QTextStr
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
         return unreachable(err, reply);
     const QString text = reply.arguments().constFirst().toString();
-    out << text << '\n';
     const QJsonObject answer = QJsonDocument::fromJson(text.toUtf8()).object();
+    const QString version = answer["result"_L1]["version"_L1].toString();
+    const bool state = request.value("command"_L1).toString() == "get_state"_L1;
+    out << (state && !version.isEmpty() ? withBuiltHere(text, builtHere(version)) : text) << '\n';
     return answer.value(u"ok"_s).toBool() ? kCliOk : kCliErrorReply;
 }
 
