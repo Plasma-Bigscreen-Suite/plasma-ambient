@@ -653,11 +653,13 @@ rm -f "$unfinished"
 [ "$auto_update$stays_off" != 10 ] || rm -f "$declined"
 say "Plasma Ambient $version is installed."
 if [ "$stays_off" = 1 ]; then
-    say "Its nightly update is switched off and stays off. To turn it on, use Ambient Settings or:"
+    how="use Ambient Settings or"
+    [ "$services" != none ] || how="run this again after"
+    say "Its nightly update is switched off and stays off. To turn it on, $how:"
     case "$services" in
         systemd) say "  systemctl --user enable --now plasma-ambient-update.timer" ;;
         suite) say "  bigscreen-suite service auto-update plasma-ambient-update.timer on" ;;
-        none) say "  rm $declined (then run this again)" ;;
+        none) say "  rm '$declined'" ;;
     esac
 fi
 if [ "$services" = none ] && [ "$called" = 0 ]; then
