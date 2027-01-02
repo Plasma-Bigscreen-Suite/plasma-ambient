@@ -34,6 +34,9 @@ RESTART = "systemctl --user restart plasma-ambient.service"
 ASKS = "systemctl --user is-enabled plasma-ambient-update.timer"
 ASKED = ("install again", "upgrade")
 NEEDS = ".local/share/plasma-ambient/requirements.json"
+# --no-auto-update is remembered, whatever runs the timer now.
+DECLINED = ".local/share/plasma-ambient/no-auto-update"
+AFTER_DECLINING = ("upgrade without automatic updates", "stage", "activate", "go back")
 
 
 def life(tv: Television) -> dict[str, dict]:
@@ -95,6 +98,8 @@ class SystemdUnchanged(unittest.TestCase):
             with self.subTest(step):
                 needs = now[step]["files"].pop(NEEDS, None)
                 self.assertEqual(needs is None, step == "uninstall")
+                declined = now[step]["files"].pop(DECLINED, None)
+                self.assertEqual(declined, "" if step in AFTER_DECLINING else None)
                 calls = now[step]["calls"]
                 if step in ("activate", "go back"):
                     self.assertEqual(calls.count(RESET), 1)

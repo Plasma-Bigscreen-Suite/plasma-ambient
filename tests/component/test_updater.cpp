@@ -546,6 +546,32 @@ private Q_SLOTS:
             u"plasma-ambient: Plasma Ambient 0.3.0 cannot be installed here: the build failed. That is all. Nothing was switched.\n"_s);
     }
 
+    // systemd and the suite make a failed run again within the hour, for a network that is not up
+    // yet. Missing tools are still missing then: one try a night, and the next night looks again.
+    void missingToolsAreLookedForOnceANight()
+    {
+        latest(u"v0.3.0"_s);
+        QProcessEnvironment &env = m_config.environment;
+        env.insert(u"PLASMA_AMBIENT_NIGHTLY"_s, u"1"_s);
+        env.insert(u"STUB_GET_REPORT"_s, u"cmake is needed to build it"_s);
+        const QString why = u"cannot be installed here: cmake is needed to build it"_s;
+        for (int night = 1; night < 3; ++night) {
+            const Result result = update();
+            QCOMPARE(result.code, 0);
+            QCOMPARE(result.err,
+                u"plasma-ambient: Plasma Ambient 0.3.0 "_s + why + u"; nothing was switched.\n"_s);
+            QCOMPARE(record().result, u"v0.3.0 "_s + why);
+            QCOMPARE(log().size(), night);
+        }
+        // A download that fails is tried again in the same night, and a person hears of both.
+        env.remove(u"STUB_GET_REPORT"_s);
+        env.insert(u"STUB_GET_FAIL"_s, u"1"_s);
+        QCOMPARE(update().code, 1);
+        env.remove(u"PLASMA_AMBIENT_NIGHTLY"_s);
+        env.insert(u"STUB_GET_REPORT"_s, u"cmake is needed to build it"_s);
+        QCOMPARE(update().code, 1);
+    }
+
     void aReleaseBuiltHereIsSaid()
     {
         latest(u"v0.3.0"_s);

@@ -34,7 +34,7 @@ Options, passed to `get.sh` after `sh -s --`:
 
 | Option | Effect |
 | --- | --- |
-| `--no-auto-update` | Turn the nightly update off. Without it, only a first installation turns it on: a second one, by hand or by the suite, leaves a nightly update that is switched off as it is. |
+| `--no-auto-update` | Turn the nightly update off. Without it, only a first installation turns it on: a second one, by hand or by the suite, leaves a nightly update that is switched off as it is. Where nothing can run the update yet, it is remembered (`no-auto-update` in the data folder) for an installation that finds something that can. |
 | `--stage-only` | Download and check a release, but keep running the current one. A build from source is as gentle as an update's (see [Updates](#updates)). |
 | `--uninstall` | Remove Plasma Ambient (see below). |
 
@@ -127,14 +127,14 @@ settings window ("built here"), in the record of every check, with the reason, a
 `plasma-ambient state`.
 
 Without the tools nothing is switched, and the record says what to install; the next night looks
-again. With them, a build that fails is not tried again every night: the reason stays in the record
-(and in `build-failed` beside it; the settings window shows what fits on its card) until a newer release comes, or until you choose "Update now" or run
-`plasma-ambient update` in a terminal.
+again, once. With them, a build that fails is not tried again every night: the reason stays in the
+record (and in `build-failed` beside it; the settings window shows what fits on its card) until a
+newer release comes, or until you choose "Update now" or run `plasma-ambient update` in a terminal.
 
 While a release waits, the service also starts the update when the computer wakes from suspend and
 when something that was asked for stops showing (at most once in ten minutes), so it is switched to
 at the first of these moments. A failed try because the network is not up is made again, up to four
-times in the hour.
+times in the hour; one that found that the release cannot be used here is not.
 
 What the last run did is kept in `~/.local/share/plasma-ambient/update-state.json` (when it ran,
 what it found, and the release waiting and why). The settings window's Advanced section shows it,

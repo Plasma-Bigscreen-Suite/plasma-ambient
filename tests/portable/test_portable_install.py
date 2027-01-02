@@ -163,6 +163,9 @@ class CalledByTheSuite(Case):
                 (self.tv.path / "systemctl").symlink_to(stub)
                 self.ok(self.tv.run(self.tv.release("1.1.0"), **env))
                 calls = [c for c in self.tv.logged("systemctl") if "show-environment" not in c]
+                # Where nothing will know whether the timer was on, it is asked while it still is there.
+                if backend == "none":
+                    self.assertEqual(calls.pop(0), f"systemctl --user is-enabled {TIMER}")
                 self.assertEqual(calls, [f"systemctl --user disable --now {TIMER}",
                                          f"systemctl --user disable --now {SERVICE}",
                                          "systemctl --user daemon-reload"])
@@ -443,9 +446,58 @@ class SwitchedOff(Case):
         self.ok(self.tv.run(installer, "--no-auto-update"))
         self.assertIn(f"disable {TIMER}", asked(self.tv))
         said = self.ok(self.tv.run(self.tv.release("1.1.0")))
-        self.assertEqual(asked(self.tv), [f"enable {SERVICE}", f"restart {SERVICE}"])
+        self.assertEqual(asked(self.tv), [f"enable {SERVICE}", f"restart {SERVICE}", f"disable {TIMER}"])
         self.assertIn(self.STAYS, said)
         self.assertIn(f"bigscreen-suite service auto-update {TIMER} on", said)
+
+    def test_no_auto_update_is_remembered_where_nothing_runs_it(self) -> None:
+        """Nothing ran the services when the person said it; what does now must not turn it on."""
+        for backend in ("systemd", "suite"):
+            with self.subTest(backend):
+                tv = Television(systemd=False)
+                self.addCleanup(tv.close)
+                said = self.ok(tv.run(tv.release("1.0.0"), "--no-auto-update"))
+                self.assertIn("WITHOUT", said)
+                # Once more without the option, and still nothing that could run it.
+                said = self.ok(tv.run(tv.release("1.0.0")))
+                self.assertIn(self.STAYS, said)
+                if backend == "systemd":
+                    (tv.path / "systemctl").symlink_to(STUBS / "systemctl")
+                else:
+                    tv.suite()
+                said = self.ok(tv.run(tv.release("1.1.0")))
+                self.assertIn(self.STAYS, said)
+                if backend == "systemd":
+                    self.assertEqual(tv.logged(self.TURN_ON), [])
+                    self.assertTrue((tv.units / TIMER).exists())
+                    turn_on = self.TURN_ON
+                else:
+                    self.assertEqual(asked(tv), [f"enable {SERVICE}", f"restart {SERVICE}", f"disable {TIMER}"])
+                    turn_on = f'"$HOME/.local/bin/bigscreen-suite" service enable {TIMER}'
+                # Turned on by the person, it is on, and the old word is forgotten.
+                self.ok(tv.run(write(tv.root / "by-hand.sh", turn_on + "\n")))
+                self.assertNotIn(self.STAYS, self.ok(tv.run(tv.release("1.2.0"))))
+                self.assertFalse((tv.data / "no-auto-update").exists())
+
+    def test_what_was_said_survives_a_first_installation_that_broke_off(self) -> None:
+        self.ok(self.tv.run(self.tv.release("1.0.0"), "--no-auto-update", BIGSCREEN_SERVICE_BACKEND="none"))
+        write(self.tv.data / "unfinished", "")
+        self.ok(self.tv.run(self.tv.release("1.1.0")))
+        self.assertFalse(self.turned_on())
+
+    def test_a_move_from_systemd_to_nothing_keeps_it_off(self) -> None:
+        self.switched_off()
+        move = {"BIGSCREEN_SERVICE_BACKEND": "none", "BIGSCREEN_SUITE_SERVICE_BACKEND": "none"}
+        self.ok(self.tv.run(self.tv.release("1.0.0"), **move))
+        self.ok(self.tv.run(self.tv.release("1.1.0")))
+        self.assertFalse(self.turned_on())
+
+    def test_an_uninstallation_forgets_what_was_said(self) -> None:
+        installer = self.tv.release("1.0.0")
+        self.ok(self.tv.run(installer, "--no-auto-update", BIGSCREEN_SERVICE_BACKEND="none"))
+        self.ok(self.tv.run(installer, "--uninstall"))
+        self.ok(self.tv.run(installer))
+        self.assertTrue(self.turned_on())
 
 
 class Builds(Case):

@@ -13,7 +13,7 @@
 # PLASMA_AMBIENT_REPORT names, if any, goes one line that says why this release cannot be installed;
 # a release that was built here says why in its share/plasma-ambient/BUILT_HERE. The updater writes
 # both into its record. A release whose build failed here is in build-failed in the data folder, with
-# the reason: the nightly update does not build it again.
+# the reason: the nightly update does not build it again. no-auto-update there remembers that option.
 #
 # Whether prebuilt binaries fit is read from the files (fits.awk) before any of them is run. What
 # runs the services is found out by choose_services below: unit files that are there stay in use, and
@@ -325,25 +325,31 @@ switch_to() {
     fi
 }
 
-# Whether the nightly update that is here was switched off: in Ambient Settings, with systemctl or with
+# Whether the nightly update was switched off: in Ambient Settings, with systemctl or with
 # --no-auto-update. Only an installation from nothing turns it on, and one that did not get as far as
-# the timer (unfinished) switched nothing off.
+# the timer (unfinished) switched nothing off. What runs the timer knows best; where nothing does,
+# no-auto-update in the data folder says it, for the day something will.
 unfinished=$data/unfinished
+declined=$data/no-auto-update
 switched_off() {
     timer=plasma-ambient-update.timer
-    [ ! -e "$unfinished" ] || return 1
-    case "$services" in
-        systemd)
-            [ -e "$units/$timer" ] || return 1
-            case "$(systemctl --user is-enabled "$timer" 2>/dev/null)" in disabled | masked*) ;; *) return 1 ;; esac
-            ;;
-        suite)
-            # The suite sets it itself after an installation that it asked for.
-            [ "$called" = 0 ] && suite_knows "$timer" || return 1
-            case "$(printf '%s' "$answer" | tr -d '[:space:]')" in *'"enabled":false'*) ;; *) return 1 ;; esac
-            ;;
-        *) return 1 ;;
-    esac
+    # The suite sets it itself after an installation that it asked for.
+    [ "$services:$called" != suite:1 ] || return 1
+    if [ ! -e "$unfinished" ]; then
+        # Units that are there are asked also when systemd is about to give them up.
+        if [ -e "$units/$timer" ]; then
+            case "$(systemctl --user is-enabled "$timer" 2>/dev/null)" in
+                disabled | masked*) return 0 ;;
+                ?*) return 1 ;;
+            esac
+        elif [ "$services" = suite ] && suite_knows "$timer"; then
+            case "$(printf '%s' "$answer" | tr -d '[:space:]')" in
+                *'"enabled":false'*) return 0 ;;
+                *) return 1 ;;
+            esac
+        fi
+    fi
+    [ -e "$declined" ]
 }
 
 # Keeps the current and the previous release ($1), removes older ones.
@@ -564,9 +570,10 @@ build_from_source() {
         -DAMBIENT_VERSION="$version" -DCMAKE_INSTALL_PREFIX="$stage" >"$work/build.log" 2>&1 ||
         cannot_build "the build could not be configured (are the Qt 6.8 development files there?)"
     # Written down before it begins: the updater gives up on a build that takes too long, and a computer
-    # can run out of memory. Ended early and in good order (the television is switched off) it did not
-    # fail. Later it did: the updater waits an hour (0.9.0's) or two, downloads included, and systemd
-    # then ends what is left.
+    # can run out of memory; neither leaves a moment to write. Nothing ends a build at 45 minutes (2700 s):
+    # that only tells two kinds of a polite end (HUP, INT, TERM) apart. Before it, the television was
+    # switched off, and the build did not fail. After it, this is taken for what systemd does to the rest
+    # when the updater gave up, after an hour (0.9.0's) or two, downloads included: that is a failure.
     # shellcheck disable=SC2034 # the trap uses it
     began=$(date +%s)
     trap '[ $(($(date +%s) - began)) -ge 2700 ] || rm -f "$data/build-failed"; exit 1' HUP INT TERM
@@ -618,6 +625,7 @@ fi
 [ -n "$current" ] || : >"$unfinished"
 stays_off=0
 if [ "$auto_update" = 1 ] && switched_off; then stays_off=1; fi
+[ "$auto_update$stays_off" = 10 ] || : >"$declined"
 switch_to "$target"
 started=1
 if [ "$services" = systemd ]; then
@@ -631,23 +639,26 @@ if [ "$services" = systemd ]; then
         systemctl --user disable --now plasma-ambient-update.timer 2>/dev/null || true
     fi
 elif [ "$services" = suite ] && [ "$called" = 0 ]; then
+    # One that is off is told so again: the suite may not have known of it.
     timer=enable
-    [ "$auto_update" = 1 ] || timer=disable
+    [ "$auto_update$stays_off" = 10 ] || timer=disable
     suite_service enable plasma-ambient.service && suite_service restart plasma-ambient.service &&
-        { [ "$stays_off" = 1 ] || suite_service "$timer" plasma-ambient-update.timer; } || started=0
+        suite_service "$timer" plasma-ambient-update.timer || started=0
 fi
 # Reinstalling the running version adds no release, so the rollback one stays.
 [ "$current" = "$target" ] || prune "$current"
 [ "$started" = 1 ] || fail "Plasma Ambient $version is installed, but its services could not be started. See: $suite_command doctor"
 rm -f "$unfinished"
+# Something turned it on, or the person did since: what was said before does not count any more.
+[ "$auto_update$stays_off" != 10 ] || rm -f "$declined"
 say "Plasma Ambient $version is installed."
 if [ "$stays_off" = 1 ]; then
     say "Its nightly update is switched off and stays off. To turn it on, use Ambient Settings or:"
-    if [ "$services" = systemd ]; then
-        say "  systemctl --user enable --now plasma-ambient-update.timer"
-    else
-        say "  bigscreen-suite service auto-update plasma-ambient-update.timer on"
-    fi
+    case "$services" in
+        systemd) say "  systemctl --user enable --now plasma-ambient-update.timer" ;;
+        suite) say "  bigscreen-suite service auto-update plasma-ambient-update.timer on" ;;
+        none) say "  rm $declined (then run this again)" ;;
+    esac
 fi
 if [ "$services" = none ] && [ "$called" = 0 ]; then
     say "It was installed WITHOUT its services: nothing here starts it at login or updates it at night,"

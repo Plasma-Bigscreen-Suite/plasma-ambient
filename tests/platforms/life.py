@@ -447,7 +447,7 @@ class Life:
         if self.systemd:
             self.run("systemctl", "--user", "set-environment", *(f"{name}={value}" for name, value in force.items()))
         building = "Building Plasma Ambient 9.0.3"
-        said = self.update(1)
+        said = self.update(0)  # not again within the hour either, which a failed run is
         assert building in said and "broken on purpose" in said, said
         record = self.record()
         assert record.startswith("v9.0.3 cannot be installed here: the released programs cannot be used ("), record

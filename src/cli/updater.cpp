@@ -325,7 +325,9 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
                                                : u"cannot be installed here: "_s + why;
             err << "plasma-ambient: Plasma Ambient " << version << ' ' << what
                 << (what.endsWith(u'.') ? " Nothing was switched.\n" : "; nothing was switched.\n");
-            return finish(1, tag + u' ' + what);
+            // A failed run is made again within the hour, for a network that is not up yet. What is
+            // missing here is still missing then: the next night looks again.
+            return finish(!why.isEmpty() && nightly(config.environment) ? 0 : 1, tag + u' ' + what);
         }
     }
     // A release that had to be built here took its time and this computer's tools: that is said.
