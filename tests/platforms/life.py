@@ -33,6 +33,7 @@ SETTINGS = {
     "settings.json": '{"enabled": false, "interval": 77, "collection": "all"}\n',
     "secrets.json": '{"immich_url": "https://photos.invalid", "immich_api_key": "not-a-real-key"}\n',
 }
+CACHED, CACHE = "/opt/cached", Path("/tmp/compiler-cache")  # run.sh: the compiler that remembers
 LONG = 1500  # seconds: a build from source on a busy machine
 
 
@@ -128,7 +129,8 @@ class Life:
         self.releases_url = f"http://127.0.0.1:{self.server.plain.server_address[1]}{PATHS}"
         kept = ("HOME", "USER", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
         self.env = {name: os.environ[name] for name in kept} | {
-            "PATH": f"{self.home}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+            # On Fedora the one build here fails on purpose; it does without the cache.
+            "PATH": f"{CACHED}:" * (platform == "alpine") + f"{self.home}/.local/bin:/usr/local/bin:/usr/bin:/bin",
             "LANG": "C.UTF-8",
             "WAYLAND_DISPLAY": "wayland-0",
             "PLASMA_AMBIENT_RELEASES": self.releases_url,
@@ -242,6 +244,10 @@ class Life:
         assert result == str(code), f"the update ended with {result}, not {code}"
         return said
 
+    def compiled(self) -> None:
+        """What the compiler did so far, and what came out of its cache."""
+        self.run("ccache", "--show-stats", CCACHE_DIR=str(CACHE))
+
     def record(self) -> str:
         return json.loads((self.data / "update-state.json").read_text())["result"]
 
@@ -300,7 +306,10 @@ class Life:
     def install_alone(self) -> None:
         """Without systemd and without the suite: installed, without services, and it says so."""
         self.server.latest = "0.0.0"
+        assert self.platform != "alpine" or not CACHE.exists(), "the first build here compiles everything"
         said = self.get()
+        if self.platform == "alpine":
+            self.compiled()
         assert "installed WITHOUT its services" in said
         assert "plasma-bigscreen-suite/releases/latest/download/get.sh" in said
         built = "Building Plasma Ambient" in said
@@ -511,6 +520,8 @@ class Life:
         self.is_gone()
         self.run(self.suite_command, "uninstall")
         assert not self.suite_command.exists()
+        if self.platform == "alpine":
+            self.compiled()
 
     # All of it --------------------------------------------------------------------------------
 

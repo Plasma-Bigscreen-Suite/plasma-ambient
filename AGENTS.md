@@ -75,8 +75,10 @@ It is driven over D-Bus (`org.bigscreen.Ambient`), the `plasma-ambient` command 
   bus, an ephemeral port and a temporary folder, and never writes a file that something may be
   reading. One that needs the machine to itself is `RUN_SERIAL`.
 - The test jobs compile through ccache, saved by `main`'s runs only. The jobs that build and
-  install a release never use a cache or another job's files (lint's workflow policy). The monthly
-  run does without the cache; by hand: `gh workflow run ci.yml -f drill=cold-caches`.
+  install a release never use a cache or another job's files (lint's workflow policy). The platform
+  tests build one commit many times and have a ccache of their own, which begins empty and ends with
+  the container (`tests/platforms/run.sh`). The monthly run does without `main`'s cache; by hand:
+  `gh workflow run ci.yml -f drill=cold-caches`.
 - The CI containers are pinned by digest and the KDE neon archive key by checksum
   (`ci/neon-live.sh`, `ci/neon-archive-keyring.asc`). They are refreshed by hand.
 
