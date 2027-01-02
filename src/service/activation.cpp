@@ -1,6 +1,7 @@
 #include "activation.h"
 
 #include "controller.h"
+#include "displayclient.h"
 #include "inhibitionwatcher.h"
 #include "lockwatcher.h"
 #include "mpriswatcher.h"
@@ -15,7 +16,7 @@ namespace ambient {
 Activation::Activation(Controller &controller, IdleSource &idle, const Clock &clock,
     QDBusConnection bus, QObject *parent)
     : QObject(parent), m_controller(controller), m_idle(idle), m_clock(clock),
-      m_lock(std::make_unique<LockWatcher>(bus)),
+      m_lock(std::make_unique<LockWatcher>(bus)), m_display(std::make_unique<DisplayClient>(bus)),
       m_inhibitions(std::make_unique<InhibitionWatcher>(bus)),
       m_glance(std::make_unique<PeerWatcher>(QStringLiteral("org.bigscreen.Glance"), bus)),
       m_assist(std::make_unique<PeerWatcher>(QStringLiteral("org.bigscreen.Assist"), bus)),
@@ -28,6 +29,11 @@ Activation::Activation(Controller &controller, IdleSource &idle, const Clock &cl
     connect(m_lock.get(), &LockWatcher::lockedChanged, this, [this](bool locked) {
         update([locked](PolicyInputs &inputs) { inputs.locked = locked; });
         Q_EMIT lockedChanged(locked);
+    });
+    m_controller.useDisplay(*m_display);
+    connect(m_display.get(), &DisplayClient::takenChanged, this, [this](bool taken) {
+        update([taken](PolicyInputs &inputs) { inputs.displayTaken = taken; });
+        Q_EMIT displayTakenChanged(taken);
     });
     connect(m_inhibitions.get(), &InhibitionWatcher::inhibitedChanged, this,
         [this](bool on) { update([on](PolicyInputs &inputs) { inputs.inhibited = on; }); });

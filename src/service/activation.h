@@ -1,5 +1,5 @@
-// What decides when Ambient runs: the idle source and the watchers of the lock, the inhibitions,
-// the peers and the players, fed into the controller.
+// What decides when Ambient runs: the idle source and the watchers of the lock, the display, the
+// inhibitions, the peers and the players, fed into the controller.
 #pragma once
 
 #include "policy.h"
@@ -15,6 +15,7 @@
 namespace ambient {
 
 class Controller;
+class DisplayClient;
 class InhibitionWatcher;
 class LockWatcher;
 class MprisWatcher;
@@ -37,6 +38,7 @@ public:
 
 Q_SIGNALS:
     void lockedChanged(bool locked);
+    void displayTakenChanged(bool taken);
 
 private:
     void applySettings();
@@ -49,6 +51,7 @@ private:
     const Clock &m_clock;
     HoldTracker m_holds;
     std::unique_ptr<LockWatcher> m_lock;
+    std::unique_ptr<DisplayClient> m_display;
     std::unique_ptr<InhibitionWatcher> m_inhibitions;
     std::unique_ptr<PeerWatcher> m_glance;
     std::unique_ptr<PeerWatcher> m_assist;
