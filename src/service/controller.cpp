@@ -2,6 +2,7 @@
 
 #include "bridgeclient.h"
 #include "commands.h"
+#include "displayclient.h"
 #include "settingsstore.h"
 #include "viewmodel.h"
 
@@ -222,12 +223,16 @@ void Controller::setSession(Session session)
     m_session = session;
     // Whatever the bridge is still being asked for is not wanted any more.
     ++m_take;
+    m_inputs.displayAsked = session == Session::Manual && m_display && m_display->taken();
+    if (m_inputs.displayAsked) {
+        // Before the bridge is asked: it finds the film paused then, and does not resume it.
+        m_display->ask([this](bool back) { displayBack(back); });
+        publish();
+        Q_EMIT sessionDecided(session);
+        return;
+    }
     if (session == Session::Manual && m_bridge) {
-        // Nothing is mapped until the bridge has answered: an application that pauses when it
-        // loses the keyboard must still be playing when the bridge looks.
-        m_bridge->take(
-            QStringLiteral("ambient_manual"), [this, take = m_take] { return take == m_take; },
-            [this, take = m_take](const std::optional<Hold> &hold) { taken(take, hold); });
+        takeSound();
         publish();
         Q_EMIT sessionDecided(session);
         return;
@@ -243,6 +248,28 @@ void Controller::setSession(Session session)
         endHold(*hold);
     if (m_bridge && session == Session::None)
         m_bridge->lookUpAbandoned();
+    if (m_display && session == Session::None)
+        m_display->release();
+}
+
+void Controller::displayBack(bool back)
+{
+    m_inputs.displayAsked = false;
+    if (!back)
+        setSession(Session::None);
+    else if (m_bridge)
+        takeSound();
+    else
+        show();
+}
+
+void Controller::takeSound()
+{
+    // Nothing is mapped until the bridge has answered: an application that pauses when it loses
+    // the keyboard must still be playing when the bridge looks.
+    m_bridge->take(
+        QStringLiteral("ambient_manual"), [this, take = m_take] { return take == m_take; },
+        [this, take = m_take](const std::optional<Hold> &hold) { taken(take, hold); });
 }
 
 void Controller::taken(quint64 take, const std::optional<Hold> &hold)

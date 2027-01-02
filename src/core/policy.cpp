@@ -34,6 +34,7 @@ QString blockerName(Blocker blocker)
         "locked",
         "disabled",
         "not_idle",
+        "display_taken",
         "inhibited",
         "video_playing",
         "video_paused",
@@ -85,6 +86,8 @@ Blocker idleBlocker(const PolicyInputs &inputs)
         return Blocker::Disabled;
     if (!inputs.idle)
         return Blocker::NotIdle;
+    if (inputs.displayTaken)
+        return Blocker::DisplayTaken;
     if (inputs.inhibited)
         return Blocker::Inhibited;
     if (videoPlaying(inputs))
@@ -104,7 +107,7 @@ Blocker idleBlocker(const PolicyInputs &inputs)
 
 bool held(const PolicyInputs &inputs)
 {
-    return inputs.inhibited || videoPlaying(inputs) || glanceInFront(inputs)
+    return inputs.displayTaken || inputs.inhibited || videoPlaying(inputs) || glanceInFront(inputs)
         || inputs.assistState != "idle"_L1;
 }
 
@@ -122,7 +125,11 @@ Decision decide(const PolicyInputs &inputs, Session current)
 {
     if (inputs.locked)
         return { Session::None, Blocker::Locked };
-    if (inputs.startRequested || current == Session::Manual)
+    if (inputs.startRequested)
+        return { Session::Manual, Blocker::None };
+    if (inputs.displayTaken && current != Session::None && !inputs.displayAsked)
+        return { Session::None, Blocker::DisplayTaken };
+    if (current == Session::Manual)
         return { Session::Manual, Blocker::None };
     if (current == Session::Idle) {
         if (!inputs.idle)

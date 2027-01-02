@@ -3,6 +3,7 @@
 #include "controller.h"
 #include "fakeclock.h"
 #include "fakecomponent.h"
+#include "fakedisplay.h"
 #include "fakeidlesource.h"
 #include "fakemprisplayer.h"
 #include "fakepolicyagent.h"
@@ -354,6 +355,106 @@ private Q_SLOTS:
         QCOMPARE(f.controller.session(), Session::Idle);
         saver.setActive(true);
         QTRY_COMPARE(f.controller.session(), Session::None);
+    }
+
+    // Without outputs the compositor still reports idle: that is not the user being away.
+    void aFilmWithTheDisplayKeepsAmbientAway()
+    {
+        Fixture f;
+        fake::FakeDisplay display;
+        QVERIFY(display.publish());
+        display.setInUse(true);
+        QTRY_VERIFY(f.controller.inputs().displayTaken);
+        f.idle.setIdle(true);
+        f.clock.advance(2 * 3600 * 1000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::None);
+        QVERIFY(!f.activation->recheckTimer().isActive());
+        // Back on the desktop, the user gets the whole idle time again.
+        display.setInUse(false);
+        QTRY_VERIFY(!f.controller.inputs().displayTaken);
+        QCOMPARE(f.controller.session(), Session::None);
+        QCOMPARE(f.activation->recheckTimer().interval(), 301000);
+        f.clock.advance(300000);
+        f.activation->refreshPlayers();
+        QCOMPARE(f.controller.session(), Session::Idle);
+        QCOMPARE(display.calls, QStringList { });
+    }
+
+    void aFilmThatTakesTheDisplayEndsEverySession()
+    {
+        Fixture f;
+        fake::FakeDisplay display;
+        QVERIFY(display.publish());
+        QTest::qWait(100);
+        f.idle.setIdle(true);
+        QCOMPARE(f.controller.session(), Session::Idle);
+        display.setInUse(true);
+        QTRY_COMPARE(f.controller.session(), Session::None);
+        display.setInUse(false);
+        QTRY_VERIFY(!f.controller.inputs().displayTaken);
+        QCOMPARE(f.run(u"start"_s), u"ok"_s);
+        QCOMPARE(f.controller.shown(), Session::Manual);
+        display.setInUse(true);
+        QTRY_COMPARE(f.controller.session(), Session::None);
+        QCOMPARE(display.calls, QStringList { });
+    }
+
+    void startDuringAFilmAsksForTheDisplayFirst()
+    {
+        Fixture f;
+        fake::FakeDisplay display;
+        display.inUse = true;
+        display.holdYield = true;
+        QVERIFY(display.publish());
+        QTRY_VERIFY(f.controller.inputs().displayTaken);
+        QCOMPARE(f.run(u"start"_s), u"ok"_s);
+        QTRY_COMPARE(display.held(), 1);
+        // Other news meanwhile, and a second start: the same session goes on waiting.
+        f.activation->refreshPlayers();
+        QCOMPARE(f.run(u"start"_s), u"ok"_s);
+        QCOMPARE(f.controller.session(), Session::Manual);
+        QCOMPARE(f.controller.shown(), Session::None);
+        display.giveBack();
+        QTRY_COMPARE(f.controller.shown(), Session::Manual);
+        QVERIFY(!f.controller.inputs().displayTaken);
+        QCOMPARE(f.run(u"stop"_s), u"ok"_s);
+        // The film stays paused.
+        QTRY_COMPARE(display.calls,
+            (QStringList { uR"(Yield ambient start {"resume":false})"_s,
+                uR"(EndYield y1 {"resume":false})"_s }));
+    }
+
+    void stoppedWhileTheFilmGivesWayNeverShows()
+    {
+        Fixture f;
+        fake::FakeDisplay display;
+        display.inUse = true;
+        display.holdYield = true;
+        QVERIFY(display.publish());
+        QTRY_VERIFY(f.controller.inputs().displayTaken);
+        QCOMPARE(f.run(u"start"_s), u"ok"_s);
+        QTRY_COMPARE(display.held(), 1);
+        QCOMPARE(f.run(u"stop"_s), u"ok"_s);
+        display.giveBack();
+        QTRY_COMPARE(display.calls.size(), 2);
+        QCOMPARE(f.controller.session(), Session::None);
+        QCOMPARE(f.controller.shown(), Session::None);
+    }
+
+    void aFilmThatKeepsTheDisplayEndsTheRequest()
+    {
+        Fixture f;
+        fake::FakeDisplay display;
+        display.inUse = true;
+        display.comesBack = false;
+        QVERIFY(display.publish());
+        QTRY_VERIFY(f.controller.inputs().displayTaken);
+        QTest::ignoreMessage(QtWarningMsg, "the film did not give the display back");
+        QCOMPARE(f.run(u"start"_s), u"ok"_s);
+        QTRY_COMPARE(f.controller.session(), Session::None);
+        QCOMPARE(f.controller.shown(), Session::None);
+        QTRY_COMPARE(display.calls.size(), 2);
     }
 
     void videoStartEndsIdleSession()

@@ -56,6 +56,7 @@ private Q_SLOTS:
         QCOMPARE(blockerName(Blocker::Locked), u"locked"_s);
         QCOMPARE(blockerName(Blocker::Disabled), u"disabled"_s);
         QCOMPARE(blockerName(Blocker::NotIdle), u"not_idle"_s);
+        QCOMPARE(blockerName(Blocker::DisplayTaken), u"display_taken"_s);
         QCOMPARE(blockerName(Blocker::Inhibited), u"inhibited"_s);
         QCOMPARE(blockerName(Blocker::VideoPlaying), u"video_playing"_s);
         QCOMPARE(blockerName(Blocker::VideoPaused), u"video_paused"_s);
@@ -93,6 +94,29 @@ private Q_SLOTS:
         row("input ends an idle session", in, Session::Idle, Session::None, Blocker::NotIdle);
         row("input does not end a manual session here", in, Session::Manual, Session::Manual,
             Blocker::None);
+
+        in = ready();
+        in.displayTaken = true;
+        row("display taken: no start", in, Session::None, Session::None, Blocker::DisplayTaken);
+        row("a film that takes the display ends an idle session", in, Session::Idle, Session::None,
+            Blocker::DisplayTaken);
+        row("a film that takes the display ends a manual session", in, Session::Manual,
+            Session::None, Blocker::DisplayTaken);
+        in.displayAsked = true;
+        row("a manual session waits for the display", in, Session::Manual, Session::Manual,
+            Blocker::None);
+        in.displayAsked = false;
+        in.startRequested = true;
+        row("start asks for the display", in, Session::None, Session::Manual, Blocker::None);
+        in.locked = true;
+        row("start refused while locked, also with the display taken", in, Session::None,
+            Session::None, Blocker::Locked);
+        in = ready();
+        in.displayTaken = true;
+        in.inhibited = true;
+        in.players = { player(PlayerKind::Video, Playback::Playing) };
+        row("display taken is named before what the film does", in, Session::None, Session::None,
+            Blocker::DisplayTaken);
 
         in = ready();
         in.inhibited = true;
@@ -284,6 +308,9 @@ private Q_SLOTS:
         inputs.enabled = false;
         QVERIFY(!held(inputs));
 
+        inputs = ready();
+        inputs.displayTaken = true;
+        QVERIFY(held(inputs));
         inputs = ready();
         inputs.inhibited = true;
         QVERIFY(held(inputs));

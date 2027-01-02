@@ -32,6 +32,7 @@ data:
 ```
 
 `start_ambient` pauses what plays, and it goes on when Ambient ends. An idle start pauses nothing.
+A Dolby Vision film that has the whole display gives it back first and stays paused when Ambient ends.
 `get_state` says under `sound` whether the players let go of the
 television's sound output meanwhile (`free`, `busy`, `unknown`; `null` when nothing is held).
 

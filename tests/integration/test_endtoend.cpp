@@ -4,6 +4,7 @@
 // PLASMA_AMBIENT_IDLE_FIFO.
 #include "fakebridge.h"
 #include "fakecomponent.h"
+#include "fakedisplay.h"
 #include "fakeimmich.h"
 #include "fakemprisplayer.h"
 #include "fakescenic.h"
@@ -546,6 +547,27 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(state()[u"sound"_s].toString(), u"free"_s, 10000);
         QVERIFY(stopService());
         QCOMPARE(bridge.calls, (QStringList { take, u"End i3"_s }));
+    }
+
+    // A film with the whole display: no scenery, unless a person asks for it.
+    void filmWithTheDisplayBlocks()
+    {
+        FakeDisplay display;
+        QVERIFY(display.publish());
+        QVERIFY(startService());
+        idle(true);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"active"_s, 10000);
+        display.setInUse(true);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), u"idle"_s, 10000);
+        QCOMPARE(sessionAfter(1500), u"idle"_s);
+        QCOMPARE(cli({ u"start"_s }).code, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            display.calls, QStringList { uR"(Yield ambient start {"resume":false})"_s }, 10000);
+        QCOMPARE(session(), u"active"_s);
+        QCOMPARE(cli({ u"stop"_s }).code, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            display.calls.value(1), uR"(EndYield y1 {"resume":false})"_s, 10000);
+        QCOMPARE(sessionAfter(1500), u"idle"_s); // the idle time runs again
     }
 
     void glanceFullscreenBlocks()

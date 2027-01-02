@@ -7,6 +7,7 @@ add_library(ambient_service STATIC
     controller.cpp
     dbusendpoint.cpp
     dbusinhibitions.cpp
+    displayclient.cpp
     httpclient.cpp
     idleprobe.cpp
     immichclient.cpp

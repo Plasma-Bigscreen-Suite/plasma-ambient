@@ -1,8 +1,10 @@
 #include "ambientwindow.h"
 #include "bridgeclient.h"
 #include "controller.h"
+#include "displayclient.h"
 #include "fakebridge.h"
 #include "fakeclock.h"
+#include "fakedisplay.h"
 #include "settingsstore.h"
 #include "testrandom.h"
 #include "viewbridge.h"
@@ -372,6 +374,31 @@ private Q_SLOTS:
         QVERIFY(f.ok(u"start"_s));
         QTest::qWait(100);
         QCOMPARE(f.bridge.calls, QStringList { kTake });
+    }
+
+    // The bridge is asked once the film has given the display back: it finds the film paused.
+    void theDisplayComesBeforeTheSound()
+    {
+        BridgeFixture f;
+        fake::FakeDisplay display;
+        display.inUse = true;
+        display.holdYield = true;
+        QVERIFY(display.publish());
+        DisplayClient client(QDBusConnection::sessionBus());
+        f.controller.useDisplay(client);
+        QVERIFY(f.ready());
+        QTRY_VERIFY(client.taken());
+        QVERIFY(f.ok(u"start"_s));
+        QTRY_COMPARE(display.held(), 1);
+        QTest::qWait(100);
+        QCOMPARE(f.bridge.calls, QStringList { });
+        QVERIFY(!f.mapped());
+        display.giveBack();
+        QTRY_VERIFY(f.mapped());
+        QCOMPARE(f.bridge.calls, QStringList { kTake });
+        QVERIFY(f.ok(u"stop"_s));
+        QTRY_COMPARE(f.bridge.named(u"End"_s), QStringList { u"End i1"_s });
+        QTRY_COMPARE(display.calls.size(), 2);
     }
 
     void idleStartCallsNothing()

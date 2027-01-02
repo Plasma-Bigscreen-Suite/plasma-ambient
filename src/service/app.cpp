@@ -219,6 +219,11 @@ App::App(const QString &configDirectory, const QString &cacheDirectory, QDBusCon
         if (locked)
             m_settingsWindow->close();
     });
+    // Nobody sees the window, and the scene it may be playing would take the GPU from the film.
+    connect(m_activation.get(), &Activation::displayTakenChanged, this, [this](bool taken) {
+        if (taken)
+            m_settingsWindow->close();
+    });
     connect(&m_activation->players(), &MprisWatcher::changed, this,
         [this] { m_bridge->setTracks(m_activation->players().tracks()); });
     connect(m_slideshow.get(), &Slideshow::countsChanged, this,

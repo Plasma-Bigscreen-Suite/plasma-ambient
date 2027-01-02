@@ -19,6 +19,7 @@
 
 namespace ambient {
 
+class DisplayClient;
 class SettingsStore;
 
 class Controller : public QObject {
@@ -42,6 +43,9 @@ public:
     // Requested sessions take the television's sound through this from now on (contracts,
     // section 5). It must outlive every event this object handles.
     void useBridge(BridgeClient &bridge);
+    // Requested sessions ask for the display through this when a film has all of it. It must
+    // outlive every event this object handles.
+    void useDisplay(DisplayClient &display) { m_display = &display; }
     // Ends the session, starts none any more, and calls `done` when the bridge has confirmed the
     // end of what it held or did not in time. A second call does not wait.
     void shutdown(std::function<void()> done);
@@ -79,6 +83,11 @@ private:
     QByteArray runConfigure(const Request &request);
     void evaluate();
     void setSession(Session session);
+    // The film gave the display back for the requested session, or did not. Not called for a
+    // session that ended meanwhile: that released the display.
+    void displayBack(bool back);
+    // Has what plays pause, then shows the requested session.
+    void takeSound();
     // The bridge answered the take with this number, or did not in time; then it may again, late.
     void taken(quint64 take, const std::optional<Hold> &hold);
     void endHold(const Hold &hold);
@@ -101,6 +110,7 @@ private:
     FootageStatus m_footage;
     ReplyCache m_replies;
     BridgeClient *m_bridge = nullptr;
+    DisplayClient *m_display = nullptr;
     // The interruption the bridge holds while a requested session shows.
     std::optional<Hold> m_hold;
     quint64 m_take = 0; // the number of the last take; an answer to an earlier one is not wanted
