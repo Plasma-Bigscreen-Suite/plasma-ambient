@@ -324,7 +324,7 @@ int runUpdate(const UpdaterConfig &config, QDBusConnection bus, QTextStream &out
             const QString what = why.isEmpty() ? u"could not be downloaded"_s
                                                : u"cannot be installed here: "_s + why;
             err << "plasma-ambient: Plasma Ambient " << version << ' ' << what
-                << "; nothing was switched.\n";
+                << (what.endsWith(u'.') ? " Nothing was switched.\n" : "; nothing was switched.\n");
             return finish(1, tag + u' ' + what);
         }
     }

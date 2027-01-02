@@ -443,9 +443,9 @@ class Life:
         """The tools are there, and 9.0.3 does not compile: one night tries it, the next ones do not, and
         a person is obeyed. On Fedora the released programs are refused by hand."""
         self.server.latest = "9.0.3"
-        force = "PLASMA_AMBIENT_FORCE_SOURCE"
+        force = {"PLASMA_AMBIENT_FORCE_SOURCE": "1"} if self.systemd else {}
         if self.systemd:
-            self.run("systemctl", "--user", "set-environment", f"{force}=1")
+            self.run("systemctl", "--user", "set-environment", *(f"{name}={value}" for name, value in force.items()))
         building = "Building Plasma Ambient 9.0.3"
         said = self.update(1)
         assert building in said and "broken on purpose" in said, said
@@ -460,10 +460,10 @@ class Life:
         assert self.systemd or building not in said, said  # the journal still has the first night
         assert not [path for path in self.server.plain_requests if "/download/" in path]
         assert self.record() == record
-        assert building in self.run(self.command, "update", code=1, **{force: "1"})
+        assert building in self.run(self.command, "update", code=1, **force)
         assert self.record() == record and failed.exists()
         if self.systemd:
-            self.run("systemctl", "--user", "unset-environment", force)
+            self.run("systemctl", "--user", "unset-environment", *force)
         self.runs("9.0.0")
         assert not self.updates_on()
         self.settings_are_untouched()

@@ -541,6 +541,9 @@ private Q_SLOTS:
         QCOMPARE(result.err,
             u"plasma-ambient: Plasma Ambient 0.3.0 "_s + why + u"; nothing was switched.\n"_s);
         QCOMPARE(badTags(), QStringList()); // tried again when the tools may be there
+        m_config.environment.insert(u"STUB_GET_REPORT"_s, u"the build failed. That is all."_s);
+        QCOMPARE(update().err,
+            u"plasma-ambient: Plasma Ambient 0.3.0 cannot be installed here: the build failed. That is all. Nothing was switched.\n"_s);
     }
 
     void aReleaseBuiltHereIsSaid()
